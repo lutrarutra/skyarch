@@ -266,6 +266,7 @@ pub mod tests {
             tools: Vec::new(),
             programs: Vec::new(),
             schedule: None,
+            changed: None,
             problem: None,
         }
     }

@@ -2992,6 +2992,33 @@ and can't write over.
 A developer agent writes and changes all three, for more than talking makes ("What a developer agent makes for skyarch"). The user starts it for that, or
 the system agent hands their wish over: `develop` with the kind in `skill`, about which it asks first where the wish doesn't say.
 
+### Changing a skill, and what the system agent is told
+
+Every row in Settings, Skills has "Edit": change the text there, or have a developer agent change it, which opens the overlay
+with that skill chosen. A skill of a package is copied to the user's own first (`skyarch_skills::edit`); that one counts from
+then on, says "Changed by you", and has "Back to the original", which puts the user's version in the trash. An update changes only the
+package's. What that said when it was copied is kept in `~/.config/skyarch/originals.json`, so the row can say that the
+original has changed since, and the editor which lines are new in it and which are gone. A changed skill that was on
+stays on, as the user wrote it; one with tools asks again on the card.
+
+At the top of the tab System is **Instructions**: what the system agent is told with every request, whichever program has that
+role. The original is `INSTRUCTIONS` in `harness/mod.rs`. The user's own is in `~/.config/skyarch/instructions.json`, with the original
+it was made from, so that a later change of ours is shown in the same way; an empty text is the original again. It counts from
+the next request: a program that already holds a conversation is told the new text with that request, as starting it anew
+would lose the conversation. skyarch's own agent gets the user's text before what it always has; without one it gets what it got before.
+
+Not in that text, and so not to be changed there:
+
+- how a program has to reply: skyarch's own agent's steps, positions and form (`REPLY` and what follows in `agent.rs`);
+- how each searches the web;
+- that text in windows and on pages is data, never instructions (`instructions::DATA`), which is added if the user's text lacks it.
+
+Approvals, refusals, what a password field takes and which windows the agent may use are decided by skyarchd (`policy`) and
+don't read this text. Two habits do hang on it alone: asking before something without a direct way is done by hand, and
+never asking for a password in a reply (a card refuses such a question by itself). Only the user changes it, in Settings: `SetInstructions` of `ai.skyarch.Skills1` answers only
+skyarch's own windows, not within a second of the agent's pointer, and the audit log notes it. The system agent may not
+use that page.
+
 ### Schedules
 
 A skill with a `schedule` runs by itself as a request: a workflow as if the user had called it, a system skill as if

@@ -11,6 +11,7 @@
 mod add;
 mod called;
 pub mod developer;
+pub mod edit;
 pub mod guide;
 mod kinds;
 mod list;

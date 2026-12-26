@@ -5080,6 +5080,19 @@ fn schema(
     })
 }
 
+/// What it is told before how it sees and replies: with `theirs`, the instructions that the person wrote for whichever agent
+/// has this role. These speak of tools as the others have them; its own steps come after.
+fn introduction(theirs: Option<String>) -> String {
+    match theirs {
+        None => INTRODUCTION.to_owned(),
+        Some(theirs) => format!(
+            "{INTRODUCTION} The user wrote these instructions for you. Where they name a tool, take the step below that does \
+             the same, if there is one:\n{theirs}\n{}\n\n",
+            crate::instructions::DATA
+        ),
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn instructions(
     profile: &Profile,
@@ -5092,6 +5105,7 @@ fn instructions(
     tools: &[Offered],
     software: &Software,
 ) -> String {
+    let introduction = introduction(crate::instructions::theirs());
     let mut reply = REPLY.to_owned();
     if software.offers {
         reply = reply.replace(NO_SUCH_APP, NO_APP_AT_ALL) + OFFER;
@@ -5171,9 +5185,9 @@ fn instructions(
         reply += READ_PAGE;
     }
     match (controls.is_some(), terminal.is_some(), look) {
-        (true, _, false) => return format!("{INTRODUCTION} {SEE_CONTROLS} {reply}"),
-        (true, _, true) => return format!("{INTRODUCTION} {SEE_BOTH} {reply}"),
-        (false, true, false) => return format!("{INTRODUCTION} {SEE_TERMINAL} {reply}"),
+        (true, _, false) => return format!("{introduction} {SEE_CONTROLS} {reply}"),
+        (true, _, true) => return format!("{introduction} {SEE_BOTH} {reply}"),
+        (false, true, false) => return format!("{introduction} {SEE_TERMINAL} {reply}"),
         (false, _, _) => {}
     }
     let positions = match profile.coordinates {
@@ -5187,7 +5201,7 @@ fn instructions(
         ),
     };
     format!(
-        "{INTRODUCTION} {SEE_SCREEN} {reply} {positions} To click something, give the middle of it."
+        "{introduction} {SEE_SCREEN} {reply} {positions} To click something, give the middle of it."
     )
 }
 
@@ -9906,6 +9920,14 @@ mod tests {
                 assert!(place.allows(action, there, |_| false));
             }
         }
+    }
+
+    #[test]
+    fn the_persons_instructions_come_before_how_it_replies() {
+        assert_eq!(introduction(None), INTRODUCTION);
+        let told = introduction(Some("Always answer in Finnish.".into()));
+        assert!(told.starts_with(INTRODUCTION) && told.contains("\nAlways answer in Finnish.\n"));
+        assert!(told.trim_end().ends_with(crate::instructions::DATA));
     }
 
     #[test]

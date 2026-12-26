@@ -38,6 +38,7 @@ mod granted;
 mod harness;
 mod input;
 mod insert;
+mod instructions;
 mod kitty;
 mod left;
 mod limits;

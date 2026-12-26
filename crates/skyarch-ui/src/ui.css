@@ -323,6 +323,23 @@ spinbutton.ui-input {
   transition: border-color 120ms ease-out, box-shadow 120ms ease-out;
 }
 
+/* A longer text to change, in a frame like an input's. */
+scrolledwindow.ui-text {
+  background-color: var(--input-fill);
+  border: 1px solid var(--input);
+  border-radius: 8px;
+}
+
+scrolledwindow.ui-text:focus-within {
+  border-color: var(--ring);
+}
+
+scrolledwindow.ui-text textview,
+scrolledwindow.ui-text textview > text {
+  background: none;
+  color: var(--ink);
+}
+
 entry.ui-input > text > placeholder {
   color: var(--muted);
 }

@@ -100,7 +100,8 @@ const TAKEN: &str = "you took this model away, or changed its key, while it was 
 /// The least time between two readings of the usage limits a session asks for after its turns.
 const LIMITS_EVERY: Duration = Duration::from_secs(60);
 
-/// What a harness is told it is, in place of its own coding prompt or beside it.
+/// What a harness is told it is, in place of its own coding prompt or beside it, unless the person wrote another text
+/// ([`crate::instructions`]).
 pub const INSTRUCTIONS: &str = "You are the desktop agent of skyarch, a Linux desktop (Arch \
 Linux, Hyprland). The user asks by voice or by typing; carry the request out on their desktop \
 with the skyarch tools, or answer it. Each request starts with what skyarch knows now (the time, \
@@ -150,7 +151,7 @@ pub fn instructions(searches: bool) -> String {
         true => SEARCHES,
         false => SEARCHES_IN_BROWSER,
     };
-    format!("{INSTRUCTIONS} {search} {WEB}")
+    format!("{} {search} {WEB}", crate::instructions::told())
 }
 
 /// What a message of a harness's means for the request. (Its tool calls are the MCP server's
@@ -474,6 +475,8 @@ struct Session {
     used: Instant,
     /// Its process ended with the turn that was interrupted; the conversation goes on in another.
     ended: Option<Resume>,
+    /// The instructions it goes by.
+    told: String,
 }
 
 impl Session {
@@ -597,6 +600,7 @@ impl Session {
             began,
             used: Instant::now(),
             ended: None,
+            told: crate::instructions::told(),
         })
     }
 
@@ -1273,6 +1277,7 @@ pub fn ask(
     }
     let session = kept.as_mut().expect("started above");
     session.used = Instant::now();
+    given.text = told_anew(&mut session.told, crate::instructions::told()) + &given.text;
     if let Some(ticket) = &session.shared {
         ticket.refill();
     }
@@ -1618,6 +1623,19 @@ fn prompt(desktop: &Desktop, agent: &Agent, request: &str, history: &[String]) -
     prompt
 }
 
+/// What one that goes by the instructions `told` hears before a request when they are `now` others: started anew, it would
+/// forget the conversation.
+fn told_anew(told: &mut String, now: String) -> String {
+    if *told == now {
+        return String::new();
+    }
+    *told = now;
+    format!(
+        "The user has changed your instructions. From this request on these hold, in place of those you began with:\n\
+         {told}\n\n"
+    )
+}
+
 /// The skills that the user calls by name, for a harness: they say how the request is done, so they stand apart
 /// from what skyarch only knows. Empty for none.
 fn by_skills<'s>(called: impl IntoIterator<Item = &'s String>) -> String {
@@ -1709,6 +1727,14 @@ mod tests {
     }
 
     #[test]
+    fn changed_instructions_are_told_once() {
+        let mut told = "a".to_owned();
+        assert_eq!(told_anew(&mut told, "a".into()), "");
+        assert!(told_anew(&mut told, "b".into()).ends_with("began with:\nb\n\n"));
+        assert_eq!(told_anew(&mut told, "b".into()), "");
+    }
+
+    #[test]
     fn going_on_is_a_plain_question() {
         let question = go_on_question("Codex", "OpenAI");
         assert!(
@@ -1784,6 +1810,7 @@ mod tests {
             began: Instant::now(),
             used: Instant::now(),
             ended: None,
+            told: crate::instructions::told(),
         }
     }
 

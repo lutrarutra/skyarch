@@ -15,6 +15,7 @@ pub mod choose;
 pub mod defaults;
 pub mod display;
 pub mod downloads;
+pub mod editor;
 pub mod effort;
 pub mod features;
 mod icon_drafts;

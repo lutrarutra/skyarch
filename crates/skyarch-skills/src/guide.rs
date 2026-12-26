@@ -4,7 +4,7 @@
 //! It is told of the one kind that is wished for, and of the one skill it is to change; of the others that the person has
 //! it is told neither names nor texts.
 
-use crate::{Error, Origin, SkillKind, add, find};
+use crate::SkillKind;
 
 /// What a system skill and a workflow have in common is most of it: a line that begins with the kind in braces is in the
 /// guide for that one alone.
@@ -55,28 +55,12 @@ pub fn words(kind: SkillKind, change: Option<&str>) -> String {
     )
 }
 
-/// Has `id`, of the kind `kind`, be one of the person's, so that it can be changed: one of a package is copied to theirs,
-/// which then counts in its place.
-pub fn made_theirs(kind: SkillKind, id: &str) -> Result<(), Error> {
-    let found = find();
-    let skill = found.get(id).filter(|skill| skill.kind == kind);
-    let skill = skill.ok_or_else(|| Error(format!("there is no {} {id}", kind)))?;
-    match skill.origin {
-        Origin::User => Ok(()),
-        Origin::System => {
-            let root =
-                crate::user_dir(kind).ok_or_else(|| Error("there is no home folder".into()))?;
-            add::copy_over(skill, &root)
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::path::Path;
 
     use super::*;
-    use crate::Skill;
+    use crate::{Origin, Skill};
 
     fn examples(kind: SkillKind) -> Vec<String> {
         let text = guide(kind).1;

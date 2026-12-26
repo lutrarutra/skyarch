@@ -58,7 +58,7 @@
 //!
 //! The coding agents in the person's own terminals, and how they stand, are `ai.skyarch.CodingAgents1`'s ([`coders`]).
 //!
-//! Skills are turned on and off by hand over `ai.skyarch.Skills1` ([`skills`]).
+//! Skills are turned on and off by hand over `ai.skyarch.Skills1` ([`skills`]), and the system agent's instructions written.
 //!
 //! Updates of the system and the apps are `ai.skyarch.Updates1`'s ([`updates`]).
 //!

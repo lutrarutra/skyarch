@@ -54,7 +54,7 @@ pub fn ready(handed: &Handed, desktop: bool) -> Result<Ready, String> {
         Some(Aim::Skill(kind)) => {
             let change = handed.skill.as_deref();
             if let Some(id) = change {
-                skyarch_skills::guide::made_theirs(kind, id)
+                skyarch_skills::edit::made_theirs(kind, id)
                     .map_err(|e| format!("{id} can't be changed: {e}."))?;
             }
             let folder = skyarch_skills::user_dir(kind).ok_or("Your home folder isn't known.")?;

@@ -7,14 +7,18 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use gtk::prelude::*;
 use gtk::{Orientation, gio, glib};
+use skyarch_skills::edit::{between, forget, write};
 use skyarch_skills::{Listed, Origin, SkillKind, Status, developer};
+use skyarch_system::skills::Instructions;
 use skyarch_system::{Error, skills};
 use skyarch_ui::{self as ui, Row, Toasts, Tone, Variant};
 
+use crate::editor::{Save, Text, editor};
 use crate::pieces::{Place, Rows, Switch, asks_shell, away, persons, tried, window_of};
 
 fn icon(kind: SkillKind) -> &'static str {
@@ -27,6 +31,12 @@ fn icon(kind: SkillKind) -> &'static str {
 
 /// Several files change at once when a skill is saved.
 const SETTLE: Duration = Duration::from_millis(150);
+
+/// The two that the page is by turns.
+const TABS: &str = "tabs";
+const EDITOR: &str = "editor";
+/// Said where the original of what the person changed has changed since.
+const BEHIND: &str = "The original has changed since you made your version. Edit shows how.";
 
 /// Has the shell show its card for a developer agent that writes one, of the kind that goes with it.
 const WRITE: &str = "write-skill";
@@ -88,9 +98,14 @@ struct Tab {
 
 /// The page. Keep it for as long as it's shown.
 pub struct SkillsPage {
+    /// The tabs, or the text that is being changed.
+    root: gtk::Stack,
     place: Place,
     toasts: Toasts,
+    /// What the system agent is told, over its skills.
+    told: gtk::Box,
     tabs: [Tab; 3],
+    /// Kept for as long as its stack is.
     _bar: Rc<ui::Tabs>,
     /// By the skill's ID.
     switches: RefCell<HashMap<String, Switch>>,
@@ -113,8 +128,12 @@ impl SkillsPage {
         stack.set_vhomogeneous(false);
         let bar = ui::Tabs::new(&stack, "Kinds of skills");
         let mut buttons = Vec::new();
+        let told = gtk::Box::new(Orientation::Vertical, 0);
         let tabs = SkillKind::ALL.map(|kind| {
             let body = gtk::Box::new(Orientation::Vertical, 12);
+            if kind == SkillKind::System {
+                body.append(&told);
+            }
             body.append(&ui::muted(about(kind)));
             let empty = ui::nothing(icon(kind), good_for(kind));
             body.append(&empty);
@@ -142,12 +161,18 @@ impl SkillsPage {
         page.append(bar.root());
         page.append(&stack);
         page.append(&ui::notice(
-            "One that you add is a folder with a SKILL.md, or that file alone. If it has programs of its own, it stays \
-             off until you have seen what they may do.",
+            "One that you add is a folder with a SKILL.md, or that file alone. If it has programs of its own, turn it on \
+             once you have seen what they do.",
             Tone::Plain,
         ));
+        let place = Place::new(&page);
+        let root = gtk::Stack::new();
+        root.set_vhomogeneous(false);
+        root.add_named(place.root(), Some(TABS));
         let this = Rc::new(SkillsPage {
-            place: Place::new(&page),
+            root,
+            place,
+            told,
             toasts: toasts.clone(),
             tabs,
             _bar: bar,
@@ -172,17 +197,18 @@ impl SkillsPage {
     }
 
     pub fn root(&self) -> &gtk::Widget {
-        self.place.root()
+        self.root.upcast_ref()
     }
 
     /// Reads the skills anew, and watches the files of those there are.
     fn read(self: &Rc<Self>) {
         let this = Rc::downgrade(self);
         glib::spawn_future_local(async move {
-            let listed = away(skyarch_skills::list).await;
-            if let (Some(this), Some(listed)) = (this.upgrade(), listed) {
+            let read = away(|| (skyarch_skills::list(), skills::instructions().ok())).await;
+            if let (Some(this), Some((listed, told))) = (this.upgrade(), read) {
                 this.watch(&listed);
                 this.show(listed);
+                this.show_told(told);
             }
         });
     }
@@ -248,6 +274,60 @@ impl SkillsPage {
         }
     }
 
+    /// The row of what the system agent is told. None: skyarch's daemon, which knows, doesn't answer.
+    fn show_told(self: &Rc<Self>, told: Option<Instructions>) {
+        ui::clear(&self.told);
+        let Some(told) = told else { return };
+        let about = "What the system agent is told about how to work, whichever program it is.";
+        let button = ui::button("Edit", Variant::Outline);
+        ui::dress(&button, Variant::Outline, ui::Size::Small);
+        button.set_valign(gtk::Align::Center);
+        ui::speak(&button, "Edit the instructions");
+        let whose = match told.from {
+            Some(_) => "Changed by you",
+            None => "From skyarch",
+        };
+        let mut row = Row::new("Instructions", about)
+            .with_icon("lucide-bot-symbolic")
+            .with(&button);
+        let text = instructions(&told);
+        if !(text.new.is_empty() && text.gone.is_empty()) {
+            row = row.under(&under_name(ui::notice(BEHIND, Tone::Warning)));
+        }
+        let row = row.under(&under_name(ui::detail(whose)));
+        let this = Rc::downgrade(self);
+        button.connect_clicked(move |_| {
+            if let Some(this) = this.upgrade() {
+                let save =
+                    |text: String| skills::set_instructions(&text).map_err(|e| e.to_string());
+                this.edit(&text, Arc::new(save));
+            }
+        });
+        let list = Rows::<()>::new();
+        list.show(vec![()], |()| row.root().clone().upcast());
+        self.told.append(list.list());
+    }
+
+    /// Has `text` changed in the page's place.
+    fn edit(self: &Rc<Self>, text: &Text, save: Save) {
+        let this = Rc::downgrade(self);
+        let editor = editor(text, save, move || {
+            let Some(this) = this.upgrade() else { return };
+            this.root.set_visible_child_name(TABS);
+            if let Some(editor) = this.root.child_by_name(EDITOR) {
+                // Not within its own button's signal.
+                let root = this.root.clone();
+                glib::idle_add_local_once(move || root.remove(&editor));
+            }
+            this.read();
+        });
+        if let Some(before) = self.root.child_by_name(EDITOR) {
+            self.root.remove(&before);
+        }
+        self.root.add_named(&editor, Some(EDITOR));
+        self.root.set_visible_child_name(EDITOR);
+    }
+
     fn row(self: &Rc<Self>, skill: &Listed) -> gtk::Box {
         let name = &skill.name;
         let act = |icon: &str, spoken: &str, act: fn(&Rc<SkillsPage>, &Listed)| {
@@ -263,7 +343,7 @@ impl SkillsPage {
         let mut row = Row::new(name, &skill.description)
             .with_icon(icon(skill.kind))
             .with(&self.editor(skill));
-        if skill.origin == Origin::User {
+        if skill.origin == Origin::User && skill.changed.is_none() {
             row = row.with(&act(
                 "lucide-trash-2-symbolic",
                 &format!("Delete {name}"),
@@ -296,19 +376,34 @@ impl SkillsPage {
         let mut choices: Vec<(&str, String, Act)> = vec![(
             "lucide-file-text-symbolic",
             "Change the text".into(),
-            Box::new(|this, skill| this.open(skill)),
+            Box::new(|this, skill| this.change(skill)),
         )];
-        if skill.problem.is_none() {
+        choices.push((
+            "lucide-folder-open-symbolic",
+            "Show its files".into(),
+            Box::new(|this, skill| this.show_files(skill)),
+        ));
+        if skill.changed.is_some() {
             choices.push((
-                "lucide-code-symbolic",
-                "Change with a developer agent".into(),
-                Box::new(|this, skill| {
-                    let which = format!("{}/{}", skill.kind, skill.id);
-                    asks_shell(WRITE, Some(which), &this.toasts);
-                }),
+                "lucide-rotate-cw-symbolic",
+                "Back to the original".into(),
+                Box::new(|this, skill| this.ask_original(skill)),
             ));
         }
-        if skill.problem.is_none() && skill.origin == Origin::User {
+        if skill.problem.is_none() {
+            choices.insert(
+                1,
+                (
+                    "lucide-code-symbolic",
+                    "Change with a developer agent".into(),
+                    Box::new(|this, skill| {
+                        let which = format!("{}/{}", skill.kind, skill.id);
+                        asks_shell(WRITE, Some(which), &this.toasts);
+                    }),
+                ),
+            );
+        }
+        if skill.problem.is_none() && skill.origin == Origin::User && skill.changed.is_none() {
             for kind in SkillKind::ALL
                 .into_iter()
                 .filter(|kind| *kind != skill.kind)
@@ -373,20 +468,60 @@ impl SkillsPage {
         });
     }
 
-    /// Opens its file in what the person edits text with: they may have made something else of Markdown's app.
-    fn open(self: &Rc<Self>, skill: &Listed) {
+    /// Has the person change its text. One of a package becomes theirs once they save.
+    fn change(self: &Rc<Self>, skill: &Listed) {
+        let (this, skill) = (Rc::downgrade(self), skill.clone());
+        glib::spawn_future_local(async move {
+            let file = skill.file();
+            let read = away(move || std::fs::read_to_string(file)).await;
+            let (Some(this), Some(read)) = (this.upgrade(), read) else {
+                return;
+            };
+            match read {
+                Ok(text) => {
+                    let of = text_of(&skill, text);
+                    this.edit(&of, Arc::new(move |text| written(&skill, &text)));
+                }
+                Err(e) => this
+                    .toasts
+                    .show(&format!("It can't be read: {e}."), Tone::Bad),
+            }
+        });
+    }
+
+    fn show_files(self: &Rc<Self>, skill: &Listed) {
         let file = gio::File::for_path(skill.file());
-        let Some(editor) = gio::AppInfo::default_for_type("text/plain", false) else {
-            self.toasts.show(
-                "No app opens text files. Choose one in Default apps.",
-                Tone::Bad,
-            );
+        let toasts = self.toasts.clone();
+        gtk::FileLauncher::new(Some(&file)).open_containing_folder(
+            window_of(self.place.root()).as_ref(),
+            gio::Cancellable::NONE,
+            move |shown| {
+                if let Err(error) = shown {
+                    toasts.show(error.message(), Tone::Bad);
+                }
+            },
+        );
+    }
+
+    fn ask_original(self: &Rc<Self>, skill: &Listed) {
+        let Some(parent) = window_of(self.place.root()) else {
             return;
         };
-        let context = self.root().display().app_launch_context();
-        if let Err(error) = editor.launch(&[file], Some(&context)) {
-            self.toasts.show(error.message(), Tone::Bad);
-        }
+        let (this, of) = (Rc::downgrade(self), skill.clone());
+        persons(ui::confirm(
+            &parent,
+            &format!("Back to the original of {}?", skill.name),
+            "Your version goes to the trash with all its files.",
+            "Back to the original",
+            move || {
+                let Some(this) = this.upgrade() else { return };
+                let done = tried(this.toasts.clone(), move || original(&of));
+                glib::spawn_future_local(async move {
+                    done.await;
+                    this.read();
+                });
+            },
+        ));
     }
 
     fn ask_delete(self: &Rc<Self>, skill: &Listed) {
@@ -468,6 +603,9 @@ fn warnings(skill: &Listed) -> Vec<(String, Tone)> {
             Tone::Warning,
         ));
     }
+    if skill.changed.as_ref().is_some_and(|changed| changed.behind) {
+        warnings.push((BEHIND.into(), Tone::Warning));
+    }
     if skill.kind == SkillKind::Developer && !skill.is_on() && developer::is_in_use(&skill.id) {
         warnings.push((
             "A developer agent that is still running was started with it, and has it until it ends."
@@ -484,13 +622,17 @@ fn facts(skill: &Listed) -> Vec<String> {
         let quoted: Vec<String> = phrases.iter().map(|said| format!("“{said}”")).collect();
         quoted.join(" or ")
     };
+    let from = match skill.changed {
+        Some(_) => "Changed by you",
+        None => skill.from(),
+    };
     let mut lines = vec![match skill.kind {
-        SkillKind::Workflow => format!("/{} · {}", skill.id, skill.from()),
+        SkillKind::Workflow => format!("/{} · {}", skill.id, from),
         SkillKind::System if !skill.triggers.is_empty() => {
             let phrases = said(&skill.triggers);
-            format!("When you say {phrases} · {}", skill.from())
+            format!("When you say {phrases} · {}", from)
         }
-        SkillKind::System | SkillKind::Developer => skill.from().to_owned(),
+        SkillKind::System | SkillKind::Developer => from.to_owned(),
     }];
     if let Some(schedule) = &skill.schedule {
         lines.push(format!("Runs by itself while it is on: {schedule}"));
@@ -538,6 +680,72 @@ fn moved(skill: &Listed, to: SkillKind) -> Result<(), Error> {
     })
 }
 
+/// What the editor shows of the instructions.
+fn instructions(told: &Instructions) -> Text {
+    let (new, gone) = told
+        .from
+        .as_deref()
+        .map_or_else(Default::default, |from| between(from, &told.original));
+    Text {
+        title: "Instructions".into(),
+        about: "What the system agent is told with every request, whichever program it is. What it may do by itself and what \
+                you are asked about doesn't depend on this. A change counts from your next request; empty is the original."
+            .into(),
+        text: told.text.clone(),
+        original: told.from.is_some().then(|| told.original.clone()),
+        new,
+        gone,
+    }
+}
+
+/// What the editor shows of `skill`, whose file says `text`.
+fn text_of(skill: &Listed, text: String) -> Text {
+    let changed = skill.changed.clone();
+    let about = match skill.origin {
+        Origin::User => "",
+        Origin::System => "Saving makes this your own version, which updates leave alone. ",
+    };
+    let counts = match skill.kind {
+        SkillKind::Developer => "A change counts from the next start of a developer agent.",
+        SkillKind::System | SkillKind::Workflow => "A change counts from your next request.",
+    };
+    Text {
+        title: skill.name.clone(),
+        about: format!("{about}{counts}"),
+        text,
+        original: changed.as_ref().map(|changed| changed.original.clone()),
+        new: changed
+            .as_ref()
+            .map(|changed| changed.new.clone())
+            .unwrap_or_default(),
+        gone: changed.map(|changed| changed.gone).unwrap_or_default(),
+    }
+}
+
+/// Writes `text` as `skill`'s, which stays on if it was: the person wrote it. One with tools is asked about on the card.
+fn written(skill: &Listed, text: &str) -> Result<(), String> {
+    write(skill.kind, &skill.id, text)
+        .map_err(|why| format!("It can't be saved: {}.", why.0.trim_end_matches('.')))?;
+    if !skill.is_on() {
+        return Ok(());
+    }
+    // That it stays off its row says, with why.
+    if let Err(why) = skills::turn(&skill.id, true) {
+        eprintln!("skyarch-settings: {} is saved, but off: {why}", skill.id);
+    }
+    Ok(())
+}
+
+/// Takes the person's version away, so that the package's counts again; that is on if theirs was.
+fn original(skill: &Listed) -> Result<(), Error> {
+    let on = skill.is_on();
+    delete(skill)?;
+    if on {
+        skills::turn(&skill.id, true)?;
+    }
+    Ok(())
+}
+
 /// Turns it off, and with that its schedule, and puts it in the trash.
 fn delete(skill: &Listed) -> Result<(), Error> {
     if skill.status != Status::Off {
@@ -545,7 +753,8 @@ fn delete(skill: &Listed) -> Result<(), Error> {
     }
     gio::File::for_path(&skill.dir)
         .trash(gio::Cancellable::NONE)
-        .map_err(|error| Error::Failed(format!("It wasn't deleted: {}.", error.message())))
+        .map_err(|error| Error::Failed(format!("It wasn't deleted: {}.", error.message())))?;
+    forget(&skill.id).map_err(|e| Error::Failed(format!("It is deleted, but {e}.")))
 }
 
 #[cfg(test)]
@@ -566,6 +775,7 @@ mod tests {
             programs: Vec::new(),
             schedule: None,
             problem: None,
+            changed: None,
         }
     }
 
@@ -598,7 +808,157 @@ mod tests {
         skill.status = Status::Changed;
         assert_eq!(warnings(&skill)[0].1, Tone::Warning);
         skill.problem = Some("no name".into());
-        let warnings = warnings(&skill);
-        assert_eq!(warnings, [("It can't be used: no name".into(), Tone::Bad)]);
+        let told = warnings(&skill);
+        assert_eq!(told, [("It can't be used: no name".into(), Tone::Bad)]);
+    }
+
+    #[test]
+    fn a_change_of_the_persons_stays_and_a_later_one_of_the_original_is_shown() {
+        let mut skill = skill();
+        skill.changed = Some(skyarch_skills::edit::Changed {
+            original: "1. Read it all.".into(),
+            behind: true,
+            new: vec!["1. Read it all.".into()],
+            gone: vec!["1. Read.".into()],
+        });
+        assert_eq!(facts(&skill), ["/mail · Changed by you"]);
+        assert_eq!(warnings(&skill), [(BEHIND.into(), Tone::Warning)]);
+        let text = text_of(&skill, "1. Sing.".into());
+        assert_eq!(text.original.as_deref(), Some("1. Read it all."));
+        assert_eq!((text.new.len(), text.gone.len()), (1, 1));
+
+        let mut told = Instructions {
+            text: "Be kind.".into(),
+            original: "Look first.\nBe brief.".into(),
+            from: Some("Be brief.".into()),
+        };
+        let text = instructions(&told);
+        assert_eq!(
+            (text.new, text.gone),
+            (vec!["Look first.".to_owned()], Vec::new())
+        );
+        told.from = None;
+        assert_eq!(instructions(&told).original, None);
+    }
+
+    /// Pictures of the page, dark and light, with made-up skills. Needs a display, and no session bus:
+    /// `GALLERY_PNG=folder DBUS_SESSION_BUS_ADDRESS=unix:path=/none cargo test -p skyarch-settings -- --ignored
+    /// skills_gallery`
+    #[test]
+    #[ignore = "draws pictures, and needs a display"]
+    fn skills_gallery() {
+        use skyarch_ui::picture::{draw, lay_out, settle};
+
+        gtk::init().unwrap();
+        let folder = PathBuf::from(std::env::var_os("GALLERY_PNG").expect("a folder"));
+        let theme = ui::Theme::install("");
+        let toasts = Toasts::new(&gtk::Box::new(Orientation::Vertical, 0));
+        let one = |kind, id: &str, name: &str, description: &str, on: bool| Listed {
+            id: id.into(),
+            name: name.into(),
+            description: description.into(),
+            kind,
+            status: if on { Status::On } else { Status::Off },
+            ..skill()
+        };
+        let (system, developer, workflow) =
+            (SkillKind::System, SkillKind::Developer, SkillKind::Workflow);
+        let mut focus = one(
+            system,
+            "focus-mode",
+            "Focus mode",
+            "Closes the chat apps and turns on do not disturb.",
+            true,
+        );
+        focus.triggers = vec!["focus mode".into()];
+        let mut slides = one(
+            system,
+            "impress",
+            "Slides",
+            "How my slides are laid out, and how Impress presents them.",
+            true,
+        );
+        slides.origin = Origin::System;
+        slides.changed = None;
+        let mut review = one(
+            developer,
+            "review-changes",
+            "review-changes",
+            "Reviews uncommitted changes for mistakes before they are committed.",
+            true,
+        );
+        review.programs = vec!["scripts/changed.sh".into()];
+        let site = one(
+            developer,
+            "publish-site",
+            "publish-site",
+            "How my website is built, checked and published.",
+            false,
+        );
+        let mut morning = one(
+            workflow,
+            "morning-routine",
+            "Morning routine",
+            "Goes through the unread mail in the default mail app and sums it up in three groups.",
+            true,
+        );
+        morning.changed = Some(skyarch_skills::edit::Changed {
+            original: String::new(),
+            behind: true,
+            new: vec!["x".into()],
+            gone: Vec::new(),
+        });
+        let mut report = one(
+            workflow,
+            "weekly-report",
+            "Weekly report",
+            "Gathers what I did this week and writes the mail about it.",
+            true,
+        );
+        report.schedule = Some("Fri 16:00".into());
+        let all = vec![focus, slides, review, site, morning, report];
+        let told = Instructions {
+            text: "You are the desktop agent of skyarch, a Linux desktop.\nThe user asks by voice or by typing; carry the request \
+                   out on their desktop with the skyarch tools, or answer it.\nAnswer me in Finnish, in one sentence.\nStart with \
+                   observe to see the screen."
+                .into(),
+            original: "You are the desktop agent of skyarch, a Linux desktop.\nObserve again after acting.".into(),
+            from: Some("You are the desktop agent of skyarch, a Linux desktop.".into()),
+        };
+        for scheme in ["dark", "light"] {
+            theme.scheme(scheme);
+            for (name, listed) in [("", all.clone()), ("empty-", Vec::new())] {
+                let page = SkillsPage::new(&toasts);
+                let within = gtk::Box::new(Orientation::Vertical, 0);
+                within.append(page.root());
+                let window = gtk::Window::new();
+                window.set_default_size(720, 760);
+                within.set_margin_start(24);
+                within.set_margin_end(24);
+                within.set_margin_top(24);
+                within.set_margin_bottom(24);
+                window.set_child(Some(&within));
+                window.present();
+                settle();
+                page.show(listed);
+                page.show_told(Some(told.clone()));
+                for kind in SkillKind::ALL {
+                    let stack = page._bar.root().next_sibling().and_downcast::<gtk::Stack>();
+                    stack
+                        .expect("the tabs' pages")
+                        .set_visible_child_name(&kind.to_string());
+                    settle();
+                    lay_out(&within);
+                    draw(&within, scheme, &folder, &format!("skills-{name}{kind}"));
+                }
+                if name.is_empty() {
+                    page.edit(&instructions(&told), Arc::new(|_| Ok(())));
+                    settle();
+                    lay_out(&within);
+                    draw(&within, scheme, &folder, "instructions-editor");
+                }
+                window.destroy();
+            }
+        }
     }
 }

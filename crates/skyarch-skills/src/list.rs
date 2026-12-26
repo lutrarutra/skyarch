@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use crate::edit::{self, Changed};
 use crate::{Origin, SKILL_FILE, SkillKind, State, Status, find};
 
 /// The skills that skyarch comes with, among those of the packages.
@@ -26,6 +27,8 @@ pub struct Listed {
     pub programs: Vec<PathBuf>,
     /// When it runs by itself, in systemd's words.
     pub schedule: Option<String>,
+    /// It is the person's version of a package's, which this is how it stands to.
+    pub changed: Option<Changed>,
     /// Why it can't be used.
     pub problem: Option<String>,
 }
@@ -53,6 +56,7 @@ impl Listed {
 pub fn list() -> Vec<Listed> {
     let state = State::load();
     let found = find();
+    let packages = edit::of_packages();
     let read = found.skills.iter().map(|skill| {
         // Only what was turned on once is read whole: the others are off whatever is in them.
         let known = state.skills.contains_key(&skill.id);
@@ -71,6 +75,7 @@ pub fn list() -> Vec<Listed> {
             programs: skill.programs(),
             schedule: skill.header.schedule.clone(),
             problem: skill.problems().into_iter().next(),
+            changed: edit::changed(skill, &packages),
         }
     });
     let broken = found.broken.iter().map(|broken| Listed {
@@ -86,6 +91,7 @@ pub fn list() -> Vec<Listed> {
         programs: Vec::new(),
         schedule: None,
         problem: Some(broken.why.to_string()),
+        changed: None,
     });
     let mut all: Vec<Listed> = read.chain(broken).collect();
     all.sort_by_cached_key(|skill| (skill.name.to_lowercase(), skill.id.clone()));
