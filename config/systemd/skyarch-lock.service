@@ -17,13 +17,16 @@ StartLimitIntervalSec=0
 # (77) keeps it from locking: a program that is missing, broken or hangs doesn't. Of ExecCondition's own
 # rules, a missing one would.
 ExecCondition=/bin/sh -c 'timeout -k 0.5 1.5 /usr/bin/skyarch-idle --lock-again; [ $$? -ne 77 ]'
-# Its looks are in ~/.config/hypr/hyprlock.conf, or else in /etc/xdg/hypr/hyprlock.conf.
+# Its looks are in ~/.config/hypr/hyprlock.conf, or else in /etc/xdg/hypr/hyprlock.conf, which reads in what
+# skyarch-shell wrote for the displays: %t/skyarch-lock/look.conf.
 ExecStart=/usr/bin/hyprlock
 # Where it crashed, the graphics may be to blame: the next one draws without them, the one after a crash of
 # that kind with them again, in turn until one stays. It is the same program and asks for the same password.
 # Kept until the person signs out.
 EnvironmentFile=-%t/skyarch-lock.env
 ExecStopPost=/bin/sh -c 'case $$SERVICE_RESULT in core-dump|signal|exit-code) if [ -e "$$1" ]; then rm "$$1"; else echo LIBGL_ALWAYS_SOFTWARE=1 > "$$1"; fi;; esac' sh %t/skyarch-lock.env
+# And the pictures may be: without them from then on, also where it hung.
+ExecStopPost=/bin/sh -c 'case $$SERVICE_RESULT in core-dump|signal|exit-code|timeout) [ ! -e "$$1/look.conf" ] || mv -f "$$1/look.conf" "$$1/crashed.conf";; esac' sh %t/skyarch-lock
 # It ends well only with the password. When it crashes or is ended, Hyprland keeps the session locked,
 # and lets another one take over (misc.allow_session_lock_restore in skyarch.lua). The wait grows from
 # one failure to the next. What systemd doesn't start again, skyarch-idle does.

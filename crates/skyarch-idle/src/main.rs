@@ -677,14 +677,22 @@ mod tests {
         }
     }
 
-    /// The shell command in the unit's `key`, as systemd gives it to the shell.
+    /// The shell command in the unit's first `key`, as systemd gives it to the shell.
     fn script(key: &str) -> String {
+        scripts(key).remove(0)
+    }
+
+    fn scripts(key: &str) -> Vec<String> {
         let unit = include_str!("../../../config/systemd/skyarch-lock.service");
-        let line = unit.lines().find_map(|line| line.strip_prefix(key));
-        let script = line.unwrap().strip_prefix("/bin/sh -c '").unwrap();
-        let (script, _) = script.rsplit_once('\'').unwrap();
-        // systemd makes one of two dollars.
-        script.replace("$$", "$")
+        let lines = unit.lines().filter_map(|line| line.strip_prefix(key));
+        lines
+            .map(|line| {
+                let script = line.strip_prefix("/bin/sh -c '").unwrap();
+                let (script, _) = script.rsplit_once('\'').unwrap();
+                // systemd makes one of two dollars.
+                script.replace("$$", "$")
+            })
+            .collect()
     }
 
     /// The graphics may be why it crashed, so it is drawn without them, then with them again.
@@ -717,6 +725,35 @@ mod tests {
         assert_eq!(after("exit-code"), None);
     }
 
+    /// The pictures may be why it crashed or hung, so the next one is without them.
+    #[test]
+    fn after_a_crash_the_lock_screen_has_no_pictures() {
+        let script = scripts("ExecStopPost=").remove(1);
+        let folder = std::env::temp_dir().join(format!("skyarch-lock-look-{}", std::process::id()));
+        let after = |result: &str| {
+            let status = std::process::Command::new("/bin/sh")
+                .args(["-c", &script, "sh"])
+                .arg(&folder)
+                .env("SERVICE_RESULT", result)
+                .status()
+                .unwrap();
+            assert!(status.success(), "{result}");
+            let there = |name: &str| folder.join(name).exists();
+            (there("look.conf"), there("crashed.conf"))
+        };
+        assert_eq!(after("signal"), (false, false));
+        std::fs::create_dir_all(&folder).unwrap();
+        for bad in ["core-dump", "signal", "exit-code", "timeout"] {
+            let _ = std::fs::remove_file(folder.join("crashed.conf"));
+            std::fs::write(folder.join("look.conf"), "").unwrap();
+            assert_eq!(after("success"), (true, false));
+            assert_eq!(after("exec-condition"), (true, false));
+            assert_eq!(after(bad), (false, true), "{bad}");
+            assert_eq!(after(bad), (false, true), "{bad}");
+        }
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
     /// For either, hyprlock copies the screen before it locks, and crashes where the graphics can't.
     #[test]
     fn the_lock_screen_takes_no_picture_of_the_screen() {
@@ -727,6 +764,8 @@ mod tests {
             .collect();
         assert!(config.contains("animations{enabled=false}"));
         assert!(!config.contains("path="));
+        // Nor does it wait for the pictures of skyarch-shell's (lock_look.rs).
+        assert!(config.contains("immediate_render=true"));
     }
 
     /// The unit's own line, with stand-ins for this program.

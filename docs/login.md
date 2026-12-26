@@ -73,3 +73,8 @@ What a test in a window can't show is Hyprland taking the real screen, and the t
    login has to come and say why. Log in, `sudo mv /usr/lib/skyarch/greeter-away /usr/lib/skyarch/skyarch-greeter` and
    `sudo rm /var/cache/skyarch-login/tries`, and log out: the graphical one is back.
 7. `sudo systemctl disable --now sshd`, if it was off before.
+
+## The lock screen
+
+It is hyprlock and has nothing to do with greetd, but looks the same: `crates/skyarch-shell/src/lock_look.rs` has this screen's measures and colours,
+and a test compares them with `form.rs` and `style.css`. Who changes one changes the other.

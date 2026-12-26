@@ -34,6 +34,7 @@ mod later;
 mod launcher;
 mod level;
 mod load;
+mod lock_look;
 mod login;
 mod login_look;
 mod onboarding;
@@ -81,6 +82,7 @@ use crate::conversation::{Conversation, Marks};
 use crate::cover::{Goes, Over, Screen};
 use crate::dock::Docks;
 use crate::drops::Drops;
+use crate::lock_look::LockLook;
 use crate::onboarding::{Desk, Onboarding};
 use crate::overview::{News, Overview};
 use crate::password::Password;
@@ -448,6 +450,7 @@ fn activate(app: &Application) {
         .filter(|s| has_key(s, "sky-city"))
         .map_or_else(String::new, |s| s.string("sky-city").to_string());
     let wallpapers = Wallpapers::new(app, &city);
+    let lock_look = LockLook::start(&display, &city);
     let position = move |settings: &Option<gio::Settings>| {
         settings.as_ref().map_or(Position::Top, |s| {
             Position::parse(&s.string("bar-position"))
@@ -543,8 +546,12 @@ fn activate(app: &Application) {
             }
         });
         let wallpapers = wallpapers.clone();
+        let lock_look = lock_look.clone();
         settings.connect_changed(Some("sky-city"), move |settings, _| {
             wallpapers.set_city(&settings.string("sky-city"));
+            if let Some(look) = &lock_look {
+                look.set_city(&settings.string("sky-city"));
+            }
         });
     }
     if let Some(settings) = settings.as_ref().filter(|s| has_key(s, "app-look")) {

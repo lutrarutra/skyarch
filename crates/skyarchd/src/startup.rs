@@ -149,7 +149,7 @@ const PLACES: [(&str, Names, &[&str]); 15] = [
     (
         "The lock screen starts with what it sets, which can bring others’ code into it",
         Names::Paths,
-        &["session/skyarch-lock.env"],
+        &["session/skyarch-lock.env", "session/skyarch-lock/look.conf"],
     ),
     (
         AGENTS,
@@ -621,6 +621,65 @@ pub fn state(file: &Path) -> Option<State> {
 /// What skyarch-lock.service leaves after a crash, for the next lock screen.
 const LOCK_DRAWS: &str = "LIBGL_ALWAYS_SOFTWARE=1\n";
 
+/// Whether this is what skyarch-shell writes for the lock screen, again and again (its lock_look.rs). hyprlock runs
+/// commands in some of its values and reads in other files, so nothing but what the shell uses passes: of commands
+/// only the one for the date.
+fn is_lock_look(text: &str) -> bool {
+    const BLOCKS: [&str; 5] = ["background", "label", "input-field", "image", "shape"];
+    // Colours, sizes, places and files of pictures.
+    const VALUES: [&str; 28] = [
+        "monitor",
+        "path",
+        "color",
+        "zindex",
+        "position",
+        "halign",
+        "valign",
+        "size",
+        "rounding",
+        "border_size",
+        "border_color",
+        "outline_thickness",
+        "fade_on_empty",
+        "hide_input",
+        "inner_color",
+        "outer_color",
+        "check_color",
+        "fail_color",
+        "capslock_color",
+        "font_color",
+        "dots_center",
+        "dots_spacing",
+        "dots_rounding",
+        "dots_text_format",
+        "placeholder_text",
+        "fail_text",
+        "check_text",
+        "font_family",
+    ];
+    let is_date = |value: &str| {
+        let format = value
+            .strip_prefix("cmd[update:60000] date +'")
+            .and_then(|rest| rest.strip_suffix('\''));
+        format.is_some_and(|format| !format.contains(['\'', '\\']))
+    };
+    text.starts_with("# Written by skyarch-shell for the lock screen")
+        && text.lines().skip(1).all(|line| {
+            let line = line.trim();
+            if line == "}" {
+                return true;
+            }
+            if let Some(block) = line.strip_suffix(" {") {
+                return BLOCKS.contains(&block);
+            }
+            match line.split_once(" = ") {
+                Some(("text", value)) => value.starts_with("<span ") || is_date(value),
+                Some((key, value)) => VALUES.contains(&key) && !value.contains("cmd["),
+                None => false,
+            }
+        })
+}
+
 /// Whether `found` at `path` needs no yes, whoever wrote it.
 fn is_free(path: &Path, found: &Found) -> bool {
     let Ok(real) = path.canonicalize() else {
@@ -635,6 +694,7 @@ fn is_free(path: &Path, found: &Found) -> bool {
             is_flatpaks(&real, text)
                 || text == skyarch_software::flags::written()
                 || text == LOCK_DRAWS
+                || is_lock_look(text)
         }
         None => false,
     }
@@ -1521,6 +1581,7 @@ mod tests {
             ".config/skyarch/models.json",
             ".local/share/skyarch/codex/config/config.toml",
             "run/skyarch-lock.env",
+            "run/skyarch-lock/look.conf",
             ".local/share/skyarch/pi/program/1.0/pi/pi",
             ".config/systemd/user/x.service",
             ".config/environment.d/a.conf",
@@ -1904,5 +1965,28 @@ mod tests {
             [(false, "a"), (false, "c"), (true, "e")]
         );
         assert!(differences("a\n", "a").is_empty());
+    }
+
+    #[test]
+    fn the_lock_screens_look_is_free_only_as_the_shell_writes_it() {
+        let written = "# Written by skyarch-shell for the lock screen, round a.\nlabel {\n  monitor = eDP-1\n  \
+             text = cmd[update:60000] date +'<span size=\"30720\">%A, %-d %B</span>'\n}\nlabel {\n  \
+             text = <span size='1'>$TIME</span>\n  position = 0, -303\n}\n";
+        assert!(is_lock_look(written));
+        for (from, to) in [
+            ("# Written", "# written"),
+            ("%B</span>'", "%B</span>'; x"),
+            ("%B</span>'", "%B' x '"),
+            ("cmd[update:60000] date", "cmd[update:1] x"),
+            ("<span size='1'>$TIME", "$TIME"),
+            ("  position = 0, -303", "  onclick = x"),
+            ("  position = 0, -303", "  reload_cmd = x"),
+            ("}\nlabel", "}\nsource = /x\nlabel"),
+            ("}\nlabel", "}\n$TIME = x\nlabel"),
+            ("label {", "general {"),
+        ] {
+            assert!(written.contains(from), "{from}");
+            assert!(!is_lock_look(&written.replacen(from, to, 1)), "{to}");
+        }
     }
 }

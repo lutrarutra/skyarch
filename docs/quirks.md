@@ -186,6 +186,10 @@ What asks: paying, deleting, passwords, terminal commands, installing, system se
 ## Lock, idle and power
 
 - **The lock screen is hyprlock,** not one of skyarch's own, as a mistake in a lock screen lets others in or keeps the user out. It is started again whatever ended it.
+- **It looks like the login screen, with these differences:** no accessibility and power buttons, the arrow is only a picture (Enter unlocks), no blinking cursor, "Authentication failed" (hyprlock's words)
+  instead of "Wrong password", and the field is on every display, as hyprlock can't move it when one is unplugged. The stars and the look stay as they were when it locked.
+- **It is plain black** before the shell has run for some seconds, on a display that is plugged in while it is locked, and after hyprlock crashed or hung, until the user signs out
+  (`$XDG_RUNTIME_DIR/skyarch-lock/crashed.conf`). A picture that is missing or broken leaves its place plain. An own `~/.config/hypr/hyprlock.conf` is used instead of all this.
 - **Any program of the user's outside a sandbox can open it:** hyprlock unlocks at SIGUSR1, and Hyprland opens a lock whose program is gone when told to on its socket.
   Only a lock screen under another user would close that. The agent does nothing on a locked screen, and skills' tools and Antigravity can neither send signals nor reach the socket.
 - **After a crash of the lock screen the desktop may show for up to a second,** without taking input: Hyprland draws the windows between the new one's request to lock and its first picture.
