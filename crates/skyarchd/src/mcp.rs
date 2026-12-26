@@ -43,6 +43,8 @@ use crate::commands;
 use crate::controls;
 use crate::desktop::{self, Desktop};
 use crate::develop;
+use skyarch_skills::SkillKind;
+
 use crate::granted;
 use crate::kitty::Kitty;
 use crate::left;
@@ -203,7 +205,7 @@ impl Client {
     /// The tools it is offered; it can call no others.
     fn tools(&self) -> Vec<Value> {
         match self {
-            Client::Coding(..) => granted::tools(tools()),
+            Client::Coding(..) => granted::tools(tools(), &crate::context::skills::on()),
             _ => tools(),
         }
     }
@@ -1043,8 +1045,9 @@ pub fn tools() -> Vec<Value> {
              script, a website or a change to code made, and, with skyarch true, when they want skyarch itself, \
              this desktop, to look or work in another way than its settings can, or what they made their own in it \
              carried over after an update; and, with icons true, when they want icons drawn for their apps: a set in a \
-             style they describe, some, one anew, or those that a set lacks. Not for what a tool of yours, \
-             a setting or a plain command does. Say in task all that it needs to know, in the user's words where they matter: \
+             style they describe, some, one anew, or those that a set lacks; and, with skill, when they want a skill or a \
+             workflow written or changed. Not for what a tool of yours, a setting or a plain command does. Say in task \
+             all that it needs to know, in the user's words where they matter: \
              it knows nothing of this conversation. The user approves the start with a key press; from there on \
              it asks its own questions in its terminal, and the answers are theirs, never yours. Tell the user \
              that you handed it over, and to whom.",
@@ -1054,7 +1057,7 @@ pub fn tools() -> Vec<Value> {
                     "type": "string",
                     "maxLength": 1000,
                     "description": "The project's folder, by its whole path, such as ~/projects/site. One that isn't \
-                                    there is made. Left out with skyarch or icons.",
+                                    there is made. Left out with skyarch, icons or skill.",
                 },
                 "why": {
                     "type": "string",
@@ -1068,6 +1071,14 @@ pub fn tools() -> Vec<Value> {
                 "icons": {
                     "type": "boolean",
                     "description": "Whether the task is to draw icons for the user's apps.",
+                },
+                "skill": {
+                    "type": "string",
+                    "enum": SkillKind::ALL,
+                    "description": "The kind of skill the task is to write or change: workflow, which the user starts \
+                                    themselves with / and its name; system, which you follow by yourself when a \
+                                    request fits; developer, for their developer agents. If their words don't say which, \
+                                    ask them first.",
                 },
             }),
             &["task", "why"],
@@ -1269,7 +1280,7 @@ fn call_tool(
     let empty = Map::new();
     let args = params["arguments"].as_object().unwrap_or(&empty);
     if matches!(client, Client::Coding(..))
-        && let Err(why) = granted::has(name, args)
+        && let Err(why) = granted::has(name, args, || !crate::context::skills::on().is_empty())
     {
         return failed(&why);
     }
@@ -1366,7 +1377,14 @@ fn call_tool(
         }
         let text = match name {
             "lookup" => {
-                let lines = lines_text(&result["lines"]);
+                let mut lines = lines_text(&result["lines"]);
+                if args.get("what").and_then(Value::as_str) == Some("skills") {
+                    let query = args.get("query").and_then(Value::as_str);
+                    let tools = crate::context::skills::tools_looked_up(query.unwrap_or_default());
+                    if !tools.is_empty() {
+                        lines += &format!("\n{tools}");
+                    }
+                }
                 match result["note"].as_str() {
                     Some(note) => format!("({note})\n{lines}"),
                     None => lines,
@@ -1712,6 +1730,13 @@ fn tool_call(name: &str, args: &Map<String, Value>, session: &Session) -> Result
             why: text("why").unwrap_or_default(),
             skyarch: (args.get("skyarch").and_then(Value::as_bool)).unwrap_or_default(),
             icons: (args.get("icons").and_then(Value::as_bool)).unwrap_or_default(),
+            skill: match args.get("skill") {
+                None | Some(Value::Null) => None,
+                Some(kind) => Some(
+                    serde_json::from_value(kind.clone())
+                        .map_err(|_| "skill is system, developer or workflow")?,
+                ),
+            },
         }),
         "development" => Ok(Call::Development {
             minutes: (args.get("minutes").and_then(Value::as_u64))
@@ -2421,8 +2446,96 @@ mod tests {
         assert_eq!(reply["result"], json!({}));
     }
 
+    /// Which skills each agent hears of from here, by what it does and not by which program it is: the same ones answer
+    /// in the overlay and program, also at once.
+    #[test]
+    fn each_agent_hears_of_its_own_skills_and_of_no_others() {
+        use crate::context::{Provider, World, skills::SkillsProvider, words};
+
+        let name = "mcp::tests::each_agent_hears_of_its_own_skills_and_of_no_others";
+        let Some(_home) = crate::harness::home_of_its_own(name) else {
+            return;
+        };
+        let marks = ["zebrasystem", "zebradeveloper", "zebraworkflow"];
+        let mut state = skyarch_skills::State::default();
+        for (kind, mark) in SkillKind::ALL.into_iter().zip(marks) {
+            let root = skyarch_skills::user_dir(kind).unwrap();
+            let text = format!(
+                "---\nname: {mark}\ndescription: {mark} is meant\ntriggers: [say {mark}]\ntools:\n  - name: t\n    \
+                 description: {mark} runs\n    run: [/usr/bin/true]\n---\n1. Do {mark}.\n"
+            );
+            let saved = skyarch_skills::save(kind, &root, mark, &text, &[]);
+            // A developer skill has the common form.
+            let saved = saved.or_else(|_| {
+                let text = format!("---\nname: {mark}\ndescription: {mark}\n---\n{mark}\n");
+                skyarch_skills::save(kind, &root, mark, &text, &[])
+            });
+            state.turn_on(mark, saved.unwrap().hash().unwrap());
+        }
+        let hears = |text: &str| -> Vec<&str> {
+            marks
+                .into_iter()
+                .filter(|mark| text.contains(mark))
+                .collect()
+        };
+        let asked = |client: &Client, method: &str| {
+            let message = json!({ "jsonrpc": "2.0", "id": 1, "method": method });
+            answer(&message, Some(client)).unwrap().to_string()
+        };
+        let all_of = |client: &Client| asked(client, "initialize") + &asked(client, "tools/list");
+        let apps = skyarch_apps::Apps::default();
+        let world = World {
+            apps: &apps,
+            windows: &[],
+            workspace: 1,
+            hyprland: None,
+            settings: None,
+            chats: &[],
+            request: None,
+            now: std::time::SystemTime::UNIX_EPOCH,
+        };
+        // All that a request in the overlay brings, with every one of them named in it.
+        let system = || {
+            let everything = marks.map(|mark| format!("say {mark}")).join(" ");
+            let mut lines: Vec<_> = SkillsProvider.status(&world).into_iter().collect();
+            lines.extend(SkillsProvider.inject(&world, &words(&everything)));
+            for query in ["", marks[0], marks[1], marks[2]] {
+                lines.extend(SkillsProvider.lookup(&world, query));
+            }
+            let text: String = lines.iter().map(|line| line.text.clone()).collect();
+            text + &crate::context::skills::tools_for(&everything)
+                + &marks.map(crate::context::skills::tools_looked_up).concat()
+        };
+        for on in [false, true] {
+            if on {
+                state.save().unwrap();
+            }
+            let expected: &[&str] = if on { &marks[..1] } else { &[] };
+            for id in ["claude-code", "codex", "pi", "opencode"] {
+                // One that programs, with the desktop, while another of the same answers in the overlay.
+                assert_eq!(hears(&all_of(&Client::Coding(1, id))), expected, "{id}");
+                assert_eq!(hears(&all_of(&Client::Harness(1, id))), [""; 0], "{id}");
+                assert_eq!(hears(&system()), expected);
+            }
+        }
+        // A workflow comes with the request that calls it, and with that alone.
+        let called = crate::context::skills::called(&[marks[2].to_owned()]);
+        assert_eq!(called.len(), 1);
+        assert_eq!(hears(&called[0].text), [marks[2]]);
+        assert!(called[0].text.contains("Do zebraworkflow"));
+        for other in &marks[..2] {
+            let called = crate::context::skills::called(&[(*other).to_owned()]);
+            assert!(!called[0].text.contains("Do zebra"), "{}", called[0].text);
+        }
+    }
+
     #[test]
     fn a_coding_agent_is_offered_the_desktop_and_no_more() {
+        // Where no system skill is on.
+        let name = "mcp::tests::a_coding_agent_is_offered_the_desktop_and_no_more";
+        let Some(_home) = crate::harness::home_of_its_own(name) else {
+            return;
+        };
         let client = Client::Coding(1, "codex");
         let ask = |method: &str| {
             let message = json!({ "jsonrpc": "2.0", "id": 1, "method": method });
@@ -2658,10 +2771,20 @@ mod tests {
             why: "you asked".into(),
             skyarch: false,
             icons: true,
+            skill: None,
         };
         assert!(
             matches!(call("develop", icons), Ok(Call::Act { action: asked }) if asked == action)
         );
+        let workflow = json!({"task": "the news", "why": "you asked", "skill": "workflow"});
+        let Ok(Call::Act {
+            action: Action::Develop { skill, .. },
+        }) = call("develop", workflow)
+        else {
+            panic!("no task");
+        };
+        assert_eq!(skill, Some(SkillKind::Workflow));
+        assert!(call("develop", json!({"task": "x", "skill": "routine"})).is_err());
         assert!(call("develop", json!({"why": "x"})).is_err());
         assert!(matches!(
             call("development", json!({"minutes": 5})),

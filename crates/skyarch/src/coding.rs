@@ -21,7 +21,7 @@ use rustix::termios::{OptionalActions, tcgetattr, tcsetattr};
 use skyarch_apps::coding::{self as shared, Aim, Handed, Models};
 use skyarch_models::agents::Agent;
 use skyarch_models::coding_models::{self, Asks};
-use skyarch_models::terminal::{self, Found, Stand};
+use skyarch_models::terminal::{self, Desktop, Found, Stand, Telling};
 use skyarch_models::{Error as Wrong, Paths, turns};
 
 use crate::aim;
@@ -119,13 +119,8 @@ fn begins(paths: &Paths, file: &Path) -> Result<(), Box<dyn Error>> {
         let why = format!("{} isn't there any more: see Settings, Agents", agent.name);
         gone(&handed, why)
     })?;
-    let server = match desktop {
-        true => Some((std::env::current_exe()?, skyarch_models::own::runtime()?)),
-        false => None,
-    };
-    let server = (server.as_ref()).map(|(skyarch, runtime)| terminal::Desktop { skyarch, runtime });
     let ready = aim::ready(&handed, desktop).map_err(|e| gone(&handed, e))?;
-    let mut command = terminal::begun(&found, &ready.task, handed.model.as_deref(), None, server)
+    let mut command = developer(&found, &ready.task, handed.model.as_deref(), None, desktop)
         .map_err(|e| gone(&handed, e.to_string()))?;
     if handed.aim == Some(Aim::Icons) {
         command.env(guide::GIVEN, "1");
@@ -135,6 +130,40 @@ fn begins(paths: &Paths, file: &Path) -> Result<(), Box<dyn Error>> {
         &handed,
         format!("{} couldn't be started: {e}", found.program.display()),
     ))
+}
+
+/// `found` started as a developer, which is all that such an agent gets, from the card and from the agent that uses the
+/// desktop alike: `task`, `model`, the developer skills that are on, and with `desktop`, the person's switch, skyarch's
+/// tools for that and by these the system skills (`granted` in skyarchd). A system skill or a workflow is nowhere in what
+/// is made here.
+pub fn developer(
+    found: &Found,
+    task: &str,
+    model: Option<&str>,
+    telling: Option<Telling<'_>>,
+    desktop: bool,
+) -> Result<Command, Box<dyn Error>> {
+    let skills = match terminal::takes_skills(found.agent) {
+        true => skyarch_skills::developer::hand_over()
+            .map_err(|e| format!("your developer skills couldn't be handed over: {e}"))?,
+        false => {
+            skyarch_skills::developer::clear();
+            None
+        }
+    };
+    let server = match desktop {
+        true => Some((std::env::current_exe()?, skyarch_models::own::runtime()?)),
+        false => None,
+    };
+    let server = (server.as_ref()).map(|(skyarch, runtime)| Desktop { skyarch, runtime });
+    Ok(terminal::begun(
+        found,
+        task,
+        model,
+        telling,
+        server,
+        skills.as_deref(),
+    )?)
 }
 
 /// The program of `agent` that the person has: their `own`, or skyarch's copy.

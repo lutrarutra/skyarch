@@ -168,8 +168,9 @@ END
   install -Dm644 config/xdg-desktop-portal/hyprland-portals.conf \
     "$pkgdir/etc/xdg/xdg-desktop-portal/hyprland-portals.conf"
   # Skills shipped with skyarch: off until the user turns one on (skyarch skills on <id>).
-  for skill in config/skills/*/; do
-    install -Dm644 -t "$pkgdir/usr/share/skyarch/skills/$(basename "$skill")" "$skill"*
+  # The one there is is a workflow, which the user starts by its name.
+  for skill in config/workflows/*/; do
+    install -Dm644 -t "$pkgdir/usr/share/skyarch/workflows/$(basename "$skill")" "$skill"*
   done
   # The sets of app icons that come with skyarch. The shell makes icon themes of them for each person.
   install -dm755 "$pkgdir/usr/share/skyarch/icon-sets"

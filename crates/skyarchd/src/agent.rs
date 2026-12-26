@@ -823,7 +823,7 @@ pub fn ask(
     let mut prepared = prepare(desktop, agent, &apps, request);
     let mut budget = Budget::new(started);
     // A skill the request says the trigger of, or calls by name, brings its own budget.
-    let skills = context::skills::on();
+    let (skills, workflows) = (context::skills::on(), context::skills::workflows());
     let called = || {
         asked
             .map(|asked| chats.called_in(asked))
@@ -832,7 +832,7 @@ pub fn ask(
     let raise = |budget: &mut Budget, words: &str| {
         let triggered = context::skills::triggered(&skills, &context::words(words));
         let called = called();
-        let called = skills.iter().filter(|skill| called.contains(&skill.id));
+        let called = workflows.iter().filter(|skill| called.contains(&skill.id));
         for skill in triggered.map(|(skill, _)| skill).into_iter().chain(called) {
             budget.raise(skill.header.budget);
         }
@@ -1533,8 +1533,8 @@ impl Offered {
     /// The tools of the skills the goal has loaded: those `called` by name, the one its request triggers, and
     /// those the model looked up.
     fn for_goal(request: &str, called: &[String], looked: &[Looked]) -> Vec<Offered> {
-        let on = context::skills::on();
-        let called = on.iter().filter(|skill| called.contains(&skill.id));
+        let (on, workflows) = (context::skills::on(), context::skills::workflows());
+        let called = workflows.iter().filter(|skill| called.contains(&skill.id));
         let mut loaded: Vec<&skyarch_skills::Skill> = called.collect();
         let triggered = context::skills::triggered(&on, &context::words(request));
         let asked = looked
@@ -1644,10 +1644,6 @@ pub fn prepare(desktop: &Desktop, agent: &Agent, apps: &Apps, request: &str) -> 
     let mut prepared = agent.context.prepare(&world, request);
     let called = desktop.serving().map(|r| agent.running.called_in(r));
     let called = called.unwrap_or_default();
-    // The words of its name may bring it, too.
-    prepared
-        .injected
-        .retain(|line| !called.iter().any(|id| context::skills::is_about(line, id)));
     prepared.called = context::skills::called(&called);
     let aloud = desktop.serving().is_some_and(|r| agent.running.is_aloud(r));
     if aloud {
@@ -8933,8 +8929,10 @@ pub fn asking(
                 .get(id)
                 .map(|s| format!("It replaces the skill {id} ({}).\n", s.origin))
                 .unwrap_or_default();
+            let kind = crate::skills::kind_to_save(id, skill, &|id| desktop.is_called(id));
             let parsed = skyarch_skills::Skill::parse(
                 id,
+                kind.unwrap_or(skyarch_skills::SkillKind::System),
                 skyarch_skills::Origin::User,
                 std::path::Path::new("/"),
                 skill,

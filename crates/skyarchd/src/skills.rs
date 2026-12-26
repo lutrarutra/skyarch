@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use serde_json::{Value, json};
-use skyarch_skills::{Skill, State, Status};
+use skyarch_skills::{Skill, SkillKind, State, Status};
 
 use crate::approvals::{Asking, Outcome};
 use crate::audit::{Peer, aside};
@@ -38,11 +38,25 @@ pub fn change<T>(change: impl FnOnce(&mut State) -> T) -> Result<T, String> {
     Ok(changed)
 }
 
+/// Gives skills from before there were kinds theirs, once, before anything reads them.
+pub fn sort_old() {
+    match skyarch_skills::sort_old() {
+        Ok(sorted) if sorted.is_empty() => {}
+        Ok(sorted) => {
+            println!(
+                "skyarchd: these skills are workflows now: {}",
+                sorted.join(", ")
+            );
+        }
+        Err(e) => eprintln!("skyarchd: the skills couldn't be sorted by their kinds: {e}"),
+    }
+}
+
 /// Forgets that skills were on whose folders are gone, as when an update leaves one out.
 pub fn tidy() {
     let there = |id: &str| {
         let roots = skyarch_skills::roots();
-        roots.iter().any(|(_, root)| root.join(id).exists())
+        roots.iter().any(|root| root.path.join(id).exists())
     };
     // Nothing is written where there is nothing to forget.
     if forget(&mut State::load(), there)
@@ -59,7 +73,7 @@ fn forget(state: &mut State, there: impl Fn(&str) -> bool) -> bool {
     state.skills.len() < before
 }
 
-/// Whether a message may call the skills `ids` by name: each is there and on.
+/// Whether a message may call the skills `ids` by name: each is a workflow that is there and on.
 pub fn may_call(ids: &[String]) -> Result<(), String> {
     if ids.is_empty() {
         return Ok(());
@@ -71,12 +85,65 @@ pub fn may_call(ids: &[String]) -> Result<(), String> {
     for id in ids {
         let skill = found
             .get(id)
-            .ok_or_else(|| format!("there is no skill {id:?}"))?;
+            .filter(|skill| skill.kind == SkillKind::Workflow)
+            .ok_or_else(|| format!("there is no workflow {id:?}"))?;
         if !state.is_on(skill) {
-            return Err(format!("the skill {id} is off"));
+            return Err(format!("the workflow {id} is off"));
         }
     }
     Ok(())
+}
+
+/// The workflow that the person calls by saying nothing but one of its phrases, as they do by voice, where there is no
+/// `/`. In a longer sentence the words may mean anything, and it isn't for the agent to choose.
+pub fn said_alone(text: &str) -> Option<String> {
+    said_alone_of(&crate::context::skills::workflows(), text)
+}
+
+fn said_alone_of(workflows: &[Skill], text: &str) -> Option<String> {
+    let said = crate::context::words(text);
+    let calls = |skill: &&Skill| {
+        let mut phrases = skill.header.triggers.iter();
+        phrases.any(|phrase| crate::context::words(phrase) == said)
+    };
+    let skill = workflows.iter().find(calls)?;
+    Some(skill.id.clone())
+}
+
+/// What kind the agent saves the skill `id` as, whose text is `skill`: that of the one it replaces, if it may. It knows
+/// the system skills, and of the workflows the ones that were `called` in this request; what it doesn't know it can't
+/// change.
+pub fn kind_to_save(
+    id: &str,
+    skill: &str,
+    called: &dyn Fn(&str) -> bool,
+) -> Result<SkillKind, String> {
+    let there = skyarch_skills::find();
+    let there = there.get(id).map(|skill| skill.kind);
+    kind_beside(there, id, skill, called)
+}
+
+fn kind_beside(
+    there: Option<SkillKind>,
+    id: &str,
+    skill: &str,
+    called: &dyn Fn(&str) -> bool,
+) -> Result<SkillKind, String> {
+    match there {
+        None => {
+            let nowhere = std::path::Path::new("/");
+            let origin = skyarch_skills::Origin::User;
+            let new = Skill::parse(id, SkillKind::System, origin, nowhere, skill);
+            Ok(SkillKind::fitting(&new.map_err(|e| e.to_string())?.header))
+        }
+        Some(SkillKind::System) => Ok(SkillKind::System),
+        Some(SkillKind::Workflow) if called(id) => Ok(SkillKind::Workflow),
+        Some(kind) => Err(format!(
+            "not done: {id} is one of the user's {}, which they change in Settings, Skills. Take another ID for a new \
+             skill",
+            kind.named()
+        )),
+    }
 }
 
 /// The skill `id`, if it is fit to be turned on, and what the person consents to by that.
@@ -142,10 +209,21 @@ pub fn turn(
         .ok_or("turning a skill on needs the shell, to confirm with a key press")?;
     let asking = Asking {
         tier: 2,
-        action: format!("Turn on the skill {}", skill.header.name),
+        action: match skill.kind {
+            SkillKind::Workflow => format!("Turn on the workflow {}", skill.header.name),
+            SkillKind::System | SkillKind::Developer => {
+                format!("Turn on the skill {}", skill.header.name)
+            }
+        },
         target: id.to_owned(),
         away: String::new(),
-        why: "a skill shapes what the agent does, and its tools run for you".into(),
+        why: match skill.kind {
+            SkillKind::Developer => "a skill shapes what your developer agents do",
+            SkillKind::System | SkillKind::Workflow => {
+                "a skill shapes what the agent does, and its tools run for you"
+            }
+        }
+        .into(),
         detail: skill.consent(),
         request: held.desktop.serving(),
         ..Asking::default()
@@ -256,6 +334,39 @@ pub fn unschedule(id: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_workflow_is_called_by_its_phrase_alone_and_not_within_a_sentence() {
+        let news = Skill::parse(
+            "news",
+            SkillKind::Workflow,
+            skyarch_skills::Origin::User,
+            std::path::Path::new("/"),
+            "---\nname: News\ndescription: d\ntriggers: [the news, good morning]\n---\n",
+        );
+        let said = |text: &str| said_alone_of(std::slice::from_ref(news.as_ref().unwrap()), text);
+        assert_eq!(said("Good morning!").as_deref(), Some("news"));
+        assert_eq!(said("good morning, open the mail"), None);
+        assert_eq!(said("write \"good morning\" to Ann"), None);
+        assert_eq!(said(""), None);
+    }
+
+    #[test]
+    fn the_agent_saves_over_nothing_that_it_doesnt_know() {
+        let text = |more: &str| format!("---\nname: N\ndescription: d\n{more}\n---\n1. Go.\n");
+        let kind = |there, text: &str, called: bool| kind_beside(there, "x", text, &|_| called);
+        let phrase = text("triggers: [x]");
+        assert_eq!(kind(None, &phrase, false), Ok(SkillKind::System));
+        assert_eq!(kind(None, &text(""), false), Ok(SkillKind::Workflow));
+        let daily = text("triggers: [x]\nschedule: daily");
+        assert_eq!(kind(None, &daily, false), Ok(SkillKind::Workflow));
+        let system = Some(SkillKind::System);
+        assert_eq!(kind(system, &daily, false), Ok(SkillKind::System));
+        let workflow = Some(SkillKind::Workflow);
+        assert_eq!(kind(workflow, &phrase, true), Ok(SkillKind::Workflow));
+        assert!(kind(workflow, &phrase, false).is_err());
+        assert!(kind(Some(SkillKind::Developer), &phrase, true).is_err());
+    }
 
     #[test]
     fn a_skill_that_is_gone_is_forgotten() {

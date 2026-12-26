@@ -24,6 +24,7 @@ use skyarch_apps::coding::{self, Aim, Model, Models};
 use skyarch_apps::temporary;
 use skyarch_own::Places;
 use skyarch_settings::logo::agent_icon_name;
+use skyarch_skills::SkillKind;
 use skyarch_system::agents::SKYARCH;
 use skyarch_ui::{self as ui, Size, Variant, icon};
 
@@ -129,6 +130,8 @@ pub struct Start {
     pub folder: PathBuf,
     /// What it makes, if that isn't a project in the folder.
     pub aim: Option<Aim>,
+    /// The ID of the skill it changes, if that is what it does.
+    pub skill: Option<String>,
     /// The model it is told to use, if not the one of its own setting.
     pub model: Option<String>,
     /// Empty: it is only opened there.
@@ -275,6 +278,8 @@ pub struct Develop {
     all: RefCell<Vec<Developer>>,
     folder: RefCell<Option<PathBuf>>,
     aim: Cell<Option<Aim>>,
+    /// The ID of the skill that is to be changed, with an aim that is one.
+    skill: RefCell<Option<String>>,
     home: PathBuf,
     owner: Develops,
     /// The model for the agent there is; none is the agent's own setting.
@@ -363,6 +368,7 @@ impl Develop {
             all: RefCell::default(),
             folder: RefCell::default(),
             aim: Cell::default(),
+            skill: RefCell::default(),
             home: glib::home_dir(),
             owner,
             chosen: RefCell::default(),
@@ -440,7 +446,15 @@ impl Develop {
     /// What the field asks for.
     pub fn question(&self) -> String {
         match (self.aim.get(), self.name()) {
-            (Some(Aim::Skill), _) => "What should the skill do?".to_owned(),
+            (Some(Aim::Skill(_)), _) if self.skill.borrow().is_some() => {
+                "What should be different in it?".to_owned()
+            }
+            (Some(Aim::Skill(kind)), _) => match kind {
+                SkillKind::System => "What should the system agent know or do?",
+                SkillKind::Developer => "What should your developer agents know or do?",
+                SkillKind::Workflow => "What should the workflow do?",
+            }
+            .to_owned(),
             (Some(Aim::Skyarch), _) => "What should be different in skyarch?".to_owned(),
             (Some(Aim::Icons), _) => "What should the icons look like?".to_owned(),
             (_, Some(name)) => format!("What should {name} build?"),
@@ -452,7 +466,13 @@ impl Develop {
     pub fn enter(&self) -> String {
         match &*self.who.borrow() {
             Who::One(one) => match self.aim.get() {
-                Some(Aim::Skill) => format!("Have {} write the skill", one.name),
+                Some(Aim::Skill(_)) if self.skill.borrow().is_some() => {
+                    format!("Have {} change it", one.name)
+                }
+                Some(Aim::Skill(SkillKind::Workflow)) => {
+                    format!("Have {} write the workflow", one.name)
+                }
+                Some(Aim::Skill(_)) => format!("Have {} write the skill", one.name),
                 Some(Aim::Skyarch) => format!("Have {} change skyarch", one.name),
                 Some(Aim::Icons) => format!("Have {} draw the icons", one.name),
                 _ => format!("Start {}", one.name),
@@ -495,6 +515,7 @@ impl Develop {
         } else {
             self.folder.take();
             self.aim.take();
+            self.skill.take();
         }
     }
 
@@ -502,7 +523,7 @@ impl Develop {
     fn place(&self) -> Option<PathBuf> {
         match self.aim.get() {
             None => self.folder.borrow().clone(),
-            Some(Aim::Skill) => skyarch_skills::user_dir(),
+            Some(Aim::Skill(kind)) => skyarch_skills::user_dir(kind),
             Some(Aim::Skyarch) => Places::user().map(|places| places.source()),
             Some(Aim::Icons) => skyarch_draw::guide::folder(),
             Some(Aim::Temporary) => Some(temporary::folder().ok()?.join(today())),
@@ -550,7 +571,13 @@ impl Develop {
         self.place.root.set_visible(anybody);
         let home = |folder: &PathBuf| coding::short(folder, &self.home);
         let (image, words) = match self.aim.get() {
-            Some(aim) => (picture(aim), title(aim).to_owned()),
+            Some(aim) => {
+                let words = match &*self.skill.borrow() {
+                    Some(id) => format!("Change {id}"),
+                    None => title(aim).to_owned(),
+                };
+                (picture(aim), words)
+            }
             None => {
                 let folder = self.folder.borrow().as_ref().map(home);
                 let words = folder.unwrap_or_else(|| "Choose a folder".into());
@@ -648,6 +675,7 @@ impl Develop {
             developer,
             folder,
             aim,
+            skill: self.skill.borrow().clone(),
             model: self.chosen.borrow().as_ref().map(|model| model.id.clone()),
             task: task.to_owned(),
             files,
@@ -665,19 +693,30 @@ impl Develop {
     pub fn set_folder(&self, folder: PathBuf) {
         self.folder.replace(Some(folder));
         self.aim.take();
+        self.skill.take();
         self.show();
     }
 
     /// It makes this, and no project in a folder.
     pub fn set_aim(&self, aim: Aim) {
         self.aim.set(Some(aim));
+        self.skill.take();
+        self.show();
+    }
+
+    /// It changes the skill `id`, which is of the kind `kind`.
+    pub fn set_skill(&self, kind: SkillKind, id: &str) {
+        self.aim.set(Some(Aim::Skill(kind)));
+        self.skill.replace(Some(id.to_owned()));
         self.show();
     }
 
     /// Fills the menu: what isn't a project in a folder, the last folders, another one, a new one.
     fn offer_folders(&self) {
         let list = gtk::Box::new(Orientation::Vertical, 0);
-        for aim in [Aim::Skill, Aim::Skyarch, Aim::Icons, Aim::Temporary] {
+        let skills = SkillKind::ALL.map(Aim::Skill);
+        let others = [Aim::Skyarch, Aim::Icons, Aim::Temporary];
+        for aim in skills.into_iter().chain(others) {
             let me = self.me.clone();
             let image = icon(picture(aim));
             if aim == Aim::Skyarch {
@@ -1107,7 +1146,7 @@ fn mark(item: &gtk::Button) {
 
 fn title(aim: Aim) -> &'static str {
     match aim {
-        Aim::Skill => "A skill for skyarch",
+        Aim::Skill(kind) => kind.title(),
         Aim::Skyarch => "skyarch feature",
         Aim::Icons => "skyarch icons",
         Aim::Temporary => "A temporary project",
@@ -1116,7 +1155,9 @@ fn title(aim: Aim) -> &'static str {
 
 fn picture(aim: Aim) -> &'static str {
     match aim {
-        Aim::Skill => "lucide-book-open-symbolic",
+        Aim::Skill(SkillKind::System) => "lucide-monitor-symbolic",
+        Aim::Skill(SkillKind::Developer) => "lucide-code-symbolic",
+        Aim::Skill(SkillKind::Workflow) => "lucide-zap-symbolic",
         Aim::Skyarch => "skyarch",
         Aim::Icons => "lucide-image-symbolic",
         Aim::Temporary => "lucide-clock-symbolic",
@@ -1126,7 +1167,11 @@ fn picture(aim: Aim) -> &'static str {
 /// What it is, under its title in the menu.
 fn about(aim: Aim) -> String {
     match aim {
-        Aim::Skill => "Something its agent can then do for you".into(),
+        Aim::Skill(SkillKind::System) => {
+            "For the system agent, which follows it when it fits".into()
+        }
+        Aim::Skill(SkillKind::Developer) => "For the developer agents you start here".into(),
+        Aim::Skill(SkillKind::Workflow) => "You start it yourself, with / and its name".into(),
         Aim::Skyarch => "Built into your own version of skyarch".into(),
         Aim::Icons => "New icons for your apps, in a style you describe".into(),
         Aim::Temporary => goes(temporary::kept_for()),
@@ -1144,7 +1189,10 @@ fn goes(after: Option<String>) -> String {
 /// What to expect of it, under the field.
 fn expect(aim: Aim) -> String {
     match aim {
-        Aim::Skill => "It is saved with your skills. You turn it on when it is done.".into(),
+        Aim::Skill(kind) => format!(
+            "It is saved with your {}. You turn it on when it is done.",
+            kind.named()
+        ),
         Aim::Skyarch => {
             "The first build takes several minutes. Nothing changes until you say yes at the end."
                 .into()
@@ -1358,5 +1406,34 @@ mod tests {
             assert_eq!(named(within, wrong), None, "{wrong:?}");
         }
         assert_eq!(named(Path::new("/etc"), "passwd"), None);
+    }
+
+    /// Pictures of what a developer agent can be started for, as the usage gallery's: with `GALLERY_PNG`, and a home that
+    /// holds nothing.
+    #[test]
+    #[ignore = "draws pictures, and needs a display"]
+    fn develop_gallery() {
+        use skyarch_ui::picture::{draw, lay_out, settle};
+
+        let theme = crate::usage::gallery::start();
+        let folder = PathBuf::from(std::env::var_os("GALLERY_PNG").expect("a folder"));
+        for scheme in ["dark", "light"] {
+            theme.scheme(scheme);
+            let develop = Develop::new(Develops::nothing());
+            develop.offer_folders();
+            // As where there is room below.
+            let list = develop
+                .place
+                .menu
+                .child()
+                .and_downcast::<gtk::ScrolledWindow>();
+            list.expect("its list").set_max_content_height(700);
+            let window = crate::usage::gallery::out_of(&develop.place.menu);
+            settle();
+            let shown = window.child().expect("the menu");
+            lay_out(&shown);
+            draw(&shown, scheme, &folder, "overlay-develop");
+            window.destroy();
+        }
     }
 }

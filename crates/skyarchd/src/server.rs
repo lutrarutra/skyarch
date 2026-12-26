@@ -97,7 +97,7 @@ impl Job {
                 v: PROTOCOL,
                 id: 0,
                 actor: "bus".into(),
-                call: Call::Ask { text },
+                call: Call::Ask { text, skill: None },
             },
             peer,
             reply: mpsc::channel().0,

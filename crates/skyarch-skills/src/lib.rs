@@ -1,15 +1,18 @@
-//! Skills: what users and packages teach the agent.
+//! Skills: what users and packages teach the agents.
 //!
 //! A skill is a directory named by its ID, holding a `SKILL.md`: a YAML header between `---`
-//! lines, then Markdown instructions. System skills are in `/usr/share/skyarch/skills/<id>/`,
-//! the user's in `$XDG_CONFIG_HOME/skyarch/skills/<id>/`, and a user skill replaces a system
-//! skill of the same ID. Which skills are on, and what the user consented to, is in
-//! [`State`]. See "Skills" in `docs/architecture.md`.
+//! lines, then Markdown instructions. Who uses it is its [`SkillKind`], which is the folder it lies in: those of
+//! packages are in `/usr/share/skyarch/<folder>/<id>/`, the user's in `$XDG_CONFIG_HOME/skyarch/<folder>/<id>/`, and
+//! one of the user's replaces a package's of the same ID. No two have the same ID, whatever their kinds. Which
+//! skills are on, and what the user consented to, is in [`State`]. See "Skills" in `docs/architecture.md`.
 
 // Starting a confined process takes `pre_exec`, `setrlimit` and `kill`: system calls without a
 // safe wrapper in std.
 mod add;
 mod called;
+pub mod developer;
+pub mod guide;
+mod kinds;
 mod list;
 #[allow(unsafe_code)]
 pub mod run;
@@ -19,11 +22,13 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 pub use add::add;
 pub use called::{Called, called, typing};
+pub use kinds::{SkillKind, become_kind, runs, sort_old};
 pub use list::{Listed, list};
 pub use state::{Entry, State, Status};
 
@@ -31,6 +36,9 @@ pub use state::{Entry, State, Status};
 pub const SKILL_FILE: &str = "SKILL.md";
 /// The most a skill's directory may hold, all files together.
 pub const MAX_SIZE: u64 = 1024 * 1024;
+/// The longest name and description, in characters: those of the common form of skills.
+const MAX_NAME: usize = 64;
+const MAX_DESCRIPTION: usize = 1024;
 /// The longest a tool may run, in seconds, whatever it declares.
 pub const MAX_TIMEOUT: u32 = 120;
 /// How long a tool runs when it declares nothing, in seconds.
@@ -40,17 +48,17 @@ pub const DEFAULT_TIMEOUT: u32 = 10;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Origin {
-    /// `/usr/share/skyarch/skills/`: installed by a package.
+    /// Below `/usr/share/skyarch/`: installed by a package.
     System,
-    /// `$XDG_CONFIG_HOME/skyarch/skills/`: written by the user, or by the agent for them.
+    /// Below `$XDG_CONFIG_HOME/skyarch/`: written by the user, or by the agent for them.
     User,
 }
 
 impl fmt::Display for Origin {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.pad(match self {
-            Origin::System => "system",
-            Origin::User => "user",
+            Origin::System => "package",
+            Origin::User => "yours",
         })
     }
 }
@@ -60,6 +68,8 @@ impl fmt::Display for Origin {
 pub struct Skill {
     /// The directory's name.
     pub id: String,
+    /// Who uses it.
+    pub kind: SkillKind,
     pub origin: Origin,
     pub dir: PathBuf,
     pub header: Header,
@@ -90,6 +100,41 @@ pub struct Header {
     /// Programs the agent can call.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tools: Vec<Tool>,
+    /// What the common form of skills has besides (agentskills.io), which says nothing here: one from elsewhere can
+    /// be added as it is.
+    #[serde(default, rename = "license", skip_serializing)]
+    _license: IgnoredAny,
+    #[serde(default, rename = "compatibility", skip_serializing)]
+    _compatibility: IgnoredAny,
+    #[serde(default, rename = "metadata", skip_serializing)]
+    _metadata: IgnoredAny,
+    #[serde(default, rename = "allowed-tools", skip_serializing)]
+    _allowed_tools: IgnoredAny,
+}
+
+/// What skyarch reads of a developer skill's header. The rest is for the developer agent, each of which knows more.
+#[derive(Debug, Deserialize)]
+struct DeveloperHeader {
+    name: Option<String>,
+    description: String,
+}
+
+impl DeveloperHeader {
+    fn whole(self, id: &str) -> Header {
+        Header {
+            name: self.name.unwrap_or_else(|| id.to_owned()),
+            description: self.description,
+            triggers: Vec::new(),
+            apps: Vec::new(),
+            budget: None,
+            schedule: None,
+            tools: Vec::new(),
+            _license: IgnoredAny,
+            _compatibility: IgnoredAny,
+            _metadata: IgnoredAny,
+            _allowed_tools: IgnoredAny,
+        }
+    }
 }
 
 /// A skill's own budget for a request.
@@ -197,6 +242,15 @@ pub fn valid_id(id: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
 }
 
+/// Whether `id` is a name that every developer agent takes: small letters, digits and single hyphens.
+fn is_portable(id: &str) -> bool {
+    let plain = |word: &str| {
+        let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit();
+        !word.is_empty() && word.chars().all(plain)
+    };
+    id.split('-').all(plain)
+}
+
 /// Splits a `SKILL.md` into its header and its body.
 fn split(text: &str) -> Result<(&str, &str), Error> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
@@ -216,7 +270,7 @@ fn split(text: &str) -> Result<(&str, &str), Error> {
 
 impl Skill {
     /// Reads the skill in `dir`, whose name is its ID.
-    pub fn read(dir: &Path, origin: Origin) -> Result<Skill, Error> {
+    pub fn read(dir: &Path, kind: SkillKind, origin: Origin) -> Result<Skill, Error> {
         let id = dir
             .file_name()
             .and_then(|n| n.to_str())
@@ -224,16 +278,28 @@ impl Skill {
             .ok_or_else(|| Error(format!("{}: not a skill's ID", dir.display())))?;
         let text = std::fs::read_to_string(dir.join(SKILL_FILE))
             .map_err(|e| Error(format!("{SKILL_FILE}: {e}")))?;
-        Skill::parse(id, origin, dir, &text)
+        Skill::parse(id, kind, origin, dir, &text)
     }
 
     /// Parses a `SKILL.md`'s text.
-    pub fn parse(id: &str, origin: Origin, dir: &Path, text: &str) -> Result<Skill, Error> {
+    pub fn parse(
+        id: &str,
+        kind: SkillKind,
+        origin: Origin,
+        dir: &Path,
+        text: &str,
+    ) -> Result<Skill, Error> {
         let (header, body) = split(text)?;
-        let header: Header =
-            serde_saphyr::from_str(header).map_err(|e| Error(format!("in the header: {e}")))?;
+        let header = match kind {
+            SkillKind::Developer => {
+                serde_saphyr::from_str(header).map(|header: DeveloperHeader| header.whole(id))
+            }
+            SkillKind::System | SkillKind::Workflow => serde_saphyr::from_str(header),
+        };
+        let header = header.map_err(|e| Error(format!("in the header: {e}")))?;
         Ok(Skill {
             id: id.to_string(),
+            kind,
             origin,
             dir: dir.to_path_buf(),
             header,
@@ -246,11 +312,18 @@ impl Skill {
     pub fn problems(&self) -> Vec<String> {
         let mut problems = Vec::new();
         let h = &self.header;
-        if h.name.trim().is_empty() || h.name.chars().count() > 60 {
-            problems.push("name: 1 to 60 characters".into());
+        if h.name.trim().is_empty() || h.name.chars().count() > MAX_NAME {
+            problems.push(format!("name: 1 to {MAX_NAME} characters"));
         }
-        if h.description.trim().is_empty() || h.description.chars().count() > 300 {
-            problems.push("description: 1 to 300 characters".into());
+        if self.kind == SkillKind::Developer && !(is_portable(&self.id) && h.name == self.id) {
+            // Some agents leave out one that isn't so.
+            problems.push(format!(
+                "name: that of its folder, {:?}, in small letters, digits and single hyphens",
+                self.id
+            ));
+        }
+        if h.description.trim().is_empty() || h.description.chars().count() > MAX_DESCRIPTION {
+            problems.push(format!("description: 1 to {MAX_DESCRIPTION} characters"));
         }
         for trigger in &h.triggers {
             if trigger.split_whitespace().next().is_none() || trigger.chars().count() > 60 {
@@ -270,7 +343,7 @@ impl Skill {
         {
             problems.push("schedule: one line of systemd's calendar syntax".into());
         }
-        if h.schedule.is_some() && h.triggers.is_empty() {
+        if self.kind == SkillKind::System && h.schedule.is_some() && h.triggers.is_empty() {
             problems.push("schedule: a scheduled skill needs a trigger, which its runs say".into());
         }
         let mut names = Vec::new();
@@ -360,7 +433,13 @@ impl Skill {
             Origin::System => "installed on the system",
             Origin::User => "in your skills",
         };
-        let mut text = format!("{} ({}, {from})\n{}\n", h.name, self.id, h.description);
+        let mut text = format!(
+            "{} ({}, {from})\n{}\n{}\n",
+            h.name,
+            self.id,
+            h.description,
+            self.kind.used()
+        );
         if !h.triggers.is_empty() {
             text += &format!("Loaded when you say: {}\n", h.triggers.join("; "));
         }
@@ -372,6 +451,10 @@ impl Skill {
         }
         for tool in &h.tools {
             text += &format!("Tool {}.\n", tool.about());
+        }
+        let programs = self.programs();
+        if !programs.is_empty() {
+            text += &format!("{}\n", kinds::runs(&programs));
         }
         text += &format!("Instructions:\n{}", self.body);
         text
@@ -423,6 +506,17 @@ impl Skill {
         }
         files.sort();
         Ok(files)
+    }
+
+    /// The programs in a developer skill's folder, which the developer agent runs by itself. Of the other kinds a program
+    /// runs only as one of the `tools`.
+    pub fn programs(&self) -> Vec<PathBuf> {
+        if self.kind != SkillKind::Developer {
+            return Vec::new();
+        }
+        let mut files = self.files().unwrap_or_default();
+        files.retain(|file| kinds::is_program(&self.dir.join(file)));
+        files
     }
 
     fn size(&self) -> std::io::Result<u64> {
@@ -573,9 +667,10 @@ pub fn valid_script_name(name: &str) -> bool {
     valid_id(name) && name != SKILL_FILE && name.len() <= 40
 }
 
-/// Writes a skill into `root` (the user's skills): its `SKILL.md` and its scripts, checked
+/// Writes a skill into `root`, the user's of the kind `kind`: its `SKILL.md` and its scripts, checked
 /// first and swapped in whole, replacing a skill of the same ID there. Gives the skill as saved.
 pub fn save(
+    kind: SkillKind,
     root: &Path,
     id: &str,
     skill_md: &str,
@@ -607,7 +702,7 @@ pub fn save(
         for (name, text) in scripts {
             std::fs::write(draft.join(name), text).map_err(|e| io(name, e))?;
         }
-        let skill = Skill::parse(id, Origin::User, &draft, skill_md)?;
+        let skill = Skill::parse(id, kind, Origin::User, &draft, skill_md)?;
         if let Some(problem) = skill.problems().into_iter().next() {
             return Err(Error(problem));
         }
@@ -625,16 +720,32 @@ pub fn save(
     }
     std::fs::rename(&draft, &dir).map_err(|e| io("the new skill", e))?;
     let _ = std::fs::remove_dir_all(&old);
-    Skill::read(&dir, Origin::User)
+    Skill::read(&dir, kind, Origin::User)
 }
 
-/// The directories skills are found in, system first.
-pub fn roots() -> Vec<(Origin, PathBuf)> {
-    let mut roots = vec![(Origin::System, PathBuf::from("/usr/share/skyarch/skills"))];
-    if let Some(dir) = user_dir() {
-        roots.push((Origin::User, dir));
-    }
-    roots
+/// A directory that skills are found in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Root {
+    pub kind: SkillKind,
+    pub origin: Origin,
+    pub path: PathBuf,
+}
+
+/// The directories skills are found in, those of packages first.
+pub fn roots() -> Vec<Root> {
+    let below = |origin: Origin, dir: &Path| {
+        SkillKind::ALL.map(|kind| Root {
+            kind,
+            origin,
+            path: dir.join(kind.folder()),
+        })
+    };
+    let packages = below(Origin::System, Path::new("/usr/share/skyarch"));
+    let users = config_dir().map(|dir| below(Origin::User, &dir));
+    packages
+        .into_iter()
+        .chain(users.into_iter().flatten())
+        .collect()
 }
 
 /// `$XDG_CONFIG_HOME/skyarch`, or `~/.config/skyarch`.
@@ -646,18 +757,25 @@ pub fn config_dir() -> Option<PathBuf> {
         .map(|config| config.join("skyarch"))
 }
 
-/// Where the user's skills are, and where the agent saves skills.
-pub fn user_dir() -> Option<PathBuf> {
-    config_dir().map(|dir| dir.join("skills"))
+/// Where the user's skills of the kind `kind` are.
+pub fn user_dir(kind: SkillKind) -> Option<PathBuf> {
+    config_dir().map(|dir| dir.join(kind.folder()))
 }
 
 /// The skills found, and the directories that looked like skills but couldn't be read.
 #[derive(Debug, Default)]
 pub struct Found {
-    /// Sorted by ID; a user skill replaces a system skill of the same ID.
+    /// Sorted by ID; one of the user's replaces a package's of the same ID, of whatever kind.
     pub skills: Vec<Skill>,
-    /// ID, origin and why.
-    pub broken: Vec<(String, Origin, Error)>,
+    pub broken: Vec<Broken>,
+}
+
+/// One that couldn't be read.
+#[derive(Debug)]
+pub struct Broken {
+    pub id: String,
+    pub root: Root,
+    pub why: Error,
 }
 
 impl Found {
@@ -672,12 +790,13 @@ pub fn find() -> Found {
     find_in(&roots())
 }
 
-/// Every skill in `roots`, later roots replacing earlier ones' skills of the same ID.
-pub fn find_in(roots: &[(Origin, PathBuf)]) -> Found {
+/// Every skill in `roots`, the user's replacing those of packages with the same ID. Where the user has one ID in two
+/// kinds, by hand, the first of them counts and the other is told of.
+pub fn find_in(roots: &[Root]) -> Found {
     let mut skills: BTreeMap<String, Skill> = BTreeMap::new();
-    let mut broken: BTreeMap<String, (Origin, Error)> = BTreeMap::new();
-    for (origin, root) in roots {
-        let Ok(entries) = std::fs::read_dir(root) else {
+    let mut broken: Vec<Broken> = Vec::new();
+    for root in roots {
+        let Ok(entries) = std::fs::read_dir(&root.path) else {
             continue;
         };
         for entry in entries.flatten() {
@@ -689,24 +808,34 @@ pub fn find_in(roots: &[(Origin, PathBuf)]) -> Found {
                 continue;
             }
             let id = entry.file_name().to_string_lossy().into_owned();
-            match Skill::read(&dir, *origin) {
+            let twice = skills.get(&id).filter(|there| there.origin == root.origin);
+            let read = match twice {
+                Some(there) => Err(Error(format!(
+                    "there is one with the same ID among the {}",
+                    there.kind.named()
+                ))),
+                None => {
+                    skills.remove(&id);
+                    broken.retain(|b| b.id != id || b.root.origin == root.origin);
+                    Skill::read(&dir, root.kind, root.origin)
+                }
+            };
+            match read {
                 Ok(skill) => {
-                    broken.remove(&id);
                     skills.insert(id, skill);
                 }
-                Err(e) => {
-                    skills.remove(&id);
-                    broken.insert(id, (*origin, e));
-                }
+                Err(why) => broken.push(Broken {
+                    id,
+                    root: root.clone(),
+                    why,
+                }),
             }
         }
     }
+    broken.sort_by(|a, b| a.id.cmp(&b.id));
     Found {
         skills: skills.into_values().collect(),
-        broken: broken
-            .into_iter()
-            .map(|(id, (origin, e))| (id, origin, e))
-            .collect(),
+        broken,
     }
 }
 
@@ -755,9 +884,18 @@ Count them only.
 At most three lines each.
 ";
 
+    fn at(kind: SkillKind, origin: Origin, path: &Path) -> Root {
+        Root {
+            kind,
+            origin,
+            path: path.to_owned(),
+        }
+    }
+
     fn morning() -> Skill {
         Skill::parse(
             "morning-routine",
+            SkillKind::System,
             Origin::User,
             Path::new("/nowhere"),
             MORNING,
@@ -780,7 +918,8 @@ At most three lines each.
 
     #[test]
     fn a_broken_header_says_where() {
-        let parse = |text: &str| Skill::parse("x", Origin::User, Path::new("/"), text);
+        let parse =
+            |text: &str| Skill::parse("x", SkillKind::System, Origin::User, Path::new("/"), text);
         assert!(parse("name: x\n").unwrap_err().0.contains("start with"));
         assert!(parse("---\nname: x\n").unwrap_err().0.contains("closing"));
         let unknown = parse("---\nname: x\ndescription: y\ncolour: red\n---\n").unwrap_err();
@@ -837,6 +976,7 @@ At most three lines each.
         assert!(morning().problems().iter().all(|p| p.contains("directory")));
         let bad = Skill::parse(
             "bad",
+            SkillKind::System,
             Origin::User,
             Path::new("/nowhere"),
             "---
@@ -859,7 +999,7 @@ tools:
         .unwrap();
         let problems = bad.problems().join("\n");
         for expected in [
-            "name: 1 to 60",
+            "name: 1 to 64",
             "budget: turns",
             "tool get thing: its name",
             "two tools have this name",
@@ -895,15 +1035,16 @@ tools:
         let root = std::env::temp_dir().join(format!("skyarch-save-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let md = "---\nname: Focus\ndescription: d\n---\nClose Slack.\n";
-        let saved = save(&root, "focus", md, &[]).unwrap();
+        let saved = save(SkillKind::System, &root, "focus", md, &[]).unwrap();
         assert_eq!(saved.body, "Close Slack.");
         // A broken one leaves the old one as it was.
         let bad = "---\nname: Focus\n---\n";
-        assert!(save(&root, "focus", bad, &[]).is_err());
+        assert!(save(SkillKind::System, &root, "focus", bad, &[]).is_err());
         let with_tool = "---\nname: Focus\ndescription: d\ntools:\n  - name: t\n    \
                          description: d\n    run: [/usr/bin/python3, t.py]\n    \
                          reads: [~/.ssh]\n---\n";
         let e = save(
+            SkillKind::System,
             &root,
             "focus",
             with_tool,
@@ -911,16 +1052,43 @@ tools:
         );
         assert!(e.unwrap_err().0.contains("private place"));
         assert_eq!(
-            Skill::read(&root.join("focus"), Origin::User).unwrap().body,
+            Skill::read(&root.join("focus"), SkillKind::System, Origin::User)
+                .unwrap()
+                .body,
             "Close Slack."
         );
-        assert!(save(&root, "focus", md, &[("../x".into(), String::new())]).is_err());
-        assert!(save(&root, "focus", md, &[("SKILL.md".into(), String::new())]).is_err());
-        assert!(save(&root, "../focus", md, &[]).is_err());
+        assert!(
+            save(
+                SkillKind::System,
+                &root,
+                "focus",
+                md,
+                &[("../x".into(), String::new())]
+            )
+            .is_err()
+        );
+        assert!(
+            save(
+                SkillKind::System,
+                &root,
+                "focus",
+                md,
+                &[("SKILL.md".into(), String::new())]
+            )
+            .is_err()
+        );
+        assert!(save(SkillKind::System, &root, "../focus", md, &[]).is_err());
         // A new version replaces the old, files and all.
-        save(&root, "focus", md, &[("notes.txt".into(), "x".into())]).unwrap();
-        save(&root, "focus", md, &[]).unwrap();
-        let files = find_in(&[(Origin::User, root.clone())]).skills[0]
+        save(
+            SkillKind::System,
+            &root,
+            "focus",
+            md,
+            &[("notes.txt".into(), "x".into())],
+        )
+        .unwrap();
+        save(SkillKind::System, &root, "focus", md, &[]).unwrap();
+        let files = find_in(&[at(SkillKind::System, Origin::User, &root)]).skills[0]
             .files()
             .unwrap();
         assert_eq!(files, [PathBuf::from("SKILL.md")]);
@@ -937,6 +1105,7 @@ tools:
         assert!(service.contains("ExecStart=/usr/bin/skyarch ask --skill morning-routine\n"));
         let untriggered = Skill::parse(
             "x",
+            SkillKind::System,
             Origin::User,
             Path::new("/nowhere"),
             "---\nname: X\ndescription: d\nschedule: daily\n---\n",
@@ -975,8 +1144,8 @@ tools:
         write("user/c/SKILL.md", "no header");
         write("user/not-a-skill/notes.md", "");
         let roots = [
-            (Origin::System, base.join("system")),
-            (Origin::User, base.join("user")),
+            at(SkillKind::System, Origin::System, &base.join("system")),
+            at(SkillKind::System, Origin::User, &base.join("user")),
         ];
         let found = find_in(&roots);
         let names: Vec<_> = found
@@ -987,7 +1156,7 @@ tools:
         assert_eq!(names, ["A of the user", "B"]);
         assert_eq!(found.get("a").unwrap().origin, Origin::User);
         assert_eq!(found.broken.len(), 1);
-        assert_eq!(found.broken[0].0, "c");
+        assert_eq!(found.broken[0].id, "c");
 
         let a = found.get("a").unwrap();
         let before = a.hash().unwrap();

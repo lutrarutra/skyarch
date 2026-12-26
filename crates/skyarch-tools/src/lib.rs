@@ -12,6 +12,7 @@ pub mod terminal;
 pub mod web;
 
 use serde::{Deserialize, Serialize};
+use skyarch_skills::SkillKind;
 
 /// The highest number of a workspace the agent goes to.
 pub const MAX_WORKSPACE: u32 = 99;
@@ -199,6 +200,9 @@ pub enum Action {
         /// The task is to draw icons for the apps, for which there is a folder and a guide.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         icons: bool,
+        /// The task is to write or change a skill of this kind, for which there are a folder and a guide too.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        skill: Option<SkillKind>,
     },
 }
 

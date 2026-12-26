@@ -1,4 +1,4 @@
-//! The skills under the field to ask in: `/` lists them, `/mor` narrows that, and a whole `/morning-routine` in what
+//! The workflows under the field to ask in, which only the person starts: `/` lists them, `/mor` narrows that, and a whole `/morning-routine` in what
 //! is written calls the skill, whatever stands before and after it. Here is what a text says of them; the list
 //! shows it (`quick`), and the field and the message that was sent mark it (`pill`).
 //!
@@ -10,7 +10,7 @@ use std::rc::{Rc, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use skyarch_skills::Listed;
+use skyarch_skills::{Listed, SkillKind};
 
 use super::search::{Kind, Suggestion, Target};
 
@@ -29,11 +29,11 @@ thread_local! {
     static HEAR: RefCell<Vec<Weak<Hears>>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Every skill that can be used, on or off, by its name.
+/// Every workflow that can be used, on or off, by its name. The skills that agents follow by themselves aren't called.
 pub fn known() -> Rc<Vec<Listed>> {
     if READ.get().is_none_or(|read| read.elapsed() > FRESH) {
         let mut all = skyarch_skills::list();
-        all.retain(|skill| skill.problem.is_none());
+        all.retain(|skill| skill.kind == SkillKind::Workflow && skill.problem.is_none());
         KNOWN.set(Rc::new(all));
         READ.set(Some(Instant::now()));
     }
@@ -142,8 +142,8 @@ fn suggest_of(typed: &str, skills: &[Listed]) -> Option<Vec<Suggestion>> {
     if skills.is_empty() && typed.is_empty() {
         let none = Suggestion {
             kind: Kind::Skill,
-            title: "No skills yet".into(),
-            detail: "Add one in Settings, or ask skyarch to remember how you do something".into(),
+            title: "No workflows yet".into(),
+            detail: "Something you start with / and its name. Add one in Settings".into(),
             marks: Vec::new(),
             target: Target::Page(PAGE),
         };
@@ -171,7 +171,7 @@ fn written() -> Suggestion {
     Suggestion {
         kind: Kind::Skill,
         title: "Have one written…".into(),
-        detail: "Say what it should do, and a coding agent writes it".into(),
+        detail: "Say what it should do, and a developer agent writes it".into(),
         marks: Vec::new(),
         target: Target::Written,
     }
@@ -256,6 +256,7 @@ pub mod tests {
             name: name.into(),
             description: format!("What {name} does."),
             triggers: Vec::new(),
+            kind: SkillKind::Workflow,
             origin: Origin::User,
             dir: "/nowhere".into(),
             status: match on {
@@ -263,6 +264,7 @@ pub mod tests {
                 false => Status::Off,
             },
             tools: Vec::new(),
+            programs: Vec::new(),
             schedule: None,
             problem: None,
         }

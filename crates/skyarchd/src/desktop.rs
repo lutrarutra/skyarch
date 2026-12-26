@@ -2101,7 +2101,7 @@ impl Desktop {
                 params,
             } => {
                 let stop = || self.goes_on(true).is_err();
-                match run_tool(skill, tool, params, &stop) {
+                match run_tool(skill, &|id| self.is_called(id), tool, params, &stop) {
                     Ok(result) => result,
                     Err(e) => {
                         self.goes_on(true)?;
@@ -2109,7 +2109,9 @@ impl Desktop {
                     }
                 }
             }
-            Action::SaveSkill { id, skill, scripts } => save_skill(id, skill, scripts)?,
+            Action::SaveSkill { id, skill, scripts } => {
+                save_skill(id, skill, scripts, &|id| self.is_called(id))?
+            }
             // Nor this one, in a window of its own (commands.rs).
             Action::Run { .. } => {
                 return Err("a command is run by asking the agent, which asks you first".into());
@@ -4351,6 +4353,12 @@ impl Desktop {
         self.serving
     }
 
+    /// Whether the person calls the workflow `skill` in the request served now.
+    pub fn is_called(&self, skill: &str) -> bool {
+        let asked = self.serving.zip(self.chats.as_ref());
+        asked.is_some_and(|(asked, chats)| chats.called_in(asked).iter().any(|id| id == skill))
+    }
+
     /// Has the chats told which windows each request holds.
     pub fn tell_claims(&mut self, chats: Arc<Chats>) {
         self.chats = Some(chats);
@@ -6330,13 +6338,19 @@ fn around(area: Rect) -> [Rect; 4] {
 
 /// Saves a skill in the user's skills, off (see `agent::act`, which turns on one the person
 /// approved, if it has no tools).
-fn save_skill(id: &str, skill: &str, scripts: &[skyarch_tools::Script]) -> Result<Value, Error> {
-    let root = skyarch_skills::user_dir().ok_or("no home directory")?;
+fn save_skill(
+    id: &str,
+    skill: &str,
+    scripts: &[skyarch_tools::Script],
+    called: &dyn Fn(&str) -> bool,
+) -> Result<Value, Error> {
+    let kind = crate::skills::kind_to_save(id, skill, called)?;
+    let root = skyarch_skills::user_dir(kind).ok_or("no home directory")?;
     let scripts: Vec<(String, String)> = scripts
         .iter()
         .map(|s| (s.name.clone(), s.text.clone()))
         .collect();
-    let saved = skyarch_skills::save(&root, id, skill, &scripts)?;
+    let saved = skyarch_skills::save(kind, &root, id, skill, &scripts)?;
     // Saved anew, it is off until consented to: whatever was consented to before was other text.
     let mut state = skyarch_skills::State::load();
     if state.turn_off(id) {
@@ -6351,9 +6365,10 @@ fn save_skill(id: &str, skill: &str, scripts: &[skyarch_tools::Script]) -> Resul
     }))
 }
 
-/// Runs a tool of a skill that is on, confined, and gives what it printed.
+/// Runs a tool of a system skill that is on, or of a workflow that was `called`, confined, and gives what it printed.
 fn run_tool(
     skill: &str,
+    called: &dyn Fn(&str) -> bool,
     tool: &str,
     params: &serde_json::Map<String, Value>,
     stop: &dyn Fn() -> bool,
@@ -6362,6 +6377,15 @@ fn run_tool(
     let skill = found
         .get(skill)
         .ok_or_else(|| format!("there is no skill {skill:?}"))?;
+    let its = match skill.kind {
+        skyarch_skills::SkillKind::System => true,
+        skyarch_skills::SkillKind::Workflow => called(&skill.id),
+        // Those are for others, who run its programs themselves.
+        skyarch_skills::SkillKind::Developer => false,
+    };
+    if !its {
+        return Err(format!("there is no skill {:?} here", skill.id).into());
+    }
     if !skyarch_skills::State::load().is_on(skill) {
         return Err(format!("the skill {} is off", skill.id).into());
     }

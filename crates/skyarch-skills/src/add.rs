@@ -1,20 +1,31 @@
 //! Adding a skill that somebody has as a folder or a file, such as one from the web.
 
 use std::io;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
-use crate::{Error, MAX_SIZE, Origin, SKILL_FILE, Skill, find, valid_id};
+use crate::{Error, MAX_SIZE, Origin, SKILL_FILE, Skill, SkillKind, find, kinds, valid_id};
 
 /// The most files of a folder that is added.
 const MAX_FILES: usize = 200;
 
-/// Copies the skill at `from` into `root`, the user's skills, and gives it as it is there, off: a folder with a
+/// Copies the skill at `from` into `root`, the user's of the kind `kind`, and gives it as it is there, off: a folder with a
 /// `SKILL.md`, all of it, or such a file alone. Checked first; nothing that is there is replaced.
-pub fn add(root: &Path, from: &Path) -> Result<Skill, Error> {
-    add_beside(root, from, |id| find().get(id).is_some())
+pub fn add(kind: SkillKind, root: &Path, from: &Path) -> Result<Skill, Error> {
+    add_beside(kind, root, from, |id| find().get(id).is_some())
 }
 
-fn add_beside(root: &Path, from: &Path, is_there: impl Fn(&str) -> bool) -> Result<Skill, Error> {
+/// Copies a package's `skill` into `root`, the user's of its kind, under the same ID: it replaces that one from then on.
+pub(crate) fn copy_over(skill: &Skill, root: &Path) -> Result<(), Error> {
+    add_beside(skill.kind, root, &skill.dir, |_| false).map(|_| ())
+}
+
+fn add_beside(
+    kind: SkillKind,
+    root: &Path,
+    from: &Path,
+    is_there: impl Fn(&str) -> bool,
+) -> Result<Skill, Error> {
     let io = |what: &Path, e: io::Error| Error(format!("{}: {e}", what.display()));
     let folder = from.is_dir();
     let file = match folder {
@@ -30,7 +41,7 @@ fn add_beside(root: &Path, from: &Path, is_there: impl Fn(&str) -> bool) -> Resu
         return Err(Error("this is too large for a skill".into()));
     }
     let text = std::fs::read_to_string(&file).map_err(|e| io(&file, e))?;
-    let read = Skill::parse("new", Origin::User, from, &text)?;
+    let read = Skill::parse("new", kind, Origin::User, from, &text)?;
     // A lone file is in any folder, whose name says nothing.
     let called = from.file_name().and_then(|name| name.to_str());
     let id = called
@@ -56,11 +67,15 @@ fn add_beside(root: &Path, from: &Path, is_there: impl Fn(&str) -> bool) -> Resu
             let to = draft.join(rel);
             let into = to.parent().unwrap_or(&draft);
             std::fs::create_dir_all(into).map_err(|e| io(into, e))?;
-            // Its words alone: a skill's files need no right to be run.
+            // Its words alone: a tool's files need no right to be run. A developer agent starts them as they are.
             let bytes = std::fs::read(file).map_err(|e| io(file, e))?;
             std::fs::write(&to, bytes).map_err(|e| io(&to, e))?;
+            if kind == SkillKind::Developer && kinds::may_run(file) {
+                let runs = std::fs::Permissions::from_mode(0o755);
+                std::fs::set_permissions(&to, runs).map_err(|e| io(&to, e))?;
+            }
         }
-        let skill = Skill::parse(&id, Origin::User, &draft, &text)?;
+        let skill = Skill::parse(&id, kind, Origin::User, &draft, &text)?;
         match skill.problems().into_iter().next() {
             Some(problem) => Err(Error(problem)),
             None => std::fs::rename(&draft, &to).map_err(|e| io(&to, e)),
@@ -70,7 +85,7 @@ fn add_beside(root: &Path, from: &Path, is_there: impl Fn(&str) -> bool) -> Resu
         let _ = std::fs::remove_dir_all(&draft);
         return Err(e);
     }
-    Skill::read(&to, Origin::User)
+    Skill::read(&to, kind, Origin::User)
 }
 
 /// An ID from what people call a skill: `Morning routine` is `morning-routine`.
@@ -125,7 +140,7 @@ mod tests {
         let base = std::env::temp_dir().join(format!("skyarch-add-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let (root, from) = (base.join("skills"), base.join("focus"));
-        let add = |from: &Path| add_beside(&root, from, |id| id == "taken");
+        let add = |from: &Path| add_beside(SkillKind::System, &root, from, |id| id == "taken");
         std::fs::create_dir_all(from.join("scripts")).unwrap();
         assert!(add(&from).unwrap_err().0.contains("no SKILL.md"));
         std::fs::write(from.join(SKILL_FILE), FOCUS).unwrap();

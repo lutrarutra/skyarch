@@ -1,37 +1,51 @@
 ---
 name: write-skyarch-skill
-description: Write or change a skill for skyarch, the agent of this person's desktop - instructions it follows when they ask for something, with small programs of its own where needed. Use it when they want their desktop's agent to learn a routine, an app or a new ability.
+{system}description: Write or change a system skill, which the system agent of this person's desktop follows by itself when a request fits - instructions, with small programs of its own where needed. Use it when they want that agent to learn an app, a way of working or a new ability.
+{workflow}description: Write or change a workflow, which this person starts with / and its name and the system agent of their desktop then follows - instructions, with small programs of its own where needed. Use it when they want a routine they can start.
 ---
 
-# Write a skill for skyarch's agent
+{system}# Write a system skill
+{workflow}# Write a workflow
 
-skyarch is this person's desktop. Its agent opens apps, sees the windows, clicks and types for them. A skill teaches it
+skyarch is this person's desktop. Its **system agent** uses it for them: it opens apps, sees the windows, clicks and types. A skill teaches it
 something: how they want a thing done, how an app works, or how to get at something with a small program. You write
 the skill; that agent follows it later, often a small model, and knows nothing of your conversation here.
 
 Speak plainly. They may never have programmed.
 
+{system}It is a **system skill**: that agent follows it by itself, whenever a request fits. If what they describe is rather something
+{system}they start themselves by its name, that is a workflow: tell them before you write. They can also make it one later, with
+{system}Edit in its row in Settings, Skills.
+{workflow}It is a **workflow**: the person starts it with `/<id>`, with words before and after if they like, or it runs at a time they set.
+{workflow}No agent starts one by itself. If what they describe is rather something the agent should know and do whenever it fits, that is
+{workflow}a system skill: tell them before you write. They can also make it one later, with Edit in its row in Settings, Skills.
+
 ## What you never do
 
-- **Never turn a skill on.** The person does, after they have seen what it does: with its switch in Settings, Skills, or by
-  choosing it in the list after `/`. Don't run `skyarch skills on`, and don't write `skills.json`.
-- **Never touch another skill of theirs** unasked, nor anything else in `~/.config/skyarch`.
+{system}- **Never turn a skill on.** The person does, after they have seen what it does: with its switch in Settings, Skills, System.
+{workflow}- **Never turn a skill on.** The person does, after they have seen what it does: with its switch in Settings, Skills, Workflows,
+{workflow}  or by choosing it in the list after `/`.
+  Don't run `skyarch skills on`, and don't write `skills.json`.
+- **Leave their other skills alone:** don't read or change one that they didn't ask you to change, nor anything else in
+  `~/.config/skyarch`.
 - **Never put a password, key or token in a skill.** Everything in it can be read by the model that answers.
 
 ## Where it goes
 
-You are in `~/.config/skyarch/skills`. Each folder here is a skill, and its name is the skill's ID: the person calls it with
-`/<id>`. Small letters and hyphens are best, such as `focus-mode` (letters, digits, `.`, `-`, `_`; at most 64). In it is
+{system}You are in `~/.config/skyarch/skills`. Each folder here is a skill, and its name is the skill's ID.
+{workflow}You are in `~/.config/skyarch/workflows`. Each folder here is a workflow, and its name is its ID: it is called with `/<id>`.
+Small letters and hyphens are best, such as `focus-mode` (letters, digits, `.`, `-`, `_`; at most 64). In it is
 `SKILL.md`, with its programs beside that. All of it is at most 1 MB.
 
-To change one of theirs, edit it here. One that came with a package is in `/usr/share/skyarch/skills`: copy its folder
+{system}To change one, edit it here. One that came with a package is in `/usr/share/skyarch/skills`: copy its folder
+{workflow}To change one, edit it here. One that came with a package is in `/usr/share/skyarch/workflows`: copy its folder
 here under the same name, and the copy replaces it. **A skill that changes turns off** until the person turns it on
 again: tell them.
 
 ## How
 
-1. **See what there is:** `skyarch skills` lists them, `skyarch skills show <id>` shows one as the agent gets it. If one does
-   nearly that already, propose to change it.
+1. **Which one:** if they want one changed, `skyarch skills show <id>` shows it as the agent gets it. For a new one take a name that
+   no folder here has.
 2. **Ask when the wish isn't clear,** at most two questions, and wait for the answer. What matters mostly: what they will
    say to start it, which app or service, what the result looks like, and what it must never do. What you can
    decide well yourself, decide, and name it.
@@ -43,14 +57,19 @@ again: tell them.
 6. **Try each program:** `skyarch skills run <id> <tool> '<json>'` runs it as the agent would, with the same limits, whether
    the skill is on or not. Try it with odd values too.
 7. **Tell the person** in two or three sentences what it does, what they say to use it, and what each program may read, write
-   or reach. Then: "Type `/<id>` where you ask skyarch, and turn it on there, or in Settings, Skills."
-8. **Try the whole, if they like:** once it is on they type `/<id>`. You can also run `skyarch ask --skill <id>`, which needs a
-   trigger. It really does what the skill says, on their screen, so ask first. If your first message says that your commands can't
+   or reach. Then:
+{system}   "It is in Settings, Skills, System: turn it on there."
+{workflow}   "It is in Settings, Skills, Workflows: turn it on there, or type `/<id>` where you ask skyarch."
+{system}8. **Try the whole, if they like:** once it is on they ask for what it does, in their own words. You can also run
+{system}   `skyarch ask --skill <id>`, which needs a trigger.
+{workflow}8. **Try the whole, if they like:** once it is on they type `/<id>`. You can also run `skyarch ask --skill <id>`.
+   It really does what the skill says, on their screen, so ask first. If your first message says that your commands can't
    ask skyarch for anything, it is refused: let them do it. Then put right what went wrong, and they turn it on again.
 
 ## The form
 
-A header between two lines `---`, in YAML, then the instructions in Markdown. This one comes with skyarch:
+{workflow}A header between two lines `---`, in YAML, then the instructions in Markdown. This one comes with skyarch:
+{system}A header between two lines `---`, in YAML, then the instructions in Markdown. This one goes through the mail:
 
 ````markdown
 ---
@@ -77,22 +96,27 @@ If there is no mail app, or it asks to sign in, say so and stop: never type a pa
 
 | Header | |
 |---|---|
-| `name` | needed. What people call it, up to 60 characters |
-| `description` | needed. What it does, up to 300 characters. The agent sees it when a request names the skill, or while one of its `apps` is in front, and decides by it |
-| `triggers` | phrases that load the skill when a request has these words in this order, up to 60 characters each. Two or three that nobody says by accident: `morning routine`, not `mail` |
-| `apps` | desktop IDs without `.desktop`, such as `org.gnome.Evolution`: the skill is offered while one is in front. `skyarch apps` lists them |
+| `name` | needed. What people call it, up to 64 characters |
+{system}| `description` | needed. What it does and when to use it, up to 1,024 characters; a sentence or two is best. The agent sees it when a request names the skill, or while one of its `apps` is in front, and decides by it |
+{workflow}| `description` | needed. What it does, up to 1,024 characters; a sentence is best. The person sees it in the list after `/` |
+{system}| `triggers` | phrases that load it when a request has these words in this order, up to 60 characters each. Two or three that nobody says by accident: `morning routine`, not `mail` |
+{workflow}| `triggers` | phrases that start it when the person says nothing else, as by voice, where there is no `/`. Up to 60 characters each |
+{system}| `apps` | desktop IDs without `.desktop`, such as `org.gnome.Evolution`: it is offered while one is in front. `skyarch apps` lists them |
 | `budget` | `turns` up to 50, `seconds` up to 900, for a routine with many steps. Without it 12 turns and 120 seconds |
-| `schedule` | when it runs by itself, as systemd writes it: `Mon..Fri 08:00`. Needs a trigger. `systemd-analyze calendar "Mon..Fri 08:00"` says whether it is right. Only if they want that |
+{system}| `schedule` | when it runs by itself, as systemd writes it: `Mon..Fri 08:00`. Needs a trigger. `systemd-analyze calendar "Mon..Fri 08:00"` says whether it is right. Only if they want that; mostly it is a workflow then |
+{workflow}| `schedule` | when it runs by itself, as systemd writes it: `Mon..Fri 08:00`. `systemd-analyze calendar "Mon..Fri 08:00"` says whether it is right. Only if they want that |
 | `tools` | programs of its own, below |
 
-Any other name in the header is an error.
+What else the common form of skills has (`license`, `compatibility`, `metadata`, `allowed-tools`) may stand there and does nothing. Any other
+name in the header is an error.
 
 ## The instructions
 
 - **Write as you would brief a person** who sees the screen and has never done this: numbered steps, each one thing to do
   and how one sees that it worked.
-- **Short.** Where a trigger loads it, the agent gets the first 1,500 characters, and what is longer by its headings, when it
-  looks them up. So the steps come first, and rare cases under headings of their own. Called with `/<id>`, up to 6,000 come at once.
+{system}- **Short.** Where a trigger loads it, the agent gets the first 1,500 characters, and what is longer by its headings, when it
+{system}  looks them up. So the steps come first, and rare cases under headings of their own.
+{workflow}- **Short.** The agent gets the first 6,000 characters. So the steps come first, and rare cases under headings of their own.
 - **Say what the answer looks like,** how long, and in which language if that isn't the one they ask in.
 - **Say what it must not do,** and when to stop and say so: the app isn't there, it asks to sign in, nothing was found.
 - **Say what is wanted, not where to click,** unless the way is hard to find: windows and buttons move. The agent has

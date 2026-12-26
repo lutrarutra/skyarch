@@ -23,6 +23,7 @@ use serde_json::{Value, json};
 use skyarch_a11y::{A11y, Limits, States};
 use skyarch_apps::{App, Apps};
 use skyarch_hypr::{EventStream, Instance, Window};
+use skyarch_skills::SkillKind;
 use skyarch_tools::control::{Call, Client};
 use skyarch_tools::{Action, Arrange, MouseButton, Point, Spot};
 
@@ -658,17 +659,22 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
         }
         Command::Ask { words, skill } => {
             let mut text = words.join(" ");
+            let mut calls = None;
             if let Some(id) = skill {
                 let found = skyarch_skills::find();
                 let skill = found.get(&id).ok_or_else(|| format!("no skill {id:?}"))?;
-                let trigger = skill
-                    .header
-                    .triggers
-                    .first()
-                    .ok_or_else(|| format!("{id} has no trigger to say"))?;
-                text = format!("{trigger} {text}").trim().to_owned();
+                match skill.kind {
+                    SkillKind::System => text = says(skill, &text)?,
+                    SkillKind::Workflow => {
+                        text = format!("/{id} {text}").trim().to_owned();
+                        calls = Some(id);
+                    }
+                    SkillKind::Developer => {
+                        return Err(format!("{id} is for developer agents").into());
+                    }
+                }
             }
-            let r = daemon()?.call(Call::Ask { text })?;
+            let r = daemon()?.call(Call::Ask { text, skill: calls })?;
             for step in r["steps"].as_array().into_iter().flatten() {
                 if let Some(goal) = step["goal"].as_str() {
                     let reply = &step["model"]["reply"];
@@ -1090,6 +1096,13 @@ fn found_json(f: &skyarch_files::Found) -> Value {
     })
 }
 
+/// `text` after the words that a system skill is followed at.
+fn says(skill: &skyarch_skills::Skill, text: &str) -> Result<String, String> {
+    let trigger = skill.header.triggers.first();
+    let trigger = trigger.ok_or_else(|| format!("{} has no trigger to say", skill.id))?;
+    Ok(format!("{trigger} {text}").trim().to_owned())
+}
+
 /// `skyarch skills`: the list, one skill, or a check.
 fn skills(
     out: &mut impl Write,
@@ -1121,22 +1134,27 @@ fn skills(
                 };
                 writeln!(
                     out,
-                    "{:<24} {:<6} {:<24} {}{extra}",
-                    skill.id, skill.origin, status, h.name
+                    "{:<24} {:<9} {:<7} {:<24} {}{extra}",
+                    skill.id, skill.kind, skill.origin, status, h.name
                 )?;
             }
-            for (id, origin, e) in &found.broken {
-                writeln!(out, "{id:<24} {origin:<6} can't be read: {e}")?;
+            for broken in &found.broken {
+                let (id, root, why) = (&broken.id, &broken.root, &broken.why);
+                let (kind, origin) = (root.kind, root.origin);
+                writeln!(out, "{id:<24} {kind:<9} {origin:<7} can't be read: {why}")?;
             }
             if found.skills.is_empty() && found.broken.is_empty() {
-                let dir = skyarch_skills::user_dir().unwrap_or_default();
-                writeln!(out, "(no skills; yours go in {})", dir.display())?;
+                writeln!(out, "(no skills)")?;
             }
         }
         Some(SkillsCommand::Show { id }) => {
             let skill = found.get(&id).ok_or_else(|| format!("no skill {id:?}"))?;
             let h = &skill.header;
-            writeln!(out, "{} ({}, {})", h.name, skill.id, skill.origin)?;
+            writeln!(
+                out,
+                "{} ({}, {}, {})",
+                h.name, skill.id, skill.kind, skill.origin
+            )?;
             writeln!(out, "{}", h.description)?;
             if !h.triggers.is_empty() {
                 writeln!(out, "Said as: {}", h.triggers.join("; "))?;
@@ -1174,6 +1192,9 @@ fn skills(
                     "asks first"
                 };
                 writeln!(out, "  {tier}")?;
+            }
+            for program in skill.programs() {
+                writeln!(out, "Program: {}", program.display())?;
             }
             writeln!(out, "\n{}", skill.body)?;
         }
@@ -1230,7 +1251,11 @@ fn skills(
                 Some(skill) if !given.contains('/') && given != "." => skill.clone(),
                 _ => {
                     let dir = std::path::Path::new(&given).canonicalize()?;
-                    Skill::read(&dir, Origin::User)?
+                    // As what it is by its place; one that is written elsewhere, as a system skill.
+                    let within = dir.parent().and_then(|folder| folder.file_name());
+                    let is = |kind: &SkillKind| within.is_some_and(|name| name == kind.folder());
+                    let kind = SkillKind::ALL.into_iter().find(is);
+                    Skill::read(&dir, kind.unwrap_or(SkillKind::System), Origin::User)?
                 }
             };
             let problems = skill.problems();

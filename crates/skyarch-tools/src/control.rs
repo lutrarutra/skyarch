@@ -43,6 +43,9 @@ pub enum Call {
     Ask {
         /// The request.
         text: String,
+        /// The ID of a workflow that it calls, as its time does.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        skill: Option<String>,
     },
     /// What the agent would be told about a request besides the screen: the status lines and
     /// what the request's words call for. Nothing is done.
@@ -377,7 +380,10 @@ mod tests {
         // A call's field named like the request's own (`v`, `id`, `actor`) would be lost.
         let calls = [
             Call::Hello,
-            Call::Ask { text: "x".into() },
+            Call::Ask {
+                text: "x".into(),
+                skill: Some("y".into()),
+            },
             Call::Context { text: "x".into() },
             Call::Lookup {
                 what: "apps".into(),

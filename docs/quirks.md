@@ -95,7 +95,7 @@ What asks: paying, deleting, passwords, terminal commands, installing, system se
 - **Attachments:** a paste over 20 lines or 2,000 bytes becomes a tile. Links and folders are refused. PDFs go only to Claude Code, OpenCode and to skyarch's own agent with
   a model of Anthropic's or OpenAI's; Antigravity takes no picture in a message.
 - **A skill set for a time when the agent is off** isn't made up for.
-- **Skills by name:** `/name` works only when typed. A skill's words count as the user's own. One without tools is turned on without a card.
+- **Workflows by name:** `/name` works only when typed; a workflow's `triggers` start it by voice, said alone. A skill's words count as the user's own. One without tools is turned on without a card.
 
 ## Agents and models
 

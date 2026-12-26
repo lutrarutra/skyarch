@@ -71,6 +71,7 @@ use skyarch_apps::{Apps, LINK_OPENER, types};
 use skyarch_setup::first::SetupPage;
 use skyarch_setup::flow::Page;
 use skyarch_setup::tour::Surface;
+use skyarch_skills::SkillKind;
 use skyarch_system::accent;
 use skyarch_system::look::Look;
 use skyarch_system::theme::Themes;
@@ -679,22 +680,51 @@ fn activate(app: &Application) {
         app.add_action(&toggle);
         toggle
     });
-    // As it, for a skill or skyarch itself: the settings and a pinned chat lead here.
-    for (name, aim) in [
-        (conversation::WRITE_SKILL, Aim::Skill),
-        (conversation::CHANGE_SKYARCH, Aim::Skyarch),
-    ] {
-        let develop = gio::SimpleAction::new(name, None);
-        before(&develop);
+    // As it, for skyarch itself: the settings and a pinned chat lead here.
+    let change = gio::SimpleAction::new(conversation::CHANGE_SKYARCH, None);
+    before(&change);
+    {
         let (conversation, bars) = (conversation.clone(), bars.clone());
-        develop.connect_activate(move |_, _| {
+        change.connect_activate(move |_, _| {
             for bar in bars.borrow().iter() {
                 bar.close_apps();
             }
-            conversation.develop_for(aim);
+            conversation.develop_for(Aim::Skyarch);
         });
-        app.add_action(&develop);
     }
+    app.add_action(&change);
+    // And for a skill: `workflow` for a new one of that kind, `workflow/news` to change that one.
+    let write_skill =
+        gio::SimpleAction::new(conversation::WRITE_SKILL, Some(glib::VariantTy::STRING));
+    before(&write_skill);
+    {
+        let (conversation, bars) = (conversation.clone(), bars.clone());
+        write_skill.connect_activate(move |_, which| {
+            let which = which.and_then(|which| which.str()).unwrap_or_default();
+            let (kind, id) = match which.split_once('/') {
+                Some((kind, id)) => (kind, Some(id)),
+                None => (which, None),
+            };
+            let mut kinds = SkillKind::ALL.into_iter();
+            let Some(kind) = kinds.find(|one| one.to_string() == kind) else {
+                return;
+            };
+            for bar in bars.borrow().iter() {
+                bar.close_apps();
+            }
+            match id {
+                None => conversation.develop_for(Aim::Skill(kind)),
+                // Any program can ask for it: one that isn't there is nothing to change.
+                Some(id) => {
+                    let found = skyarch_skills::find();
+                    if found.get(id).is_some_and(|skill| skill.kind == kind) {
+                        conversation.change_skill(kind, id);
+                    }
+                }
+            }
+        });
+    }
+    app.add_action(&write_skill);
     let draw_icons =
         gio::SimpleAction::new(conversation::DRAW_ICONS, Some(glib::VariantTy::STRING));
     before(&draw_icons);

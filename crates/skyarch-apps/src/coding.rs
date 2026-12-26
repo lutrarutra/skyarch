@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use serde::{Deserialize, Serialize};
+use skyarch_skills::SkillKind;
 
 /// The most folders that are kept, and shown.
 const KEPT: usize = 9;
@@ -238,8 +239,8 @@ pub fn put_guide(folder: &Path, name: &str, text: &str) -> io::Result<()> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Aim {
-    /// A skill for skyarch's agent, beside their others.
-    Skill,
+    /// A skill of this kind, beside their others.
+    Skill(SkillKind),
     /// skyarch itself, in the source of the installed version (docs/own-builds.md).
     Skyarch,
     /// Icons for the apps, as a draft (docs/architecture.md, "Icons drawn by an agent").
@@ -261,6 +262,9 @@ pub struct Handed {
     /// What it makes. None: whatever they say, in `folder`, and it is told nothing beside that.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aim: Option<Aim>,
+    /// The ID of the skill it changes, of the kind that `aim` says. None: a new one, or no skill.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skill: Option<String>,
     /// The model it is told to use. None: its own setting, and it is told nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
@@ -413,6 +417,7 @@ mod tests {
             own: true,
             folder: root.join("a folder"),
             aim: None,
+            skill: None,
             model: None,
             task: "--say \"$(id)\" `id` 'x'; \n\tÄ 日本".into(),
             desktop: None,

@@ -1,7 +1,11 @@
-//! The skills that are on: named on the status line, loaded when a request says a trigger, offered
-//! when a request names one or its app is focused, and read whole or by heading on lookup.
+//! The skills of the system agent, whichever program that is.
+//!
+//! The system skills that are on are named on the status line, loaded when a request says a trigger, offered
+//! when a request names one or its app is focused, and read whole or by heading on lookup. Of the workflows only the
+//! one that the person calls by name is told, and to whoever answers that. Nothing here knows of the developer skills,
+//! which `skyarch agent begin` hands over.
 
-use skyarch_skills::{Skill, State};
+use skyarch_skills::{Skill, SkillKind, State};
 
 use super::{Line, Provider, World, has_phrase, words};
 
@@ -14,13 +18,22 @@ const MAX_NAMED: usize = 8;
 /// The most skills offered for a request besides the one it triggers.
 const MAX_OFFERED: usize = 3;
 
-/// The skills that are on, as consented to.
+/// The system skills that are on, as consented to: those that the agent follows by itself.
 pub fn on() -> Vec<Skill> {
+    on_of(SkillKind::System)
+}
+
+/// The workflows that are on: only the person calls one.
+pub fn workflows() -> Vec<Skill> {
+    on_of(SkillKind::Workflow)
+}
+
+fn on_of(kind: SkillKind) -> Vec<Skill> {
     let state = State::load();
     skyarch_skills::find()
         .skills
         .into_iter()
-        .filter(|s| state.is_on(s))
+        .filter(|skill| skill.kind == kind && state.is_on(skill))
         .collect()
 }
 
@@ -70,11 +83,11 @@ fn body(skill: &Skill, why: &str) -> Line {
     )
 }
 
-/// What whoever answers gets of the skills `ids` that the person calls by name (`/morning-routine`), in this order.
+/// What whoever answers gets of the workflows `ids` that the person calls by name (`/morning-routine`), in this order.
 pub fn called(ids: &[String]) -> Vec<Line> {
     match ids {
         [] => Vec::new(),
-        ids => called_of(&on(), ids),
+        ids => called_of(&workflows(), ids),
     }
 }
 
@@ -103,13 +116,29 @@ fn called_of(on: &[Skill], ids: &[String]) -> Vec<Line> {
     ids.iter().map(one).map(line).collect()
 }
 
-/// The tools of the skills `ids` that are on, for an agent that calls them as `skill_tool`: empty when they have
+/// The tools of the workflows `ids` that are on, for an agent that calls them as `skill_tool`: empty when they have
 /// none.
 pub fn tools_of(ids: &[String]) -> String {
     match ids {
         [] => String::new(),
-        ids => tools_among(&on(), ids),
+        ids => tools_among(&workflows(), ids),
     }
+}
+
+/// The same of the system skill whose trigger `request` says, which such an agent has in its context.
+pub fn tools_for(request: &str) -> String {
+    let on = on();
+    triggered(&on, &words(request)).map_or_else(String::new, |(skill, _)| tools_with(&on, skill))
+}
+
+/// The same of the system skill that a lookup of `query` gives.
+pub fn tools_looked_up(query: &str) -> String {
+    let on = on();
+    asked(&on, query).map_or_else(String::new, |(skill, _)| tools_with(&on, skill))
+}
+
+fn tools_with(on: &[Skill], skill: &Skill) -> String {
+    tools_among(on, std::slice::from_ref(&skill.id))
 }
 
 fn tools_among(on: &[Skill], ids: &[String]) -> String {
@@ -130,13 +159,6 @@ fn tools_among(on: &[Skill], ids: &[String]) -> String {
         "" => tools,
         _ => format!("Tools of theirs, which you run with skyarch's tool skill_tool:{tools}"),
     }
-}
-
-/// Whether `line`, one of this provider's, is about the skill `id`.
-pub fn is_about(line: &Line, id: &str) -> bool {
-    let rest = line.text.strip_prefix("Skill ");
-    let rest = rest.and_then(|rest| rest.strip_prefix(id));
-    line.source == "skills" && rest.is_some_and(|rest| rest.starts_with([' ', ':', ',']))
 }
 
 /// A skill offered but not loaded.
@@ -271,6 +293,7 @@ mod tests {
     fn skill(id: &str, header: &str, body: &str) -> Skill {
         Skill::parse(
             id,
+            SkillKind::System,
             Origin::User,
             Path::new("/nowhere"),
             &format!("---\n{header}\n---\n{body}"),
@@ -349,14 +372,6 @@ mod tests {
         ));
         assert!(first.ends_with(skills[0].body.trim_end()) || first.contains(&skills[0].body));
         assert!(lines[1].text.contains("gone by name, but it is off now"));
-        // What its words bring besides is about the same skill.
-        let apps = Apps::default();
-        let world = world(&apps);
-        let brought = SkillsProvider.inject_from(&skills, &world, &words("/morning-routine"));
-        assert!(!brought.is_empty());
-        assert!(brought.iter().all(|line| is_about(line, "morning-routine")));
-        assert!(!is_about(&brought[0], "morning"));
-        assert!(!is_about(&brought[0], "focus-mode"));
     }
 
     #[test]

@@ -23,6 +23,7 @@ use super::skills;
 use crate::apart::{self, Super};
 use crate::tasks;
 use skyarch_settings::app_icon::AppIcon;
+use skyarch_skills::SkillKind;
 use skyarch_ui::{self as ui, Tone};
 
 /// The suggestions for some text.
@@ -50,7 +51,8 @@ impl Quick {
                 // The card has the field for it.
                 Target::Written => {
                     if let Some(shell) = gio::Application::default() {
-                        shell.activate_action(WRITE_SKILL, None);
+                        let workflow = SkillKind::Workflow.to_string().to_variant();
+                        shell.activate_action(WRITE_SKILL, Some(&workflow));
                     }
                 }
                 _ => {}

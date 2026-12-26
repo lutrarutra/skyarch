@@ -738,6 +738,11 @@ fn open_picker(chip: &ModelChip) -> gtk::Window {
     let popover = chip.root().popover().expect("the picker");
     chip.root().popup();
     chip.root().popdown();
+    out_of(&popover)
+}
+
+/// What is in `popover`, in a window of its own that looks like it.
+pub fn out_of(popover: &gtk::Popover) -> gtk::Window {
     let rows = popover.child().expect("its rows");
     popover.set_child(gtk::Widget::NONE);
     let contents = gtk::Box::builder().css_name("contents").build();

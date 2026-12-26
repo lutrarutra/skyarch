@@ -31,6 +31,7 @@ use skyarch_apps::coding::{Aim, Handed, short};
 use skyarch_hypr::{Address, Instance};
 use skyarch_models::agents::Agent;
 use skyarch_models::terminal;
+use skyarch_skills::Skill;
 use skyarch_tools::Action;
 use skyarch_tools::control::Call;
 
@@ -65,6 +66,10 @@ pub const TOOLS: [&str; 12] = [
     "open",
     "read_page",
 ];
+
+/// And these where a system skill is on ([`tools`]): they are for whoever uses the desktop, so with the switch they are for
+/// it too. It is told their names and what they are for, and looks up what fits, as every such agent does.
+const SKILL_TOOLS: [&str; 2] = ["lookup", "skill_tool"];
 
 /// Of which Codex reads the first 512 characters first.
 pub const INSTRUCTIONS: &str = "The windows of the Linux desktop you run on, which the user lets you use: to try what \
@@ -236,7 +241,7 @@ pub fn take(word: &str, pid: u32) -> Result<String, String> {
 /// What its requests are called, for the bar, the cards and the other chats.
 fn goal(agent: &Agent, start: &Handed) -> String {
     let at = match start.aim {
-        Some(Aim::Skill) => "on a skill",
+        Some(Aim::Skill(_)) => "on a skill",
         Some(Aim::Skyarch) => "on skyarch itself",
         Some(Aim::Icons) => "on icons",
         Some(Aim::Temporary) => "in a temporary project",
@@ -312,12 +317,12 @@ pub fn calls(number: u32) -> Result<Sender<ToolJob>, &'static str> {
     one.ok_or(OVER)?.calls.clone().ok_or(STOPPED)
 }
 
-/// Those of `all` the tools that it is offered, as they are for it.
-pub fn tools(mut all: Vec<Value>) -> Vec<Value> {
+/// Those of `all` the tools that it is offered, as they are for it, with the system `skills` that are on.
+pub fn tools(mut all: Vec<Value>, skills: &[Skill]) -> Vec<Value> {
     all.retain(|tool| {
-        tool["name"]
-            .as_str()
-            .is_some_and(|name| TOOLS.contains(&name))
+        tool["name"].as_str().is_some_and(|name| {
+            TOOLS.contains(&name) || (!skills.is_empty() && SKILL_TOOLS.contains(&name))
+        })
     });
     for tool in &mut all {
         let name = tool["name"].as_str().unwrap_or_default().to_owned();
@@ -333,6 +338,18 @@ pub fn tools(mut all: Vec<Value>) -> Vec<Value> {
             && let Some(properties) = tool["inputSchema"]["properties"].as_object_mut()
         {
             properties.remove("workspace");
+        }
+        if name == "lookup" {
+            let named = skills
+                .iter()
+                .map(|skill| format!("{}: {}", skill.id, skill.header.description));
+            let named: Vec<String> = named.collect();
+            tool["description"] = json!(format!(
+                "How the user wants something done on this desktop: the steps of one of their skills, by its ID. \
+                 Look one up when what you are to do there fits it. There are:\n{}",
+                named.join("\n")
+            ));
+            tool["inputSchema"]["properties"]["what"]["enum"] = json!(["skills"]);
         }
     }
     all
@@ -370,10 +387,13 @@ const LESS: [(&str, &str, &str); 8] = [
     ),
 ];
 
-/// Whether the tool `name` with `args` is one of its own.
-pub fn has(name: &str, args: &Map<String, Value>) -> Result<(), String> {
-    if !TOOLS.contains(&name) {
+/// Whether the tool `name` with `args` is one of its own. `skills`: whether a system skill is on.
+pub fn has(name: &str, args: &Map<String, Value>, skills: impl Fn() -> bool) -> Result<(), String> {
+    if !TOOLS.contains(&name) && !(SKILL_TOOLS.contains(&name) && skills()) {
         return Err(format!("no tool {name:?}: there are {}", TOOLS.join(", ")));
+    }
+    if name == "lookup" && args.get("what").and_then(Value::as_str) != Some("skills") {
+        return Err("not done: you may only look up skills".into());
     }
     if name == "arrange" && args.get("workspace").is_some_and(|w| !w.is_null()) {
         return Err("not done: you may only use your terminal's workspace".into());
@@ -387,8 +407,9 @@ fn needs_a_look(call: &Call) -> bool {
         call,
         Call::Observe
             | Call::ReadPage { .. }
+            | Call::Lookup { .. }
             | Call::Act {
-                action: Action::Launch { .. } | Action::Open { .. }
+                action: Action::Launch { .. } | Action::Open { .. } | Action::Tool { .. }
             }
     )
 }
@@ -506,6 +527,7 @@ fn request(
     let began = Instant::now();
     let call = Call::Ask {
         text: one.goal.clone(),
+        skill: None,
     };
     let id = {
         let mut held = seat.take(Some(asked));
@@ -663,7 +685,7 @@ mod tests {
         let card = Call::OwnBuild {
             build: "abc".into(),
         };
-        let may = |aim: Option<&str>| {
+        let may = |aim: Option<Value>| {
             let mut agent = std::process::Command::new("sleep")
                 .arg("60")
                 .spawn()
@@ -671,7 +693,7 @@ mod tests {
             let pid = agent.id();
             let mut start: Value = serde_json::from_str(&start("codex")).unwrap();
             if let Some(aim) = aim {
-                start["aim"] = json!(aim);
+                start["aim"] = aim;
             }
             take(&offer(&start.to_string()).unwrap(), pid).unwrap();
             let asks = crate::develop::may_ask(pid, &card);
@@ -680,13 +702,17 @@ mod tests {
             agent.wait().unwrap();
             asks
         };
-        assert!(may(Some("skyarch")));
-        assert!(!may(Some("skill")) && !may(Some("temporary")) && !may(None));
+        assert!(may(Some(json!("skyarch"))));
+        assert!(
+            !may(Some(json!({ "skill": "system" })))
+                && !may(Some(json!("temporary")))
+                && !may(None)
+        );
     }
 
     #[test]
     fn its_tools_say_nothing_of_those_it_has_not() {
-        let own = tools(mcp::tools());
+        let own = tools(mcp::tools(), &[]);
         assert_eq!(own.len(), TOOLS.len());
         for tool in &own {
             let text = tool["description"].as_str().unwrap();
@@ -706,8 +732,34 @@ mod tests {
             assert!(text.contains(was), "{name} doesn't say {was:?} any more");
         }
         let args = json!({ "window": 1, "workspace": 3 });
-        assert!(has("arrange", args.as_object().unwrap()).is_err());
-        assert!(has("arrange", &Map::new()).is_ok());
+        assert!(has("arrange", args.as_object().unwrap(), || false).is_err());
+        assert!(has("arrange", &Map::new(), || false).is_ok());
+    }
+
+    #[test]
+    fn it_is_told_of_the_system_skills_and_looks_up_nothing_else() {
+        let skill = Skill::parse(
+            "focus",
+            skyarch_skills::SkillKind::System,
+            skyarch_skills::Origin::User,
+            Path::new("/"),
+            "---\nname: Focus\ndescription: Hides the rest\ntriggers: [focus]\n---\n1. Go.\n",
+        );
+        let own = tools(mcp::tools(), &[skill.unwrap()]);
+        assert_eq!(own.len(), TOOLS.len() + SKILL_TOOLS.len());
+        let lookup = own.iter().find(|tool| tool["name"] == "lookup").unwrap();
+        let about = lookup["description"].as_str().unwrap();
+        assert!(about.ends_with("\nfocus: Hides the rest"), "{about}");
+        assert!(!about.contains("software"));
+        let asks = |what: &str| {
+            has(
+                "lookup",
+                json!({ "what": what }).as_object().unwrap(),
+                || true,
+            )
+        };
+        assert!(asks("skills").is_ok() && asks("software").is_err());
+        assert!(has("lookup", &Map::new(), || true).is_err());
     }
 
     #[test]

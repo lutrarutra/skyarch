@@ -1608,6 +1608,10 @@ fn prompt(desktop: &Desktop, agent: &Agent, request: &str, history: &[String]) -
         prompt += "\n";
     }
     prompt += &by_skills(&called);
+    let tools = context::skills::tools_for(request);
+    if !tools.is_empty() {
+        prompt += &format!("\n{tools}\n");
+    }
     prompt += "\nThe user's request: ";
     prompt += request;
     prompt += &done_already(history);
@@ -1654,7 +1658,7 @@ fn mcp_server(skyarch: &Path, runtime: &Path) -> Value {
 /// home of its own so that nothing of the person's is touched, and gives that home there. None in the
 /// first, which is done then.
 #[cfg(test)]
-fn home_of_its_own(name: &str) -> Option<PathBuf> {
+pub(crate) fn home_of_its_own(name: &str) -> Option<PathBuf> {
     home_with(name, |_, _| ())
 }
 

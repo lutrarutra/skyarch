@@ -291,11 +291,12 @@ mod tests {
     use std::path::Path;
 
     use super::*;
-    use crate::Origin;
+    use crate::{Origin, SkillKind};
 
     fn tool(params: &str) -> Tool {
         let skill = Skill::parse(
             "t",
+            SkillKind::System,
             Origin::User,
             Path::new("/nowhere"),
             &format!(
@@ -342,7 +343,7 @@ mod tests {
              run: [/usr/bin/sh, tool.sh]\n{extra}---\n"
         );
         std::fs::write(dir.join("SKILL.md"), &text).unwrap();
-        Skill::read(&dir, Origin::User).unwrap()
+        Skill::read(&dir, SkillKind::System, Origin::User).unwrap()
     }
 
     /// Runs a script confined; `None` where the kernel can't confine it (tools don't run there).

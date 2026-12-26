@@ -33,6 +33,7 @@ use skyarch_models::agents::{AGENTS, Agent};
 use skyarch_models::terminal::{self, Developer, Found};
 use skyarch_own::source::Source;
 use skyarch_own::{Build, Places, Wish, build};
+use skyarch_skills::SkillKind;
 use skyarch_tools::Action;
 use skyarch_tools::control::{self, Call, Choice, Question};
 use skyarch_tools::terminal::{Develop, Ended, News, Order, Stands};
@@ -77,6 +78,8 @@ struct Work {
     folder: String,
     /// It draws icons.
     icons: bool,
+    /// It writes a skill of this kind.
+    skill: Option<SkillKind>,
     /// The process of its terminal.
     terminal: u32,
     at: Mutex<At>,
@@ -430,6 +433,7 @@ impl Work {
             "state": state,
             "yours": yours.is_some(),
             "icons": self.icons,
+            "skill": self.skill,
             "changes": yours.and_then(|y| y.ready.as_ref()).map(|build| {
                 build.changes.iter().map(|change| visible(&change.name)).collect::<Vec<_>>()
             }),
@@ -583,6 +587,8 @@ struct Wanted {
     itself: Option<bool>,
     /// The task is to draw icons.
     icons: bool,
+    /// The task is to write or change a skill of this kind.
+    skill: Option<SkillKind>,
     /// What the system's agent said is to be done, which the person reads.
     wish: String,
     /// All that the coding agent is given: before the wish may be skyarch's own words.
@@ -602,12 +608,20 @@ impl Wanted {
             why,
             skyarch,
             icons,
+            skill,
         } = action
         else {
             return Err("not a task".into());
         };
-        if *skyarch && *icons {
-            return Err("not done: a task is about skyarch itself or about icons, not both".into());
+        if [*skyarch, *icons, skill.is_some()]
+            .iter()
+            .filter(|is| **is)
+            .count()
+            > 1
+        {
+            return Err(
+                "not done: a task is about skyarch itself, about icons or about a skill: one of them".into(),
+            );
         }
         let task = task.trim();
         if task.is_empty() {
@@ -625,6 +639,15 @@ impl Wanted {
         let wish = task.to_owned();
         let mut fetch = None;
         let (asked, task) = match skyarch {
+            _ if skill.is_some() => {
+                let kind = skill.unwrap_or(SkillKind::System);
+                let folder = skyarch_skills::user_dir(kind).ok_or("the home folder isn't known")?;
+                let first = skyarch_skills::guide::words(kind, None);
+                (
+                    folder,
+                    format!("{first} The desktop's agent passes on their wish:\n\n{task}"),
+                )
+            }
             _ if *icons => {
                 let folder = guide::folder().ok_or("the home folder isn't known")?;
                 let first = guide::words();
@@ -673,6 +696,7 @@ impl Wanted {
             new,
             itself: fetch,
             icons: *icons,
+            skill: *skill,
             wish,
             task,
             why: why.trim().to_owned(),
@@ -701,7 +725,14 @@ impl Wanted {
                         "{name} ({}), with skyarch's instructions for drawing icons",
                         whose(found.own, version)
                     ),
-                    None => format!("{name} ({})", whose(found.own, version)),
+                    None => match self.skill {
+                        Some(kind) => format!(
+                            "{name} ({}), with skyarch's instructions for writing a {}",
+                            whose(found.own, version),
+                            kind.title().to_lowercase()
+                        ),
+                        None => format!("{name} ({})", whose(found.own, version)),
+                    },
                 },
             ),
             fact(
@@ -742,6 +773,13 @@ impl Wanted {
                 "Your apps keep their icons: what is drawn is used only when you press Use in Settings, Icons".into(),
             ));
         }
+        if self.skill.is_some() {
+            facts.push(fact(
+                "access",
+                false,
+                "What it writes stays off until you turn it on in Settings, Skills".into(),
+            ));
+        }
         if !self.why.is_empty() {
             facts.push(fact(
                 "reason",
@@ -758,7 +796,15 @@ impl Wanted {
             action: match self.itself {
                 Some(_) => format!("Have {name} change skyarch for you"),
                 None if self.icons => format!("Have {name} draw icons for your apps"),
-                None => format!("Have {name} program in a terminal"),
+                None => match self.skill {
+                    Some(kind) => {
+                        format!(
+                            "Have {name} write a {} for you",
+                            kind.title().to_lowercase()
+                        )
+                    }
+                    None => format!("Have {name} program in a terminal"),
+                },
             },
             why,
             detail: detail.join("\n"),
@@ -919,6 +965,11 @@ pub fn act(
             coding::put_guide(&wanted.folder, guide::NAME, guide::GUIDE)
                 .map_err(|e| format!("not done: the guide for drawing icons: {e}"))?;
         }
+        if let Some(kind) = wanted.skill {
+            let (name, text) = skyarch_skills::guide::guide(kind);
+            coding::put_guide(&wanted.folder, name, &text)
+                .map_err(|e| format!("not done: the guide for writing skills: {e}"))?;
+        }
         let yours = match wanted.itself {
             Some(fetch) => Some(source(held, fetch, gave_up)?),
             None => None,
@@ -930,6 +981,7 @@ pub fn act(
             name: found.agent.name.to_owned(),
             folder: visible(&wanted.folder_shown),
             icons: wanted.icons,
+            skill: wanted.skill,
             terminal: link.pid(),
             at: Mutex::new(At::new(yours)),
             changed: Condvar::new(),
@@ -1055,6 +1107,16 @@ pub fn told(result: &Value) -> String {
             "{name} says that it has finished. What it drew is a draft in Settings, Icons, and the user's apps keep their \
              icons until they press Use there: say so. That is theirs to do, not yours. Its terminal is open for changes."
         ),
+        "finished" if result["skill"].is_string() => {
+            let kind = SkillKind::ALL
+                .into_iter()
+                .find(|kind| result["skill"] == kind.to_string());
+            let tab = kind.unwrap_or(SkillKind::System).tab();
+            format!(
+                "{name} says that it has finished. What it wrote is in Settings, Skills, {tab}, and stays off until the \
+                 user turns it on there: say so. That is theirs to do, not yours. Its terminal is open for changes."
+            )
+        }
         "finished" => format!(
             "{name} says that it has finished in {folder}. Its terminal is open, and the user can go on with it \
              there. To see what it said, observe that window."
@@ -1166,6 +1228,7 @@ mod tests {
             why: "you asked for a page".into(),
             skyarch: false,
             icons: false,
+            skill: None,
         }
     }
 
@@ -1187,6 +1250,7 @@ mod tests {
             name: "Codex".into(),
             folder: "~/site".into(),
             icons: false,
+            skill: None,
             terminal: 1,
             at: Mutex::new(At::new(yours)),
             changed: Condvar::new(),
@@ -1238,6 +1302,7 @@ mod tests {
             why: String::new(),
             skyarch: true,
             icons: false,
+            skill: None,
         };
         let folder = home.path().join("own/source");
         let itself = Itself {
@@ -1275,6 +1340,7 @@ mod tests {
             why: String::new(),
             skyarch,
             icons: true,
+            skill: None,
         };
         let wanted = |skyarch| {
             let home = Some(home.path().to_owned());
@@ -1291,6 +1357,42 @@ mod tests {
         assert!(asking.detail.contains("only when you press Use"));
         let done = json!({ "name": "Codex", "state": "finished", "icons": true });
         assert!(told(&done).contains("a draft in Settings, Icons"));
+    }
+
+    #[test]
+    fn a_wish_for_a_skill_goes_to_those_of_its_kind_with_the_guide_for_it() {
+        let home = tempfile::tempdir().unwrap();
+        for (kind, one) in
+            SkillKind::ALL
+                .into_iter()
+                .zip(["system skill", "developer skill", "workflow"])
+        {
+            let action = Action::Develop {
+                task: "the news".into(),
+                folder: Some("/somewhere".into()),
+                why: String::new(),
+                skyarch: false,
+                icons: false,
+                skill: Some(kind),
+            };
+            let wanted = Wanted::of(&action, Some(home.path().to_owned()), not_itself).unwrap();
+            assert!(
+                wanted
+                    .folder
+                    .ends_with(format!("skyarch/{}", kind.folder()))
+            );
+            assert!(
+                wanted
+                    .task
+                    .starts_with(&skyarch_skills::guide::words(kind, None))
+            );
+            assert!(wanted.task.ends_with("wish:\n\nthe news"));
+            let asking = wanted.asking(&found("codex", false), None, "x".into(), Some(1));
+            assert_eq!(asking.action, format!("Have Codex write a {one} for you"));
+            assert!(asking.detail.contains("stays off until you turn it on"));
+            let done = json!({ "name": "Codex", "state": "finished", "skill": kind });
+            assert!(told(&done).contains(&format!("Settings, Skills, {}", kind.tab())));
+        }
     }
 
     #[test]

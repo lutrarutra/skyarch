@@ -74,7 +74,7 @@ Many of these were written while skyarch was being built. Each says its date or 
 | `crates/skyarch-settings` | skyarch's settings: networks, Bluetooth, sound, display and the rest, in GTK 4 |
 | `crates/skyarch-setup` | What the onboarding windows know and do, without their drawing: pages, answers, services |
 | `crates/skyarch-shell` | The skyarch desktop shell: the top bar, the dock, the wallpaper and the conversation (later settings), in GTK 4 |
-| `crates/skyarch-skills` | Skills: what users and packages teach the agent, as directories with a SKILL.md |
+| `crates/skyarch-skills` | Skills: what users and packages teach the system agent and developer agents, and workflows, as directories with a SKILL.md |
 | `crates/skyarch-sky` | The night sky over a place: where the bright stars and the planets are, at a time |
 | `crates/skyarch-software` | The software that can be installed: AppStream's catalogue, search by name and purpose, and what an install asks for |
 | `crates/skyarch-system` | What the system's own services know and can do: networks, Bluetooth, sound, power, time |
@@ -87,7 +87,7 @@ Many of these were written while skyarch was being built. Each says its date or 
 | `crates/skyarchd` | The skyarch agent daemon |
 | `xtask` | `cargo xtask`: checks, deploying, the task suite, the live image |
 | `release` | signs and publishes the packages |
-| `config` | what is installed beside the programs: Hyprland's module, services, skills, themes, icon sets |
+| `config` | what is installed beside the programs: Hyprland's module, services, workflows, themes, icon sets |
 | `packaging/arch` | the packages (PKGBUILD) |
 | `iso` | the live image |
 | `spikes` | early experiments outside the workspace, each with a report above |

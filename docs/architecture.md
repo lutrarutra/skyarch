@@ -2765,12 +2765,17 @@ The benchmark built on these is planned in [benchmark.md](benchmark.md).
 
 ## Skills
 
-A skill teaches the agent something: how to do a routine the user's way, how to use an app, or a
-tool it didn't have. It does two jobs with one mechanism:
+A skill teaches an agent something: how to do a routine the user's way, how to use an app, or a
+tool it didn't have. There are three kinds, by who uses them:
 
-1. **Teach the agent an app:** knowledge, tools and phrases for one application.
-2. **Customize the agent:** routines, instructions and schedules, for one user or for everyone on
-   the system.
+| Kind | Who uses it | Folder |
+|---|---|---|
+| **System skill** | the system agent, by itself, when a request fits | `skills` |
+| **Developer skill** | the developer agents that skyarch starts for the user | `developer-skills` |
+| **Workflow** | the user, with `/name` or at a time; no agent starts one by itself | `workflows` |
+
+The kind goes by the role of the agent, not by which program it is ("The two agents, and what we call them"): Claude Code that
+answers in the overlay has the system skills, and the same Claude Code started with `<>` the developer skills.
 
 A skill is a directory with a `SKILL.md`: Markdown with a short header. Most skills are only that,
 so anyone who can write a note can write one, and the agent can write one by talking. A skill can
@@ -2831,17 +2836,65 @@ The body is the skill's instructions, written as one would brief a person. It is
 the agent reads about 1,500 characters of it at once, and the headings of a longer body, reading a
 heading's part when it needs it.
 
+That is the form of a system skill and of a workflow. `license`, `compatibility`, `metadata` and `allowed-tools`, which the
+common form of skills has ([agentskills.io](https://agentskills.io)), may stand there and do nothing; any other name is an error. A
+workflow's triggers count only where the user says nothing else, as by voice, where there is no `/`. A developer skill is
+in the common form alone: `name`, which is its folder's, and `description`; what else its header says is for the developer agent.
+
 ### Where skills live
 
 | Layer | Location | Written by |
 |---|---|---|
 | Built-in floor | compiled into the daemon | us; nothing overrides it |
-| System skills | `/usr/share/skyarch/skills/<id>/` | packages: our own, app developers, third parties |
-| User skills | `~/.config/skyarch/skills/<id>/` | the user by hand, or the agent when the user says "remember…" |
+| Of packages | `/usr/share/skyarch/<folder>/<id>/` | our own, app developers, third parties |
+| The user's | `~/.config/skyarch/<folder>/<id>/` | the user, a developer agent for them, or the system agent when the user says "remember…" |
 
-A user skill with the same ID replaces the system one, and nothing loosens the built-in floor. An
+A user's skill with the same ID replaces the package's, and nothing loosens the built-in floor. An
 app's own package can ship its skill next to its `.desktop` file, so supporting skyarch means
 adding one directory.
+
+**The kind is the folder** and nothing in the file. So a skill from elsewhere is added as it is, and one that becomes another
+kind changes no byte: its hash stays, and with it the consent. An ID is used once in all three. Where the user has it in
+two by hand, the first folder of the table counts and the page tells of the other.
+
+Before there were kinds, each skill was both followed by the agent and called with `/name`, and all lay in `skills`. skyarchd sorts the
+user's once, at its first start with kinds (`skyarch_skills::sort_old`; that there is a `workflows` folder says that it was done): one with a
+schedule, or with neither `triggers` nor `apps`, so that only its name called it, is a workflow; one that replaces a package's is what that is;
+any other stays a system skill. What was on stays on. skyarch's own `morning-routine` is a workflow.
+
+### Who is told of which
+
+What an agent hears of is put together where it is started or asked, from its role and the switch "May use the desktop":
+
+| | System skills | Developer skills | Workflows |
+|---|---|---|---|
+| System agent | those that are on, as below | never | the one that the user called, with that request |
+| Developer agent | never | a copy of those that are on, at its start | never |
+| Developer agent that may use the desktop | those that are on, by the MCP server | as before | never |
+
+- **For the system agent** `context/skills.rs` is the only place, whichever program answers: `on` gives the system skills, `called` a workflow.
+  What it hands over with `develop` is the task; the skills it has aren't in it.
+- **For a developer agent** `developer` in `crates/skyarch/src/coding.rs` is the only place, for a start with `<>` and for a handover. It has
+  `skyarch_skills::developer` copy the skills that are on to `$XDG_RUNTIME_DIR/developer-skills/<pid>`, for this one run, and points the
+  agent there. A copy, so that nothing leads to the others and what runs is what was consented to. It is deleted at the next start after
+  that agent has ended. With none on, nothing is made, and the command line, the environment and the files are those of a start without skyarch.
+- **With the desktop** its MCP server has `lookup`, for skills alone, and `skill_tool` too, while a system skill is on (`granted.rs`).
+- **No skill lies where an agent looks by itself:** not in `~/.claude/skills` or `~/.agents/skills`, and not in a project.
+- A developer agent keeps what it was started with. What is turned on or off, or the switch, counts from the next start; the page says
+  so in the row of one that a running agent still has. One that the user starts in a terminal of their own gets nothing.
+
+Tests start each of the five agents with a skill of each kind and look at all that they are given (`crates/skyarch/tests/given.rs`, and
+`each_agent_hears_of_its_own_skills_and_of_no_others` in skyarchd's `mcp.rs`).
+
+How each developer agent is given them, by what its maker has for one start:
+
+| Agent | By |
+|---|---|
+| Claude Code | `--plugin-dir`: a plugin `my-skills` for this session ([plugins](https://code.claude.com/docs/en/plugins)) |
+| Pi | `--skill`, a folder (its `docs/skills.md`) |
+| OpenCode | `skills` in `OPENCODE_CONFIG_CONTENT`, joined with the person's, and `--standalone` ([skills](https://opencode.ai/docs/skills/)) |
+| Codex | nothing for one start: it reads only folders that hold for every start ([skills](https://learn.chatgpt.com/docs/build-skills)). The page says so |
+| Antigravity | the same ([skills](https://antigravity.google/docs/skills)) |
 
 Which skills are on, and what the user consented to, is in `~/.config/skyarch/skills.json`: per
 skill, on or off, and a hash of what it contributes (its header, its body and its scripts). A
@@ -2849,30 +2902,30 @@ changed hash turns the skill off until the user consents again.
 
 ### Loading by context
 
-A skill reaches the model only when it fits the request, so prompts stay small for local models.
+A system skill reaches the model only when it fits the request, so prompts stay small for local models.
 The `skills` context provider (Context above) does it in the usual tiers:
 
 - **Status:** the skills that are on, by ID and name, so the model knows to look one up.
 - **Injected:** a request that says a skill's trigger gets its body at once. One whose words
   name a skill, or made while one of its apps is focused, gets the skill's description, at most
   three skills.
-- **Called:** a message that calls a skill by name gets its body whole, before anything else of the skills (next).
+- **Called:** a message that calls a workflow by name gets its body whole (next). Nothing else tells a model of a workflow.
 - **Looked up:** `lookup skills <name>` gives the body, and a heading's part of a long one.
 - A skill's tools are offered only after its body is loaded, and its budget applies from then on.
 
 ### Called by name
 
-`/morning-routine` in a message of the card or a pinned chat calls that skill, with any words before and after it:
+`/morning-routine` in a message of the card or a pinned chat calls that workflow, with any words before and after it:
 "please /morning-routine only the news".
 
-- **The list.** A slash at the start or after a space shows every skill under the field at once (over it in a pinned
+- **The list.** A slash at the start or after a space shows every workflow under the field at once (over it in a pinned
   chat, whose field is at the window's end), those that are off marked so; letters narrow it by ID and by the words of
   the name. The first is chosen already: Enter takes it, as Tab, the arrows with Enter, or a click do. It is
   written out, and the person writes on; the next Enter sends. Escape closes the list and leaves the text. Without any
-  skill the list has one line that leads to Settings, Skills. After a slash alone the last line is "Have one written…", which has the field
-  be for a coding agent that writes one ("What a coding agent makes for skyarch"); other words in the field stay as the wish. Up to six show at once where there is room; the field
+  workflow the list has one line that leads to Settings, Skills. After a slash alone the last line is "Have one written…", which has the field
+  be for a developer agent that writes one ("What a developer agent makes for skyarch"); other words in the field stay as the wish. Up to six show at once where there is room; the field
   stays where it is.
-- **What calls.** Only a whole word that is an existing skill's ID (`skyarch_skills::called`), so `/usr/bin`, an address,
+- **What calls.** Only a whole word that is an existing workflow's ID (`skyarch_skills::called`), so `/usr/bin`, an address,
   and another program's own `/command` stay text, and are sent as they are. Up to four in one message, all given in the
   order written.
 - **While the field is for a coding agent** a slash is that program's: nothing is listed or marked, and the text goes to
@@ -2882,13 +2935,17 @@ The `skills` context provider (Context above) does it in the usual tiers:
   isn't sent until it is turned on in the list or its name is taken out.
 - **What goes to the daemon** is the text, unchanged, and beside it the skills' IDs (`SendWith` and `ChangeWith` of
   `ai.skyarch.Messages1`), which it checks: there, and on. It never looks for names in a text itself. So a `/name` in a
-  terminal's `skyarch ask`, in what was said, in a schedule or on a page is only words, and calls nothing.
+  terminal's `skyarch ask`, in what was said or on a page is only words, and calls nothing. A schedule and
+  `skyarch ask --skill` name the workflow beside the words (`Call::Ask`), and are checked the same.
 - **Whoever answers gets it**, not only its name: the body, up to 6,000 characters, is in the request's context as
   `called` (`Prepared`), for skyarch's own agent and in the prompt of every harness, there with the skill's tools, which
   it runs with `skill_tool`. The grammar doesn't run on such a message. One sent to an agent that works brings its
   skills with it. The audit log notes the IDs (`skills`).
 
 ### Tools
+
+A developer skill has no `tools`: its programs are files in its folder, which the developer agent runs as any command, by its own rules and
+with the user's rights. The page names them. What follows is for the other two kinds.
 
 A tool is a program run with fixed arguments: `run` names an interpreter or program in `/usr` and
 the skill's own files, and the model fills only the typed parameters, which reach the program as
@@ -2928,15 +2985,17 @@ confirmation, whose card says what each tool may read, write and reach. The agen
 checked before it is written and swapped in whole: a broken one leaves the old one as it was.
 `save_skill` on the command line saves a skill off, unasked, like any direct action.
 
-A coding agent can write one too, for more than talking makes: Settings, Skills, "Have one written", or `/` in the card.
+What it saves is a system skill, or a workflow if it has a schedule or nothing that says when to follow it. It can change a system skill, and a
+workflow that this request called, the same way: the card shows the change. Any other workflow and the developer skills it doesn't know
+and can't write over.
 
-The agent writes only under `~/.config/skyarch/skills/`. It can change a skill the user wrote by
-hand, but only the same way: the card shows the change.
+A developer agent writes and changes all three, for more than talking makes ("What a developer agent makes for skyarch"). The user starts it for that, or
+the system agent hands their wish over: `develop` with the kind in `skill`, about which it asks first where the wish doesn't say.
 
 ### Schedules
 
-A skill with a `schedule` runs by itself as a request with the skill loaded, as if the user had
-said its first trigger. Turning such a skill on also asks for the schedule, and the daemon writes a
+A skill with a `schedule` runs by itself as a request: a workflow as if the user had called it, a system skill as if
+they had said its first trigger. Turning such a skill on also asks for the schedule, and the daemon writes a
 systemd user timer for it (`skyarch-skill-<id>.timer`, running `skyarch ask --skill <id>`) and
 starts it through systemd's D-Bus interface. Turning the skill off removes the timer. A missed run
 (the computer was off) runs at the next login.
@@ -2960,14 +3019,16 @@ A prompt injection that gets saved as a skill becomes a persistent compromise. S
 
 ### In Settings
 
-The page Skills lists them with what each is for, who made it, its schedule, and what each tool may do. A switch
-turns one on: one without tools by that click, which is the consent (`by_hand` in skyarchd's `skills.rs`); one with
+The page Skills has a tab for each kind: "System", "Developer", "Workflows". Each says who uses those, lists them with what each is for, who made
+it, its schedule and what its programs may do, and has "New", which opens the overlay for a developer agent that writes one of this kind. A switch
+turns one on: one without tools by that click, which is the consent (`by_hand` in skyarchd's `skills.rs`), also a developer skill, whose programs the row names; one with
 tools through the same card as everywhere. `Turn` of `ai.skyarch.Skills1` does it, for skyarch's own windows alone (`bus/person.rs`), and shows the
 card also where the agent used the pointer a moment ago. The list under the field uses the same call. The agent
 neither sees nor operates the page.
 
-A skill is added from its folder or from a `SKILL.md` alone: checked, copied to `~/.config/skyarch/skills/`, never over
-one that is there, and turned on only if it has no tools. Deleting one of the person's own turns it off and puts it in the
+A skill is added from its folder or from a `SKILL.md` alone: checked, copied to the folder of its tab, never over
+one that is there, and turned on only if it has no programs. "Edit" in its row has the text changed by hand or by a developer agent, and makes one of the
+person's own another kind; to the developer skills and from them it is turned off for that, as its programs run by other rules there. Deleting one of the person's own turns it off and puts it in the
 trash. The page reads the files themselves and follows their changes, so a skill that the agent saves or one turned
 on in a terminal shows at once.
 
@@ -2975,14 +3036,14 @@ on in a terminal shows at once.
 
 | Command | What it does |
 |---|---|
-| `skyarch skills` | The skills, on or off, with where each comes from |
+| `skyarch skills` | The skills, with their kind, on or off, and where each comes from |
 | `skyarch skills show <id>` | A skill's header, tools and body, as the agent would get it |
 | `skyarch skills check [<dir>]` | Parse a skill and validate its header and tools, without loading it |
 | `skyarch skills run <id> <tool> [<json>]` | Run a tool confined, as the agent would, and print what it gives |
 | `skyarch skills on <id>` / `off <id>` | Turn a skill on (asks for physical consent in the shell) or off |
-| `skyarch ask --skill <id> [<request>]` | A request with the skill loaded, as its schedule runs it |
+| `skyarch ask --skill <id> [<request>]` | A request that calls the workflow, or says the first trigger of a system skill, as its schedule does |
 
-A coding agent can write a skill with nothing more: the format is Markdown, `check` says what is
+A developer agent can write a skill with nothing more: the format is Markdown, `check` says what is
 wrong, `run` tries a tool, and `ask --skill` tries the whole skill with the normal approvals. It can't turn one on: consent always
 takes physical input.
 
@@ -3842,13 +3903,14 @@ whether there is such a model the agent says itself, in its terminal.
 
 The three menus open under their buttons, never over the field, and scroll where there is little room below.
 
-**What a coding agent makes for skyarch.** The menu of the first button has four things above the folders (`skyarch_apps::coding::Aim`). Each holds for
+**What a developer agent makes for skyarch.** The menu of the first button has six things above the folders (`skyarch_apps::coding::Aim`). Each holds for
 one start; the next time the last folder comes first again. The shell only says which; `skyarch agent begin` makes it ready in the terminal, just before the
 agent starts (`crates/skyarch/src/aim.rs`), so a start that is given up leaves nothing.
 
-- **A skill for skyarch.** The agent starts in `~/.config/skyarch/skills`, where it can change the person's others too. Its guide
-  (`config/coding/write-skyarch-skill`) is put there in `.agents/skills`, linked from `.claude/skills`: folders with a dot aren't skills of the person's.
-  The first words name the guide, then come the person's. A finished skill is in the `/` list and in Settings at once, turned off. Turning it on stays the person's.
+- **System skill, Developer skill, Workflow.** The agent starts in the folder of that kind below `~/.config/skyarch`. The guide for it
+  (`skyarch_skills::guide`, from `config/coding`) is put there in `.agents/skills`, linked from `.claude/skills`: folders with a dot aren't skills of the person's.
+  The first words name the guide and the kind, and the one to change if it was started from a skill's row; then come the person's. They name none
+  of the other skills there, which it is told to leave alone. A finished one is in its tab in Settings at once, turned off, and a workflow in the `/` list. Turning it on stays the person's.
 - **skyarch feature.** A change to skyarch itself: the source of the installed version is fetched, or brought up to date where the person has no changes in it, and
   the agent starts there with `customize-skyarch` or `update-skyarch`, by the same code as a handover (`skyarch_own::Wish`; docs/own-builds.md). If it can't be had, the terminal says why
   and shows the person's words again. Settings, Custom features leads here too, and switches what was built on and off
@@ -3863,7 +3925,7 @@ agent starts (`crates/skyarch/src/aim.rs`), so a start that is given up leaves n
 A folder and a temporary project tell the agent nothing of skyarch: its words are the person's alone (a test in `aim.rs`).
 
 **A coding agent on the desktop.** Beside the folder is "May use the desktop": off at first, and kept for each folder
-(`$XDG_STATE_HOME/skyarch/coding-desktop`). Off, the agent is started with the same arguments, environment and files as without
+(`$XDG_STATE_HOME/skyarch/coding-desktop`). Off, and with no developer skill on, the agent is started with the same arguments, environment and files as without
 skyarch (a test compares them), and so is one started any other way: typed in a terminal, from the app search, or by a handover. On, this
 one start gets skyarch's MCP server, by the agent's own options. Nothing is written to its settings or the project's:
 
@@ -3878,7 +3940,7 @@ one start gets skyarch's MCP server, by the agent's own options. Nothing is writ
 Where the agent has a setting for it, it doesn't ask before each of these tools itself, as skyarch's policy asks where it matters.
 
 - **Tools** (`granted.rs`): `observe`, `activate`, `click`, `drag`, `type`, `key`, `launch`, `switch`, `close`, `arrange`, `open` and
-  `read_page`. What it has itself or doesn't need is missing: commands, questions, lists, the web, installing, settings, skills. The
+  `read_page`. What it has itself or doesn't need is missing: commands, questions, lists, the web, installing, settings. While a system skill is on it also has `lookup`, for these alone, and `skill_tool`. The
   instructions come with the server, not with the task.
 - **The grant.** The shell offers the start to skyarchd (`OfferDesktop`), which answers with a random word, good once and for 60 s; only the
   running shell is heard. `skyarch agent begin` redeems it (`TakeDesktop`), gets the start back as skyarchd kept it, and becomes the agent, in the

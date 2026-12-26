@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use crate::{Origin, SKILL_FILE, State, Status, find};
+use crate::{Origin, SKILL_FILE, SkillKind, State, Status, find};
 
 /// The skills that skyarch comes with, among those of the packages.
 const SHIPPED: [&str; 1] = ["morning-routine"];
@@ -15,11 +15,15 @@ pub struct Listed {
     pub name: String,
     pub description: String,
     pub triggers: Vec<String>,
+    /// Who uses it.
+    pub kind: SkillKind,
     pub origin: Origin,
     pub dir: PathBuf,
     pub status: Status,
     /// What each of its tools may do, in words.
     pub tools: Vec<String>,
+    /// The programs in a developer skill's folder, which the developer agent runs by itself.
+    pub programs: Vec<PathBuf>,
     /// When it runs by itself, in systemd's words.
     pub schedule: Option<String>,
     /// Why it can't be used.
@@ -59,29 +63,29 @@ pub fn list() -> Vec<Listed> {
             name: skill.header.name.clone(),
             description: skill.header.description.clone(),
             triggers: skill.header.triggers.clone(),
+            kind: skill.kind,
             origin: skill.origin,
             dir: skill.dir.clone(),
             status,
             tools: skill.header.tools.iter().map(|t| t.about()).collect(),
+            programs: skill.programs(),
             schedule: skill.header.schedule.clone(),
             problem: skill.problems().into_iter().next(),
         }
     });
-    let broken = found.broken.iter().map(|(id, origin, why)| Listed {
-        id: id.clone(),
-        name: id.clone(),
+    let broken = found.broken.iter().map(|broken| Listed {
+        id: broken.id.clone(),
+        name: broken.id.clone(),
         description: String::new(),
         triggers: Vec::new(),
-        origin: *origin,
-        dir: crate::roots()
-            .into_iter()
-            .find(|(of, _)| of == origin)
-            .map(|(_, root)| root.join(id))
-            .unwrap_or_default(),
+        kind: broken.root.kind,
+        origin: broken.root.origin,
+        dir: broken.root.path.join(&broken.id),
         status: Status::Off,
         tools: Vec::new(),
+        programs: Vec::new(),
         schedule: None,
-        problem: Some(why.to_string()),
+        problem: Some(broken.why.to_string()),
     });
     let mut all: Vec<Listed> = read.chain(broken).collect();
     all.sort_by_cached_key(|skill| (skill.name.to_lowercase(), skill.id.clone()));
@@ -90,16 +94,25 @@ pub fn list() -> Vec<Listed> {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::*;
+    use crate::{Root, Skill, find_in};
 
     #[test]
     fn those_of_skyarch_are_known() {
-        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../config/skills");
-        let folders = std::fs::read_dir(folder).unwrap();
-        let mut ids: Vec<String> = folders
-            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-            .collect();
-        ids.sort();
+        let config = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../config"));
+        let roots = SkillKind::ALL.map(|kind| Root {
+            kind,
+            origin: Origin::System,
+            path: config.join(kind.folder()),
+        });
+        let found = find_in(&roots);
+        assert!(found.broken.is_empty());
+        let ids: Vec<&str> = found.skills.iter().map(|s| s.id.as_str()).collect();
         assert_eq!(ids, SHIPPED);
+        // The person alone decides what the agents that program for them are told.
+        let developers = |s: &Skill| s.kind == SkillKind::Developer;
+        assert!(!found.skills.iter().any(developers));
     }
 }

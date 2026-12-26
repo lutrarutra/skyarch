@@ -1,5 +1,5 @@
 //! What a coding agent needs that the person started from the card for something else than a project of theirs
-//! ([`Aim`]): a skill for skyarch's agent, skyarch itself, icons for the apps, or a temporary project. It is made ready in the agent's
+//! ([`Aim`]): a skill, skyarch itself, icons for the apps, or a temporary project. It is made ready in the agent's
 //! terminal, just before it becomes the agent. One for a project, also a temporary one, is told nothing of skyarch.
 
 use std::fs;
@@ -16,9 +16,8 @@ use skyarch_apps::temporary;
 use skyarch_draw::guide;
 use skyarch_own::source::Source;
 use skyarch_own::{Places, Wish, build};
+use skyarch_skills::SkillKind;
 
-const GUIDE_NAME: &str = "write-skyarch-skill";
-const GUIDE: &str = include_str!("../../../config/coding/write-skyarch-skill/SKILL.md");
 /// Said where the agent may use the desktop: its commands are then an agent's.
 const NOT_BY_COMMAND: &str = "You may use the desktop, with the tools of the MCP server skyarch. Your commands can't ask \
                               skyarch for anything";
@@ -52,11 +51,17 @@ pub fn ready(handed: &Handed, desktop: bool) -> Result<Ready, String> {
                 ..ready(folder, handed.task.clone())
             }
         }
-        Some(Aim::Skill) => {
-            let folder = skyarch_skills::user_dir().ok_or("Your home folder isn't known.")?;
-            put_guide(&folder, GUIDE_NAME, GUIDE)
+        Some(Aim::Skill(kind)) => {
+            let change = handed.skill.as_deref();
+            if let Some(id) = change {
+                skyarch_skills::guide::made_theirs(kind, id)
+                    .map_err(|e| format!("{id} can't be changed: {e}."))?;
+            }
+            let folder = skyarch_skills::user_dir(kind).ok_or("Your home folder isn't known.")?;
+            let (name, guide) = skyarch_skills::guide::guide(kind);
+            put_guide(&folder, name, &guide)
                 .map_err(|e| format!("The guide for writing skills couldn't be put there: {e}."))?;
-            let first = for_a_skill(desktop);
+            let first = for_a_skill(kind, change, desktop);
             ready(folder, with_wish(&first, &handed.task))
         }
         Some(Aim::Icons) => {
@@ -87,18 +92,14 @@ pub fn ready(handed: &Handed, desktop: bool) -> Result<Ready, String> {
     })
 }
 
-fn for_a_skill(desktop: bool) -> String {
-    let may = match desktop {
+fn for_a_skill(kind: SkillKind, change: Option<&str>, desktop: bool) -> String {
+    let words = skyarch_skills::guide::words(kind, change);
+    match desktop {
         true => format!(
-            " {NOT_BY_COMMAND}, so `skyarch ask` is refused; `skyarch skills check` and `run` work."
+            "{words} {NOT_BY_COMMAND}, so `skyarch ask` is refused; `skyarch skills check` and `run` work."
         ),
-        false => String::new(),
-    };
-    format!(
-        "Use the skill {GUIDE_NAME} (.agents/skills/{GUIDE_NAME}/SKILL.md): it says how this is done, step by step. This \
-         person wishes to have a skill for the agent of skyarch, their desktop, or to change one of theirs, which are \
-         the folders here.{may}"
-    )
+        false => words,
+    }
 }
 
 fn for_icons(desktop: bool) -> String {
@@ -185,7 +186,7 @@ fn size(folder: &Path) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use skyarch_skills::{Origin, Skill};
+    use skyarch_skills::{Origin, Root};
 
     use super::*;
 
@@ -196,6 +197,7 @@ mod tests {
             folder: "/somewhere/dec-25".into(),
             aim,
             model: None,
+            skill: None,
             task: "fix it".into(),
             desktop: None,
         }
@@ -226,15 +228,21 @@ mod tests {
     #[test]
     fn the_guide_is_there_for_all_agents_and_is_no_skill_of_skyarchs() {
         let skills = tempfile::tempdir().unwrap();
-        put_guide(skills.path(), GUIDE_NAME, GUIDE).unwrap();
-        put_guide(skills.path(), GUIDE_NAME, GUIDE).unwrap();
-        for folder in [".agents/skills", ".claude/skills"] {
-            let guide = skills.path().join(folder).join(GUIDE_NAME).join("SKILL.md");
-            assert_eq!(fs::read_to_string(guide).unwrap(), GUIDE);
+        for kind in SkillKind::ALL {
+            let (name, guide) = skyarch_skills::guide::guide(kind);
+            put_guide(skills.path(), name, &guide).unwrap();
+            put_guide(skills.path(), name, &guide).unwrap();
+            for folder in [".agents/skills", ".claude/skills"] {
+                let at = skills.path().join(folder).join(name).join("SKILL.md");
+                assert_eq!(fs::read_to_string(at).unwrap(), guide);
+            }
+            let found = skyarch_skills::find_in(&[Root {
+                kind,
+                origin: Origin::User,
+                path: skills.path().to_owned(),
+            }]);
+            assert!(found.skills.is_empty() && found.broken.is_empty());
         }
-        let found = skyarch_skills::find_in(&[(Origin::User, skills.path().to_owned())]);
-        assert!(found.skills.is_empty() && found.broken.is_empty());
-        assert!(GUIDE.starts_with(&format!("---\nname: {GUIDE_NAME}\n")));
     }
 
     #[test]
@@ -244,23 +252,6 @@ mod tests {
         for command in ["list", "draft", "show"] {
             assert!(guide::GUIDE.contains(&format!("skyarch icons {command}")));
         }
-    }
-
-    #[test]
-    fn the_guides_examples_are_right() {
-        let skill = |text: &str| Skill::parse("x", Origin::User, Path::new("/nowhere"), text);
-        let blocks: Vec<&str> = GUIDE.split("````").skip(1).step_by(2).collect();
-        assert_eq!(blocks.len(), 2);
-        let texts: Vec<&str> = blocks
-            .iter()
-            .map(|block| block.split_once('\n').unwrap().1)
-            .collect();
-        let ours = include_str!("../../../config/skills/morning-routine/SKILL.md");
-        assert_eq!(texts[0], ours);
-        // Its folder isn't there, which is all there is to say.
-        let problems = skill(texts[1]).unwrap().problems();
-        assert_eq!(problems.len(), 1, "{problems:?}");
-        assert!(problems[0].starts_with("the directory"));
     }
 
     #[test]
@@ -274,8 +265,12 @@ mod tests {
         assert!(plain.contains("skill customize-skyarch") && !plain.contains("lacks"));
         let lacks = for_skyarch(&wish, &["rust", "cmake"], true);
         assert!(lacks.contains("(rust, cmake)") && lacks.contains("skyarch own on"));
-        assert!(for_a_skill(true).contains("`skyarch ask` is refused"));
-        assert!(!for_a_skill(false).contains("MCP"));
+        assert!(for_a_skill(SkillKind::System, None, true).contains("`skyarch ask` is refused"));
+        assert!(!for_a_skill(SkillKind::System, None, false).contains("MCP"));
+        assert!(for_a_skill(SkillKind::Workflow, None, false).contains("a workflow:"));
+        assert!(
+            for_a_skill(SkillKind::Developer, None, false).contains("skill write-developer-skill")
+        );
         assert!(for_icons(true).contains("but `skyarch icons`"));
         assert!(!for_icons(false).contains("MCP"));
         assert!(with_wish("Do.", "a fox").ends_with("wrote:\n\na fox"));

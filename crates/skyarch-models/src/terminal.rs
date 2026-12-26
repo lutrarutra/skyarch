@@ -430,11 +430,7 @@ impl Desktop<'_> {
                     "codemode": false,
                     "timeout": { "execution": DESKTOP_TIMEOUT },
                 });
-                command.env("OPENCODE_CONFIG_CONTENT", settings.to_string());
-                // Its usual server is shared with other windows, and no child of this start.
-                if !command.get_args().any(|word| word == "--standalone") {
-                    command.arg("--standalone");
-                }
+                opencode_alone(command, &settings);
             }
             _ => {
                 let name = agent.name;
@@ -442,6 +438,58 @@ impl Desktop<'_> {
             }
         }
         Ok(())
+    }
+}
+
+/// Whether `agent` can be given skills for one start, by what its maker has for that. Codex reads them only from folders
+/// that hold for every start (learn.chatgpt.com/docs/build-skills), and so does Antigravity
+/// (antigravity.google/docs/skills): nothing is written there.
+pub fn takes_skills(agent: &Agent) -> bool {
+    matches!(agent.id, claude_code::ID | pi::ID | opencode::ID)
+}
+
+/// What Claude Code calls the skills it is given: `/my-skills:review`.
+const PLUGIN: &str = "my-skills";
+
+/// Has `command` start with the skills in the folder `skills` of `run`, beside those that the person has there.
+fn give_skills(agent: &Agent, run: &Path, command: &mut Command) -> Result<()> {
+    let skills = run.join("skills");
+    match agent.id {
+        // For one session, and not installed (code.claude.com/docs/en/plugins).
+        claude_code::ID => {
+            let about = run.join(".claude-plugin");
+            own::folder(&about)?;
+            let plugin = json!({ "name": PLUGIN });
+            own::write(&about.join("plugin.json"), &plugin.to_string())?;
+            command.arg("--plugin-dir").arg(run);
+        }
+        // Its docs/skills.md.
+        pi::ID => {
+            command.arg("--skill").arg(skills);
+        }
+        // Added to those of its other settings (opencode.ai/docs/skills).
+        opencode::ID => {
+            let mut settings = opencode_settings(command)?;
+            match settings["skills"].as_array_mut() {
+                Some(theirs) => theirs.push(json!(skills)),
+                None => settings["skills"] = json!([skills]),
+            }
+            opencode_alone(command, &settings);
+        }
+        _ => {
+            let name = agent.name;
+            return Err(Error::Invalid(format!("{name} can't be given skills")));
+        }
+    }
+    Ok(())
+}
+
+/// Has `command` start OpenCode with `settings` beside its files, and a server of its own: its usual one is shared with
+/// other windows, and no child of this start.
+fn opencode_alone(command: &mut Command, settings: &serde_json::Value) {
+    command.env("OPENCODE_CONFIG_CONTENT", settings.to_string());
+    if !command.get_args().any(|word| word == "--standalone") {
+        command.arg("--standalone");
     }
 }
 
@@ -463,21 +511,20 @@ fn opencode_settings(command: &Command) -> Result<serde_json::Value> {
         .ok_or_else(|| Error::Invalid(format!("{NAME} is set to what isn't JSON")))
 }
 
-/// `found` started with the task `task`, in a conversation that goes on with the person: its own questions, its own
-/// limits, their settings. The task is an argument, which no shell reads. With `telling` it says how it stands
-/// too, by what its maker has for that: Codex only when it has finished, and Antigravity not at all.
-pub fn with_task(found: &Found, task: &str, telling: Option<Telling<'_>>) -> Result<Command> {
-    begun(found, task, None, telling, None)
-}
-
 /// `found` started as the person has it start from the card, with `task` if there is one, and with `model` if they chose
-/// one. With `desktop` it is given skyarch's MCP server for this one start; without, nothing in it tells of skyarch.
+/// one, in a conversation that goes on with the person: its own questions, its own limits, their settings. The task is
+/// an argument, which no shell reads.
+///
+/// With `telling` it says how it stands too, by what its maker has for that: Codex only when it has finished, and
+/// Antigravity not at all. With `desktop` it is given skyarch's MCP server for this one start; without, nothing in it
+/// tells of skyarch. `skills` is the folder made for this run with the person's skills for it ([`takes_skills`]).
 pub fn begun(
     found: &Found,
     task: &str,
     model: Option<&str>,
     telling: Option<Telling<'_>>,
     desktop: Option<Desktop<'_>>,
+    skills: Option<&Path>,
 ) -> Result<Command> {
     let mut command = plainly(found);
     if let Some(model) = model {
@@ -488,6 +535,9 @@ pub fn begun(
     }
     if let Some(desktop) = &desktop {
         desktop.give(found.agent, &mut command)?;
+    }
+    if let Some(run) = skills {
+        give_skills(found.agent, run, &mut command)?;
     }
     if task.is_empty() {
         return Ok(command);
@@ -552,7 +602,7 @@ fn tells(agent: &Agent, telling: &Telling<'_>, command: &mut Command) -> Result<
     Ok(())
 }
 
-/// Whether `agent` tells all of how it stands ([`with_task`]), and not only its end or nothing.
+/// Whether `agent` tells all of how it stands ([`begun`]), and not only its end or nothing.
 pub fn tells_all(agent: &Agent) -> bool {
     matches!(agent.id, claude_code::ID | pi::ID | opencode::ID)
 }
@@ -693,7 +743,8 @@ mod tests {
             for own in [true, false] {
                 let found = found(agent.id, own);
                 let there = files();
-                let (off, off_env) = whole(&begun(&found, "fix it", None, None, None).unwrap());
+                let (off, off_env) =
+                    whole(&begun(&found, "fix it", None, None, None, None).unwrap());
                 // As it was before there was a desktop to give: the plain start and the task.
                 let (plain, plain_env) = whole(&plainly(&found));
                 let task: &[&str] = match agent.id {
@@ -707,14 +758,14 @@ mod tests {
                     [plain.clone(), task.iter().map(|w| w.to_string()).collect()].concat()
                 );
                 assert_eq!(off_env, plain_env);
-                let untold = whole(&begun(&found, "", None, None, None).unwrap());
+                let untold = whole(&begun(&found, "", None, None, None, None).unwrap());
                 assert_eq!(untold, (plain, plain_env));
                 assert!(
                     !off.concat().contains("skyarch") && !off_env.concat().contains("skyarch=")
                 );
                 assert_eq!(files(), there, "no file is written");
 
-                let on = begun(&found, "fix it", None, None, Some(desktop));
+                let on = begun(&found, "fix it", None, None, Some(desktop), None);
                 if !takes_desktop(agent) {
                     assert!(on.is_err());
                     continue;
@@ -737,11 +788,65 @@ mod tests {
     }
 
     #[test]
+    fn skills_are_added_for_one_start_and_go_with_all_else() {
+        let run = tempfile::tempdir().unwrap();
+        let there = run.path().join("skills").to_str().unwrap().to_owned();
+        let runtime = tempfile::tempdir().unwrap();
+        fs::create_dir(runtime.path().join("skyarch")).unwrap();
+        let desktop = Desktop {
+            skyarch: Path::new("/usr/bin/skyarch"),
+            runtime: runtime.path(),
+        };
+        let telling = Telling {
+            skyarch: Path::new("/usr/bin/skyarch"),
+            socket: Path::new("/run/s"),
+            folder: runtime.path(),
+        };
+        for agent in AGENTS.iter().filter(|agent| agent.is_harness()) {
+            let found = found(agent.id, true);
+            let with =
+                |telling, desktop, skills| begun(&found, "fix it", None, telling, desktop, skills);
+            let (off, off_env) = whole(&with(None, None, None).unwrap());
+            let on = with(None, None, Some(run.path()));
+            if !takes_skills(agent) {
+                assert!(on.is_err(), "it isn't left out without a word");
+                continue;
+            }
+            let (on, on_env) = whole(&on.unwrap());
+            assert!(off.iter().all(|word| on.contains(word)));
+            assert_eq!(on.last().unwrap(), "fix it");
+            let more: Vec<String> = on.into_iter().filter(|w| !off.contains(w)).collect();
+            let folder = run.path().to_str().unwrap();
+            match agent.id {
+                claude_code::ID => {
+                    assert_eq!(more, ["--plugin-dir", folder]);
+                    let about = run.path().join(".claude-plugin/plugin.json");
+                    assert_eq!(
+                        fs::read_to_string(about).unwrap(),
+                        r#"{"name":"my-skills"}"#
+                    );
+                }
+                pi::ID => assert_eq!(more, ["--skill", &there]),
+                _ => assert_eq!(more, ["--standalone"]),
+            }
+            assert!(!on_env.concat().contains("skyarch="));
+            assert!(on_env.len() - off_env.len() == usize::from(agent.id == opencode::ID));
+
+            // One doesn't take the other's place.
+            let (_, env) = whole(&with(Some(telling), Some(desktop), Some(run.path())).unwrap());
+            if agent.id == opencode::ID {
+                let env = env.concat();
+                assert!(env.contains("plugins") && env.contains("servers") && env.contains(&there));
+            }
+        }
+    }
+
+    #[test]
     fn a_model_is_added_for_one_start_and_nothing_else_changes() {
         for agent in AGENTS.iter().filter(|agent| agent.is_harness()) {
             for (own, task) in [(true, "fix it"), (false, "fix it"), (true, "")] {
                 let found = found(agent.id, own);
-                let with = |model| begun(&found, task, model, None, None);
+                let with = |model| begun(&found, task, model, None, None, None);
                 let (off, off_env) = whole(&with(None).unwrap());
                 let on = with(Some("some/model:x[1m]"));
                 if !coding_models::takes_model(agent) {
@@ -769,7 +874,7 @@ mod tests {
             skyarch: Path::new("/x/it's \"sky\"/skyarch"),
             runtime: Path::new("/run/user/1"),
         };
-        let command = begun(&found(codex::ID, true), "", None, None, Some(desktop)).unwrap();
+        let command = begun(&found(codex::ID, true), "", None, None, Some(desktop), None).unwrap();
         let settings: Vec<String> = arguments(&command)
             .into_iter()
             .filter(|word| word != "-c")
@@ -865,10 +970,10 @@ mod tests {
             for own in [true, false] {
                 let found = found(agent.id, own);
                 for telling in [None, Some(telling)] {
-                    let command = with_task(&found, task, telling).unwrap();
+                    let command = begun(&found, task, None, telling, None, None).unwrap();
                     assert_eq!(arguments(&command).last().unwrap(), task);
                 }
-                let command = with_task(&found, " --yolo", None).unwrap();
+                let command = begun(&found, " --yolo", None, None, None, None).unwrap();
                 assert_eq!(arguments(&command).last().unwrap(), "Task: --yolo");
                 // Its updater isn't touched where it is the person's own.
                 let env: Vec<_> = plainly(&found)

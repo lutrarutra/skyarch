@@ -100,13 +100,14 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Origin;
+    use crate::{Origin, SkillKind};
     use std::path::Path;
 
     #[test]
     fn a_skill_is_on_only_as_consented() {
         let skill = Skill::parse(
             "a",
+            SkillKind::System,
             Origin::User,
             Path::new("/nowhere"),
             "---\nname: A\ndescription: d\n---\n",

@@ -74,6 +74,7 @@ use gtk::prelude::FileExt;
 use gtk::{Application, ApplicationWindow, gio, glib};
 use skyarch_apps::coding::{self, Aim, Handed};
 use skyarch_hypr::{Address, Instance, lua_string};
+use skyarch_skills::SkillKind;
 
 use crate::apart;
 use crate::cover::{Goes, Look, Screen};
@@ -550,6 +551,15 @@ impl Conversation {
             self.toggle();
         }
         self.card().view().develops_for(aim);
+    }
+
+    /// The same, to have the skill `id` of the kind `kind` changed.
+    pub fn change_skill(self: &Rc<Self>, kind: SkillKind, id: &str) {
+        if password::is_up() {
+            return;
+        }
+        self.develop_for(Aim::Skill(kind));
+        self.card().view().changes_skill(kind, id);
     }
 
     /// The same for icons, with `words` in the field, from where the person goes on. Any program can ask the shell for it,
@@ -1165,7 +1175,7 @@ impl Conversation {
             .map_err(|e| format!("What you pasted couldn't be kept for it: {e}."))?;
         let folder = &start.folder;
         // The others are made in the terminal, when it starts.
-        if matches!(start.aim, None | Some(Aim::Skill | Aim::Icons)) {
+        if matches!(start.aim, None | Some(Aim::Skill(_) | Aim::Icons)) {
             std::fs::create_dir_all(folder)
                 .map_err(|e| format!("{} couldn't be made: {e}.", folder.display()))?;
         }
@@ -1174,6 +1184,7 @@ impl Conversation {
             own: start.developer.own,
             folder: folder.clone(),
             aim: start.aim,
+            skill: start.skill.clone(),
             model: start.model.clone(),
             task,
             desktop: None,
@@ -1263,7 +1274,7 @@ impl Conversation {
     /// folder comes up where they are, or `apart` on the next free workspace.
     fn open(self: &Rc<Self>, suggestion: &Suggestion, apart: bool) {
         if let Target::Written = suggestion.target {
-            return self.develop_for(Aim::Skill);
+            return self.develop_for(Aim::Skill(SkillKind::Workflow));
         }
         // At once: while it fades it has the keyboard, and Hyprland gives a new window none.
         if let Some(card) = self.card.borrow().as_ref() {

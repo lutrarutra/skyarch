@@ -226,7 +226,7 @@ these look (`.claude/skills`, `.agents/skills`), without Git counting that as a 
 - **update-skyarch:** reading both sides of a conflict, keeping the official side where it is about safety, looking again
   at changes that did fit, and telling the person before switching.
 
-They are not skills of skyarch's own agent (`config/skills`), which has no coding mode. Two more guides for coding agents are in `config/coding`: for
+They are none of the three kinds that Settings, Skills has. More guides for developer agents are in `config/coding`: for
 writing such skills, and for drawing icons for the apps.
 
 ## What a build needs

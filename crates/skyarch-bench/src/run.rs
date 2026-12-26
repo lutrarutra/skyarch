@@ -295,7 +295,12 @@ fn ask(task: &Task, harness: bool) -> (Outcome, Asked) {
     let asked = Instant::now();
     thread::spawn(move || {
         let reply = Client::connect(ACTOR)
-            .and_then(|mut c| c.call(Call::Ask { text: request }))
+            .and_then(|mut c| {
+                c.call(Call::Ask {
+                    text: request,
+                    skill: None,
+                })
+            })
             .map_err(|e| e.to_string());
         let _ = tx.send(reply);
     });

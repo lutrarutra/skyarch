@@ -33,6 +33,7 @@ use crate::watch::{
 use skyarch_apps::coding::Aim;
 use skyarch_settings::effort::{after_model, effort_control};
 use skyarch_settings::logo::agent_icon_name;
+use skyarch_skills::SkillKind;
 use skyarch_ui::{Select, icon};
 
 /// What the view asks of whoever owns it: to ask `text` in `chat`, with what is attached, or (`fresh`) in a new chat
@@ -727,6 +728,15 @@ impl ChatView {
             develop.set_aim(aim);
         }
         self.focus();
+    }
+
+    /// The same, to change the skill `id` of the kind `kind`.
+    pub fn changes_skill(&self, kind: SkillKind, id: &str) {
+        self.develops_for(Aim::Skill(kind));
+        if let Some(develop) = &self.develop {
+            develop.set_skill(kind, id);
+        }
+        self.say_what_it_is_for();
     }
 
     /// The shortcut for it: there, or back.
@@ -2631,8 +2641,10 @@ mod tests {
         assert!(develop.line.is_visible());
         // Also where there is only one agent, it can be seen and changed, and so can its model.
         assert!(develop.menus().iter().all(|(chip, _)| chip.get_visible()));
-        view.develops_for(Aim::Skill);
-        assert_eq!(says(), "What should the skill do?");
+        view.develops_for(Aim::Skill(SkillKind::System));
+        assert_eq!(says(), "What should the system agent know or do?");
+        view.changes_skill(SkillKind::Workflow, "news");
+        assert_eq!(says(), "What should be different in it?");
         view.toggle_develop();
         view.toggle_develop();
         assert_eq!(says(), "What should Claude Code build?", "for that once");

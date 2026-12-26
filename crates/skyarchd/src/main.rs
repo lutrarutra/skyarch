@@ -357,6 +357,7 @@ fn desktop_thread(
     }
     harness::clean_up();
     develop::remember();
+    skills::sort_old();
     skills::tidy();
     let harnesses = harness::processes();
     loop {
@@ -459,7 +460,7 @@ fn request(
     job: Job,
 ) {
     let request = job.request;
-    let Call::Ask { text } = &request.call else {
+    let Call::Ask { text, skill } = &request.call else {
         unreachable!("only requests in words run on their own thread");
     };
     let asked = job.asked.unwrap_or_else(numbers::next);
@@ -488,7 +489,21 @@ fn request(
             .map_or((0, ""), |w| (w.id, w.name.as_str())),
         text,
     );
-    let route = route::route(job.chat.as_deref(), job.choice.clone());
+    let mut route = route::route(job.chat.as_deref(), job.choice.clone());
+    // The workflow that its time, a command or its phrase starts.
+    let alone = chats.called_in(asked).is_empty() && job.attached.is_empty();
+    let said = || skills::said_alone(text).filter(|_| alone);
+    if let Some(skill) = skill
+        .clone()
+        .or_else(said)
+        .as_ref()
+        .map(std::slice::from_ref)
+    {
+        chats.calls(asked, skill);
+        if let Err(why) = skills::may_call(skill) {
+            route = Err(why);
+        }
+    }
     if let Ok(route) = &route {
         let (agent, model, effort) = route.who();
         chats.answers(asked, agent, model, effort);

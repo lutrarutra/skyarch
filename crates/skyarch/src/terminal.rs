@@ -366,7 +366,7 @@ impl Terminal {
                 socket: &hears.socket,
                 folder: hears.folder.path(),
             });
-            let mut command = coding::with_task(&found, &develop.task, telling)
+            let mut command = crate::coding::developer(&found, &develop.task, None, telling, false)
                 .map_err(|e| io::Error::other(e.to_string()))?;
             command
                 .current_dir(&develop.folder)

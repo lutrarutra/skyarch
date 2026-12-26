@@ -215,7 +215,9 @@ pub fn summary(call: &Call) -> Value {
 fn summary_with(call: &Call, opens: impl Fn(&str) -> Option<String>) -> Value {
     let chars = |text: &str| text.chars().count();
     let action = match call {
-        Call::Ask { text } => return json!({ "call": "ask", "chars": chars(text) }),
+        Call::Ask { text, skill } => {
+            return json!({ "call": "ask", "chars": chars(text), "skill": skill });
+        }
         Call::Context { text } => return json!({ "call": "context", "chars": chars(text) }),
         Call::Lookup { what, query } => {
             return json!({ "call": "lookup", "what": what, "chars": chars(query) });
@@ -312,12 +314,14 @@ fn summary_with(call: &Call, opens: impl Fn(&str) -> Option<String>) -> Value {
             task,
             skyarch,
             icons,
+            skill,
             ..
         } => json!({
             "chars": chars(task),
             "lines": task.lines().count(),
             "skyarch": skyarch,
             "icons": icons,
+            "skill": skill,
         }),
         Action::Remove { app, data } => match skyarch_software::is_app_id(app) {
             true => json!({ "app": app, "data": data }),

@@ -126,6 +126,7 @@ impl Deed {
                 folder,
                 skyarch,
                 icons,
+                skill,
                 ..
             } => {
                 deed.is = Some(Action::Develop {
@@ -134,6 +135,7 @@ impl Deed {
                     why: String::new(),
                     skyarch: *skyarch,
                     icons: *icons,
+                    skill: *skill,
                 });
             }
             _ => deed.is = Some(action.clone()),
