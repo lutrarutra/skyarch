@@ -18,12 +18,14 @@
 #   0006: a box shows where a dragged window would go, drawn by the code that puts it there
 #         (decoration:drop_preview).
 #   0007: dropped at the outer edge of all tiles, a window takes that whole side.
+#   0008: a new window splits the largest tile without the focus, so that the one in use stays as it is
+#         (dwindle:split_unfocused).
 
 pkgname=hyprland-skyarch
 _pkgname=hyprland
 pkgver=0.57.2
 # SKYARCH_REBUILD numbers one that is built again for new libraries only (dev/release/build.sh).
-pkgrel=13${SKYARCH_REBUILD:+.$SKYARCH_REBUILD}
+pkgrel=14${SKYARCH_REBUILD:+.$SKYARCH_REBUILD}
 pkgdesc='a highly customizable dynamic tiling Wayland compositor (with skyarch patches)'
 arch=(x86_64 aarch64)
 url="https://github.com/hyprwm/Hyprland"
@@ -94,7 +96,8 @@ source=("$_archive.tar.gz::$url/releases/download/v$pkgver/source-v$pkgver.tar.g
         0004-windows-what-opens-for-a-window-worked-in-takes-no-focus.patch
         0005-cursor-the-hand-over-what-another-program-says-is-cli.patch
         0006-dwindle-a-box-shows-where-a-dragged-window-goes.patch
-        0007-dwindle-a-window-dropped-at-the-edge-takes-the-whole-side.patch)
+        0007-dwindle-a-window-dropped-at-the-edge-takes-the-whole-side.patch
+        0008-dwindle-a-new-window-splits-a-tile-without-the-focus.patch)
 sha256sums=('34dbec0738ab88c8228caf89385662688ab1601ea58fbe5c60a6b6ab383db46d'
             '353761c98a39d5ad496dbe66b6f0549065d8b00081b46d576b40a407f3dedf8c'
             '00c32105c0fef68343cffa47d566222ad1c0cdc3d7ecbe272966aa59e8dc9d85'
@@ -102,7 +105,8 @@ sha256sums=('34dbec0738ab88c8228caf89385662688ab1601ea58fbe5c60a6b6ab383db46d'
             '4cd3f644072c5e29df74678a312301452b1cd992db3afaf6c6481e69c25923d7'
             '85a76f88c1c1b31acd828ecdf23ffa5c8a27502f563ab7140a55331e73649c90'
             'e3d6bf769c61e4b27cc86486043984be2d4948523cefc606bea929f5404e34ab'
-            '585efda2a0062a026c2ecd2af7d5af0121e2d4a64a1d558f1ba86faee23828a2')
+            '585efda2a0062a026c2ecd2af7d5af0121e2d4a64a1d558f1ba86faee23828a2'
+            'b0d3abea09e41f574243c07f7d118ed5785399f8301e6e2faa9b6a607a6b6090')
 
 prepare() {
 	ln -sf hyprland-source "$_archive"
@@ -116,6 +120,7 @@ prepare() {
 	patch -Np1 -i "$srcdir/0005-cursor-the-hand-over-what-another-program-says-is-cli.patch"
 	patch -Np1 -i "$srcdir/0006-dwindle-a-box-shows-where-a-dragged-window-goes.patch"
 	patch -Np1 -i "$srcdir/0007-dwindle-a-window-dropped-at-the-edge-takes-the-whole-side.patch"
+	patch -Np1 -i "$srcdir/0008-dwindle-a-new-window-splits-a-tile-without-the-focus.patch"
 }
 
 build() {

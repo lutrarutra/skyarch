@@ -76,6 +76,12 @@ hl.config({
   },
 })
 
+-- A new window takes half of a tile that isn't in use, so the one that is stays as it is (a patch of hyprland-skyarch;
+-- without it the one in use is halved, and so it is with false).
+if hl.get_config("dwindle.split_unfocused") ~= nil then
+  hl.config({ dwindle = { split_unfocused = true } })
+end
+
 hl.gesture({ fingers = 3, direction = "horizontal", action = "workspace" })
 -- Tuned by hand on a MacBook's trackpad. The fingers go twice as far as by default for the same way on the
 -- screen, but a fifth of it is enough to switch, or a flick; and a start in the wrong direction can be put right.

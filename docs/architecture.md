@@ -291,6 +291,28 @@ application (its window class): its next windows open so, also after signing out
 - *Not remembered:* windows that float by themselves (a dialog, one with a parent or a fixed size, one of the user's own rules). A
   rule sees whether a window floats before it opens, which marks it (`skyarch-floats-itself`). Nor the shell's windows, which share one class.
 
+**Where a new window opens** (2026-12-26, patch 0008 of `hyprland-skyarch`, `dwindle.split_unfocused`). The tile in use keeps its size
+and place, and another one of the workspace is halved for the new window. Hyprland alone halves the one with the focus.
+
+- *Which one:* the largest of the others; among equals (within 2% of the area) the one that has been without the focus for longest. One tile
+  alone is halved as before. In use is the tile that has the focus or had it last, so it also holds while a floating
+  window or the card has it, and on a workspace that isn't shown.
+- *Which half:* along the longer side, always the second, right or below. The pointer decides only where one tile is alone.
+- *Several in a row:* the focus goes to each new one, so the one before stays whole and the largest of the rest is halved: 2 to 7 windows
+  one after another never differ by more than twice in area, on 16:10 and on an ultrawide.
+- *Only what opens.* A window that is dropped, comes back from another workspace, from hiding or from floating (Super + V) goes as before
+  to the tile in use or, without one, the nearest to the pointer: there the person has said where. So does what `skyarch_windows.arrange` places, as for
+  the agent and for closing with undo. A group in use still takes the new window in, and `preselect` still is for the tile with the focus.
+- *A maximized window* stops being so when one opens, as before, and goes back to its tile, which is the one in use and stays as it was.
+- *Why a patch.* The Lua configuration hears of a window before it is placed (`window.open_early`), but the only way to choose the tile there is to
+  give that one the focus for a moment, which applications and the focus history would see. Moving the window afterwards would give every application a
+  size too many. The patch also has a program told about that size before its first picture (`predictSizeForNewTarget`).
+- *The pointer* stays over the tile in use while the new window has the focus. A touch of the mouse would take that back, so until the
+  focus changes again the pointer changes it only by going into another window (`input.mouse_refocus`, set for that time by `skyarch.lua`), or with a click.
+- *Off:* `hl.config({ dwindle = { split_unfocused = false } })` in one's own `~/.config/hypr/hyprland.lua`, below the line that loads skyarch's. Without the
+  patch it isn't set.
+- *Tried by* `dev/drops/run.sh FOLDER openings`.
+
 **Where a dragged window would go** (2026-12-24, patch 0006 of `hyprland-skyarch`). While a tile is dragged a see-through box in the
 accent covers exactly what it would take if it was let go now, and slides from one place to the next. Hyprland draws it.
 

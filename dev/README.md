@@ -39,6 +39,8 @@ own builds in ([docs/own-builds.md](../docs/own-builds.md)). It never touches th
 `run.sh FOLDER` drags windows about in a desktop of its own, with the Hyprland in FOLDER, and compares the box that shows where one
 would go with where it went, to the pixel. Then at each edge with 2 to 5 windows, where one takes a whole side. For every change of patches 0006 and 0007.
 
+`run.sh FOLDER openings` opens windows there and looks which tile each takes half of, and that all others stay as they are. For patch 0008.
+
 ## release/
 
 What releases are made with, and `try-publish.sh`, which tries it all with made-up keys and packages:

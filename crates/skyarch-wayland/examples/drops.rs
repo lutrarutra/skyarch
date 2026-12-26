@@ -5,6 +5,8 @@
 //! drops check [SEED [DROPS]]       drops at chance, at the edges, then the cases with a rule of their own
 //! drops picture OUTPUT FILE X Y [AFTER]    a drag held at a place, as a picture (PPM), and what came of it
 //! drops film OUTPUT FOLDER X,Y…    the pictures of one drag through these places
+//! drops record OUTPUT FOLDER SECONDS    the pictures of whatever happens there
+//! drops openings                   which tile a new window takes half of (dwindle:split_unfocused)
 //! ```
 //!
 //! Every window there is grey, so what is blue on the screen is the box.
@@ -704,6 +706,360 @@ impl Desk {
     }
 }
 
+/// Which tile is split as a window opens (`dwindle:split_unfocused`).
+impl Desk {
+    fn eval(&self, code: &str) -> Result<()> {
+        let answer = self.hyprland.request(&format!("eval {code}"))?;
+        settle();
+        match answer.trim() {
+            "ok" => Ok(()),
+            answer => Err(format!("{code}: {answer}").into()),
+        }
+    }
+
+    fn focus(&self, title: &str) -> Result<()> {
+        self.run(&format!("hl.dsp.focus({{ window = \"title:{title}\" }})"))
+    }
+
+    fn focused(&self) -> Result<String> {
+        Ok(self
+            .hyprland
+            .active_window()?
+            .map_or(String::new(), |w| w.title))
+    }
+
+    /// The tiles of the workspace with the focus, from the one that had it last to the one that has been without it for longest.
+    fn in_use(&self) -> Result<Vec<Window>> {
+        let workspace = self.hyprland.active_workspace()?.name;
+        let mut tiles = self.windows()?;
+        tiles.retain(|w| w.workspace.name == workspace && !w.floating);
+        tiles.sort_by_key(|w| w.focus_history_id);
+        Ok(tiles)
+    }
+
+    /// Opens `title`, and compares what it did to the tiles: `split` gave half of itself, its second one, and the others are
+    /// as they were.
+    fn takes_half_of(&mut self, what: &str, split: &str, title: &str) -> Result<()> {
+        let before = self.in_use()?;
+        self.open(title)?;
+        self.compared += 1;
+        for was in before {
+            let now = self.window(&was.title)?;
+            let same = (now.at, now.size) == (was.at, was.size);
+            if was.title != split {
+                if !same {
+                    self.fault(&format!("{what}: {} changed for {title}", was.title));
+                }
+                continue;
+            }
+            let new = self.window(title)?;
+            let long = usize::from(was.size[0] <= was.size[1]);
+            // The gap between the two, with their borders. At the edge of all a tile has none of it.
+            let half = (was.size[long] - 12) / 2;
+            let near = |a: i32, b: i32| (a - b).abs() <= 4;
+            if now.at != was.at
+                || new.at[1 - long] != was.at[1 - long]
+                || !near(now.size[long], half)
+                || !near(new.size[long], half)
+                || !near(new.at[long], was.at[long] + half + 12)
+            {
+                self.fault(&format!(
+                    "{what}: {split} was {:?} {:?}, is {:?} {:?}, {title} is {:?} {:?}",
+                    was.at, was.size, now.at, now.size, new.at, new.size
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// The one that is to be split: of those without the focus the largest, and the longest without it.
+    fn to_split(&self) -> Result<String> {
+        let tiles = self.in_use()?;
+        let area = |w: &Window| f64::from(w.size[0] + 12) * f64::from(w.size[1] + 12);
+        let others = &tiles[1..];
+        let largest = others.iter().map(area).fold(0.0, f64::max);
+        let found = others.iter().rfind(|w| area(w) > largest * 0.98);
+        Ok(found.ok_or("one tile alone")?.title.clone())
+    }
+
+    fn openings(&mut self) -> Result<()> {
+        let on = |yes: bool| format!("hl.config({{ dwindle = {{ split_unfocused = {yes} }} }})");
+        self.eval(&on(true))?;
+        // As wide as a laptop, and an ultrawide one.
+        for (mode, name) in [("1728x1080@60", "16:10"), ("3440x1440@60", "ultrawide")] {
+            self.eval(&format!(
+                "hl.monitor({{ output = \"ONE\", mode = \"{mode}\", position = \"0x0\", scale = 1 }})"
+            ))?;
+            sleep(Duration::from_millis(500));
+            self.monitors = self.hyprland.monitors()?;
+            self.hands = Hands::new(&self.monitors)?;
+            self.one_after_another(name)?;
+            self.at_the_same_one(name)?;
+            self.at_chance_in_use(name)?;
+        }
+        self.pointer_stays()?;
+        self.else_as_before()?;
+
+        // Switched off, the one with the focus is split, on the side of the pointer.
+        self.eval(&on(false))?;
+        self.afresh(2)?;
+        self.focus("w0")?;
+        let w0 = self.window("w0")?;
+        self.hands.go(
+            f64::from(w0.at[0] + w0.size[0]) - 100.0,
+            f64::from(w0.at[1]) + 900.0,
+        )?;
+        self.takes_half_of("switched off", "w0", "w2")?;
+        self.eval(&on(true))
+    }
+
+    /// `count` windows on the first screen, and no others.
+    fn afresh(&mut self, count: usize) -> Result<()> {
+        self.close_all()?;
+        self.hands.go(300.0, 300.0)?;
+        self.run("hl.dsp.focus({ monitor = \"ONE\" })")?;
+        self.run("hl.dsp.focus({ workspace = \"1\" })")?;
+        for i in 0..count {
+            self.open(&format!("w{i}"))?;
+        }
+        Ok(())
+    }
+
+    /// The new one has the focus each time, so that the one before stays whole.
+    fn one_after_another(&mut self, name: &str) -> Result<()> {
+        self.afresh(2)?;
+        for i in 2..7 {
+            let split = self.to_split()?;
+            self.takes_half_of(
+                &format!("{name}, one after another"),
+                &split,
+                &format!("w{i}"),
+            )?;
+            if self.focused()? != format!("w{i}") {
+                self.fault(&format!("{name}: w{i} has no focus"));
+            }
+            let sizes: Vec<_> = self.in_use()?.iter().map(|w| w.size).collect();
+            let areas = sizes.iter().map(|s| s[0] * s[1]);
+            let (least, most) = (areas.clone().min(), areas.max());
+            println!("{name}, {} windows: {sizes:?}", sizes.len());
+            // Never one much smaller than another.
+            if least.unwrap_or(0) * 5 < most.unwrap_or(0) * 2 {
+                self.fault(&format!("{name}: {sizes:?}"));
+            }
+        }
+        Ok(())
+    }
+
+    /// The person goes back to the same window each time.
+    fn at_the_same_one(&mut self, name: &str) -> Result<()> {
+        self.afresh(2)?;
+        for i in 2..7 {
+            self.focus("w0")?;
+            let split = self.to_split()?;
+            self.takes_half_of(&format!("{name}, always in w0"), &split, &format!("w{i}"))?;
+        }
+        Ok(())
+    }
+
+    /// The focus anywhere, and tiles of other sizes than halves.
+    fn at_chance_in_use(&mut self, name: &str) -> Result<()> {
+        for round in 0..3 {
+            self.afresh(2)?;
+            for i in 2..7 {
+                let ratio = 0.6 + self.chance() * 0.8;
+                self.run(&format!("hl.dsp.layout(\"splitratio {ratio:.3} exact\")"))?;
+                let one = (self.chance() * f64::from(i)) as u32;
+                self.focus(&format!("w{one}"))?;
+                let split = self.to_split()?;
+                let what = format!("{name}, round {round}, in w{one}");
+                self.takes_half_of(&what, &split, &format!("w{i}"))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The new window keeps the focus while the mouse is only touched, and the pointer still changes it by going elsewhere.
+    fn pointer_stays(&mut self) -> Result<()> {
+        self.afresh(1)?;
+        let has = |desk: &mut Desk, what: &str, title: &str| -> Result<()> {
+            settle();
+            desk.compared += 1;
+            let focused = desk.focused()?;
+            if focused != title {
+                desk.fault(&format!("{what}: the focus is in {focused}, not {title}"));
+            }
+            Ok(())
+        };
+        self.open("w1")?;
+        let (w0, w1) = (self.middle("w0")?, self.middle("w1")?);
+        self.hands.go(w0.0, w0.1)?;
+        self.hands
+            .slide((w0.0 + 20.0, w0.1), 5, Duration::from_millis(8))?;
+        has(self, "the pointer in w0", "w0")?;
+        self.open("w2")?;
+        has(self, "w2 opened", "w2")?;
+        self.hands
+            .slide((w0.0 - 20.0, w0.1), 9, Duration::from_millis(8))?;
+        has(self, "a touch of the mouse", "w2")?;
+        self.hands.slide(w1, 20, Duration::from_millis(8))?;
+        has(self, "over to w1", "w1")?;
+        self.hands.slide(w0, 20, Duration::from_millis(8))?;
+        has(self, "back to w0", "w0")?;
+        // By a click, where it is.
+        self.open("w3")?;
+        self.hands.button(ButtonState::Pressed)?;
+        self.hands.button(ButtonState::Released)?;
+        has(self, "a click", "w0")
+    }
+
+    /// What is no opening of a tile is as it was, and what is decided otherwise.
+    fn else_as_before(&mut self) -> Result<()> {
+        // One tile alone: on the side of the pointer.
+        self.afresh(1)?;
+        self.open("w1")?;
+        if self.window("w1")?.at[0] > self.window("w0")?.at[0] {
+            self.fault("one alone: not on the side of the pointer");
+        }
+        self.open("w2")?;
+
+        // Out of the layout and back in: beside the tile that the pointer is nearest to, not by the new rule.
+        self.focus("w2")?;
+        self.run("hl.dsp.window.float({ action = \"enable\" })")?;
+        self.focus("w1")?;
+        let (w0, w1) = (self.window("w0")?, self.window("w1")?);
+        self.focus("w2")?;
+        let over = self.middle("w1")?;
+        self.hands.go(over.0, over.1)?;
+        self.focus("w2")?;
+        self.hands.go(over.0, over.1)?;
+        self.run("hl.dsp.window.float({ action = \"disable\", window = \"title:w2\" })")?;
+        self.compared += 1;
+        if self.window("w0")?.size != w0.size || self.window("w1")?.size == w1.size {
+            self.fault("back into the layout: not beside the tile under the pointer");
+        }
+
+        // One that floats leaves the tiles alone.
+        let tiles = self.in_use()?;
+        self.eval(
+            "hl.window_rule({ name = \"floats\", match = { title = \"^f$\" }, float = true })",
+        )?;
+        self.open("f")?;
+        self.unchanged("one that floats", &tiles)?;
+        // While it has the focus the tile that was in use before it stays.
+        self.focus("w1")?;
+        self.focus("f")?;
+        let split = self.to_split()?;
+        self.takes_half_of("the focus in one that floats", &split, "w3")?;
+
+        // Asked for beside the one with the focus, on a side.
+        self.afresh(3)?;
+        self.focus("w1")?;
+        let w1 = self.window("w1")?;
+        self.run("hl.dsp.layout(\"preselect u\")")?;
+        self.open("w3")?;
+        let (now, new) = (self.window("w1")?, self.window("w3")?);
+        self.compared += 1;
+        if new.at != w1.at || now.at[0] != w1.at[0] || now.at[1] <= new.at[1] {
+            self.fault("asked for above w1: it isn't there");
+        }
+
+        // Without the focus, and on a workspace that isn't shown: the one in use there stays.
+        self.afresh(3)?;
+        self.focus("w0")?;
+        let split = self.to_split()?;
+        let tiles = self.in_use()?;
+        self.run("hl.dsp.focus({ workspace = \"5\" })")?;
+        self.eval("hl.window_rule({ name = \"there\", match = { title = \"^there$\" }, workspace = \"1 silent\" })")?;
+        self.open("there")?;
+        self.run("hl.dsp.focus({ workspace = \"1\" })")?;
+        let others: Vec<_> = tiles.into_iter().filter(|w| w.title != split).collect();
+        self.unchanged("on a workspace that isn't shown", &others)?;
+
+        // Maximized: the new one ends that, as before, and the tile it was goes back as it was.
+        self.afresh(3)?;
+        self.focus("w1")?;
+        let tiles = self.in_use()?;
+        let split = self.to_split()?;
+        self.run("hl.dsp.window.fullscreen({ mode = \"maximized\" })")?;
+        self.open("w3")?;
+        let others: Vec<_> = tiles.into_iter().filter(|w| w.title != split).collect();
+        self.unchanged("over a maximized one", &others)?;
+        if self.window("w1")?.fullscreen != 0 || self.focused()? != "w3" {
+            self.fault("over a maximized one: it stays so");
+        }
+
+        // A group in use takes the new one in; one that isn't is a tile like the others.
+        self.afresh(2)?;
+        self.focus("w0")?;
+        self.run("hl.dsp.group.toggle()")?;
+        let w1 = self.window("w1")?;
+        self.open("w2")?;
+        self.unchanged("into a group", &[w1])?;
+        self.focus("w1")?;
+        let w1 = self.window("w1")?;
+        let group = self.window("w2")?;
+        self.open("w3")?;
+        self.unchanged("beside a group", &[w1])?;
+        let halved = self.window("w2")?;
+        if halved.size[0] * halved.size[1] * 5 > group.size[0] * group.size[1] * 3 {
+            self.fault("beside a group: it isn't split");
+        }
+
+        // What opens for a window worked in, behind the person's back.
+        self.afresh(3)?;
+        self.focus("w0")?;
+        let (split, tiles) = (self.to_split()?, self.in_use()?);
+        let w1 = self.window("w1")?.address;
+        self.run(&format!(
+            "hl.dsp.open_behind({{ seconds = 10, window = \"address:{w1}\" }})"
+        ))?;
+        self.takes_half_of("for a window worked in", &split, "w3")?;
+        self.unchanged("for a window worked in", &tiles[..1])?;
+
+        // Closed and brought back, and arranged as asked: where each was, also after others opened.
+        self.afresh(5)?;
+        self.focus("w2")?;
+        let tiles = self.in_use()?;
+        let w2 = self.window("w2")?.address;
+        self.eval(&format!("skyarch_close(\"{w2}\")"))?;
+        sleep(Duration::from_millis(600));
+        if self.window("w2")?.workspace.name == "1" {
+            self.fault("closing: it is still there");
+        }
+        self.eval("skyarch_close_none()")?;
+        self.unchanged("closed and brought back", &tiles)?;
+        self.open("w5")?;
+        self.run("hl.dsp.window.close({ window = \"title:w5\" })")?;
+        sleep(Duration::from_millis(400));
+        self.unchanged("opened and closed", &tiles)?;
+
+        // To another workspace: beside the tile that the pointer is nearest to.
+        self.afresh(2)?;
+        self.run("hl.dsp.focus({ workspace = \"5\" })")?;
+        self.open("w5")?;
+        self.run("hl.dsp.window.move({ workspace = \"1\" })")?;
+        self.compared += 1;
+        if self.in_use()?.len() != 3 {
+            self.fault("moved to a workspace: it isn't there");
+        }
+        Ok(())
+    }
+
+    fn unchanged(&mut self, what: &str, tiles: &[Window]) -> Result<()> {
+        self.compared += 1;
+        for was in tiles {
+            let now = self.window(&was.title)?;
+            if (now.at, now.size) != (was.at, was.size) {
+                self.fault(&format!(
+                    "{what}: {} was {:?} {:?}, is {:?} {:?}",
+                    was.title, was.at, was.size, now.at, now.size
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
 /// All that the tiles take.
 fn around(tiles: &[(String, [f64; 4])]) -> [f64; 4] {
     let mut all = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
@@ -771,6 +1127,16 @@ fn main() -> Result<ExitCode> {
                 ExitCode::FAILURE
             })
         }
+        ["openings"] => {
+            let mut desk = Desk::new(1)?;
+            desk.openings()?;
+            println!("{} openings and more, {} wrong", desk.compared, desk.wrong);
+            Ok(if desk.wrong == 0 {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            })
+        }
         // The window whose title is `drag` to a place in the layout, held there.
         ["picture", output, file, x, y, ref after @ ..] => {
             let mut desk = Desk::new(1)?;
@@ -786,8 +1152,17 @@ fn main() -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         ["film", output, folder, ref places @ ..] => film(output, Path::new(folder), places),
+        ["record", output, folder, seconds] => {
+            let seconds = Duration::from_secs(seconds.parse()?);
+            let started = Instant::now();
+            record(&mut Desk::new(1)?.screen, output, Path::new(folder), || {
+                started.elapsed() > seconds
+            })?;
+            Ok(ExitCode::SUCCESS)
+        }
         _ => Err(
-            "check [SEED [DROPS]], picture OUTPUT FILE X Y [AFTER] or film OUTPUT FOLDER X,Y…"
+            "check [SEED [DROPS]], openings, picture OUTPUT FILE X Y [AFTER], film OUTPUT FOLDER X,Y… \
+             or record OUTPUT FOLDER SECONDS"
                 .into(),
         ),
     }
@@ -821,15 +1196,26 @@ fn film(output: &str, folder: &Path, places: &[&str]) -> Result<ExitCode> {
 
         drag().map_err(|e| e.to_string())
     });
-    let mut capture = desk.screen.capture(output, true)?;
+    record(&mut desk.screen, output, folder, || dragging.is_finished())?;
+    dragging.join().map_err(|_| "the drag failed")??;
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Every picture of `output` until `ends`, named by the milliseconds since the start.
+fn record(
+    screen: &mut Session,
+    output: &str,
+    folder: &Path,
+    ends: impl Fn() -> bool,
+) -> Result<()> {
+    let mut capture = screen.capture(output, true)?;
     let started = Instant::now();
-    while !dragging.is_finished() {
+    while !ends() {
         let until = Instant::now() + Duration::from_millis(100);
-        if let Some(frame) = desk.screen.next_frame(&mut capture, Some(until))? {
+        if let Some(frame) = screen.next_frame(&mut capture, Some(until))? {
             let at = started.elapsed().as_millis();
             save(&frame, &folder.join(format!("{at:06}.ppm")))?;
         }
     }
-    dragging.join().map_err(|_| "the drag failed")??;
-    Ok(ExitCode::SUCCESS)
+    Ok(())
 }

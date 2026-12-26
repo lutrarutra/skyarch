@@ -489,6 +489,46 @@ fn where_a_dragged_window_would_go_is_shown_in_the_accent() {
     );
 }
 
+#[test]
+fn the_pointer_leaves_the_focus_to_a_window_that_opened_beside_it() {
+    let lua = config();
+    // Opens a window of 100 by 100 at 0, 0, and tells whether the pointer changes the focus within a window: then, and
+    // after the focus changed.
+    let opens = |set_up: &str| -> (bool, bool) {
+        let code = format!(
+            r#"
+            options = {{ ["dwindle.split_unfocused"] = true, ["input.mouse_refocus"] = true }}
+            hl.get_config = function(name) return options[name] end
+            set, ran = {{}}, {{}}
+            local window = {{ address = "0x1", at = {{ x = 0, y = 0 }}, size = {{ x = 100, y = 100 }}, tags = {{}} }}
+            local active, pointer = window, {{ x = 100, y = 50 }}
+            {set_up}
+            hl.get_active_window = function() return active end
+            hl.get_cursor_pos = function() return pointer end
+            heard["window.open"](window)
+            local opened = set["input.mouse_refocus"] ~= false
+            heard["window.active"](nil)
+            return opened, set["input.mouse_refocus"] ~= false"#
+        );
+        lua.load(code).eval().unwrap()
+    };
+    assert_eq!(opens(""), (false, true));
+    for as_ever in [
+        "pointer.x = 99",
+        "window.floating = true",
+        "active = nil",
+        "active = { address = '0x2', tags = {} }",
+        // As the person has it, or without the patch.
+        "options['dwindle.split_unfocused'] = false",
+        "options['dwindle.split_unfocused'] = nil",
+    ] {
+        assert_eq!(opens(as_ever), (true, true), "{as_ever}");
+    }
+    // Who has it off all the time keeps it so.
+    opens("options['input.mouse_refocus'] = false");
+    assert!(lua.load("return next(set) == nil").eval::<bool>().unwrap());
+}
+
 /// The whole configuration as on a computer with skyarch-hw-asahi: each key binding's description.
 /// `compatible` is what the device tree says the computer is; a PC has none.
 const WITH_HARDWARE: &str = r#"

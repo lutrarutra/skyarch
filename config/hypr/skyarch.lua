@@ -2481,6 +2481,29 @@ function M.setup(opts)
   end
   skyarch_drop_preview("3b82f6", true)
 
+  -- A new window has the focus, but opens beside the tile in use (dwindle.split_unfocused), where the pointer mostly is. So that
+  -- a touch of the mouse doesn't take the focus back at once, the pointer changes it only by going into another window, or
+  -- with a click, until the focus has changed once more.
+  local rests = false
+  hl.on("window.open", function(window)
+    if hl.get_config("dwindle.split_unfocused") ~= true or hl.get_config("input.mouse_refocus") ~= true or window.floating then
+      return
+    end
+    local active, pointer = hl.get_active_window(), hl.get_cursor_pos()
+    if not active or active.address ~= window.address or not pointer then return end
+    local at, size = window.at, window.size
+    if pointer.x < at.x or pointer.x >= at.x + size.x or pointer.y < at.y or pointer.y >= at.y + size.y then
+      rests = true
+      hl.config({ input = { mouse_refocus = false } })
+    end
+  end)
+  hl.on("window.active", function()
+    if rests then
+      rests = false
+      hl.config({ input = { mouse_refocus = true } })
+    end
+  end)
+
   -- Super + Ctrl + Left / Right goes to the workspace on the left or right; with Shift as well it takes the focused
   -- window along, and so does Super + Shift + Left / Right. Right of the last workspace is a new, empty one. (Super + Left /
   -- Right move focus between windows in the stock config.)

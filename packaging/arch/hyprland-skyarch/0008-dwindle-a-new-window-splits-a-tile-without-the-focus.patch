@@ -1,0 +1,154 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: lutrarutra <lutrarutra@pm.me>
+Date: Sat, 26 Dec 2026 21:30:00 +0100
+Subject: [PATCH] dwindle: a new window splits a tile without the focus
+
+With dwindle:split_unfocused a window that opens takes half of another tile than
+the one in use, which stays as it is. Off by default.
+
+It is the largest of the others, and of several as large the one that has been
+without the focus for longest. In use is the tile that had the focus last: also
+while a floating window or a layer has it, and on a workspace that isn't shown.
+The new one is the second of the two, as the pointer isn't in that tile; with one
+tile alone all is as before.
+
+Only for newTarget(). A target that moves (dropped, tiled again, from another
+workspace, by a direction) has a place that somebody chose. So has one after
+preselect, which is for the active window.
+
+predictSizeForNewTarget() goes by the same tile, so that the program draws its
+first picture in about the right size.
+
+Needs 0007 (the lines around).
+---
+--- a/src/config/values/ConfigValues.cpp
++++ b/src/config/values/ConfigValues.cpp
+@@ -784,6 +784,7 @@ std::vector<SP<IValue>> Values::getConfigValues() {
+                   {.min = 0, .max = 1, .deprecationNotice = "Use workspace rules to achieve the same effect"}),
+         MS<Float>("dwindle:split_width_multiplier", "specifies the auto-split width multiplier", 1, {.min = 0.1F, .max = 3}),
+         MS<Bool>("dwindle:use_active_for_splits", "whether to prefer the active window or the mouse position for splits", true),
++        MS<Bool>("dwindle:split_unfocused", "a new window splits the largest of the tiles without the focus, so that the one in use stays as it is.", false),
+         MS<Float>("dwindle:default_split_ratio", "the default split ratio on window open.", 1, {.min = 0.1F, .max = 1.9F}),
+         MS<Int>("dwindle:split_bias", "specifies which window will receive the split ratio.", 0, {.min = 0, .max = 1, .map = OptionMap{{"directional", 0}, {"current", 1}}}),
+         MS<Bool>("dwindle:precise_mouse_move", "if enabled, bindm movewindow will drop the window more precisely depending on where your mouse is.", false),
+--- a/src/layout/algorithm/tiled/dwindle/DwindleAlgorithm.cpp
++++ b/src/layout/algorithm/tiled/dwindle/DwindleAlgorithm.cpp
+@@ -11,6 +11,7 @@
+ #include "../../../../managers/fullscreen/handler/FullscreenHandler.hpp"
+ 
+ #include "../../../../config/ConfigValue.hpp"
++#include "../../../../desktop/history/WindowHistoryTracker.hpp"
+ #include "../../../../desktop/state/FocusState.hpp"
+ #include "../../../../output/Monitor.hpp"
+ #include "../../../../Compositor.hpp"
+@@ -61,10 +62,10 @@ void SDwindleNodeData::recalcSizePosRecursive(bool force, bool horizontalOverrid
+ }
+ 
+ void CDwindleAlgorithm::newTarget(SP<ITarget> target) {
+-    addTarget(target);
++    addTarget(target, getUnfocusedNode(target));
+ }
+ 
+-void CDwindleAlgorithm::addTarget(SP<ITarget> target) {
++void CDwindleAlgorithm::addTarget(SP<ITarget> target, SP<SDwindleNodeData> unfocused) {
+     const auto WORK_AREA = m_parent->space()->workArea();
+ 
+     const auto PNODE = m_dwindleNodesData.emplace_back(makeShared<SDwindleNodeData>());
+@@ -85,7 +86,9 @@ void CDwindleAlgorithm::addTarget(SP<ITarget> target) {
+     const auto           ACTIVE_MON  = Desktop::focusState()->monitor();
+     auto                 side        = Math::DIRECTION_DEFAULT;
+ 
+-    if (g_layoutManager->dragController()->wasDraggingWindow() && !m_overrideFocalPoint) {
++    if (unfocused)
++        OPENINGON = unfocused;
++    else if (g_layoutManager->dragController()->wasDraggingWindow() && !m_overrideFocalPoint) {
+         const auto PLACE = dropPlace(target, MOUSECOORDS);
+         OPENINGON        = PLACE.openingOn;
+         side             = PLACE.side;
+@@ -140,7 +143,7 @@ void CDwindleAlgorithm::addTarget(SP<ITarget> target) {
+ 
+     const auto NEWPARENT = m_dwindleNodesData.emplace_back(makeShared<SDwindleNodeData>());
+ 
+-    const auto [horizontalOverride, verticalOverride] = split(NEWPARENT, OPENINGON, PNODE, MOUSECOORDS, side);
++    const auto [horizontalOverride, verticalOverride] = split(NEWPARENT, OPENINGON, PNODE, unfocused ? secondHalf(unfocused->box) : MOUSECOORDS, side);
+ 
+     // whether or not the override persists after opening one window
+     static auto PERMANENTDIRECTIONOVERRIDE = CConfigValue<Config::INTEGER>("dwindle:permanent_direction_override");
+@@ -588,7 +591,8 @@ void CDwindleAlgorithm::recalculate(eRecalculateReason reason) {
+ 
+ std::optional<Vector2D> CDwindleAlgorithm::predictSizeForNewTarget() {
+     // get window candidate
+-    PHLWINDOW candidate = Desktop::focusState()->window();
++    const auto UNFOCUSED = getUnfocusedNode(nullptr);
++    PHLWINDOW  candidate = UNFOCUSED ? UNFOCUSED->pTarget->window() : Desktop::focusState()->window();
+ 
+     if (!candidate || candidate->m_workspace != m_parent->space()->workspace())
+         candidate = m_parent->space()->workspace()->getFirstWindow();
+@@ -738,6 +742,42 @@ SP<SDwindleNodeData> CDwindleAlgorithm::getClosestNode(const Vector2D& point, SP
+     return res;
+ }
+ 
++SP<SDwindleNodeData> CDwindleAlgorithm::getUnfocusedNode(SP<ITarget> skip) {
++    static auto PSPLITUNFOCUSED = CConfigValue<Config::INTEGER>("dwindle:split_unfocused");
++
++    // a direction from preselect is for the active window
++    if (!*PSPLITUNFOCUSED || m_overrideDirection != Math::DIRECTION_DEFAULT)
++        return nullptr;
++
++    // from the one that has been without the focus for longest to the one that has or had it last. A group counts once, by its last
++    std::vector<SP<SDwindleNodeData>> nodes;
++    for (const auto& w : Desktop::History::windowTracker()->historyForWorkspace(m_parent->space()->workspace())) {
++        const auto NODE = getNodeFromWindow(w.lock());
++        if (!NODE || NODE->pTarget == skip)
++            continue;
++
++        std::erase(nodes, NODE);
++        nodes.emplace_back(NODE);
++    }
++
++    if (nodes.size() < 2)
++        return nullptr;
++
++    nodes.pop_back();
++
++    // a few pixels don't make one larger
++    constexpr double SAME    = 0.98;
++    const auto       AREA    = [](const auto& n) { return n->box.w * n->box.h; };
++    const auto       LARGEST = std::ranges::max(nodes | std::views::transform(AREA));
++    return *std::ranges::find_if(nodes, [&](const auto& n) { return AREA(n) >= LARGEST * SAME; });
++}
++
++Vector2D CDwindleAlgorithm::secondHalf(const CBox& box) const {
++    static auto PWIDTHMULTIPLIER = CConfigValue<Config::FLOAT>("dwindle:split_width_multiplier");
++
++    return box.w > box.h * *PWIDTHMULTIPLIER ? Vector2D{box.x + box.w, box.y + box.h / 2} : Vector2D{box.x + box.w / 2, box.y + box.h};
++}
++
+ SP<SDwindleNodeData> CDwindleAlgorithm::getMasterNode() {
+     for (auto& n : m_dwindleNodesData) {
+         if (!n->pParent)
+--- a/src/layout/algorithm/tiled/dwindle/DwindleAlgorithm.hpp
++++ b/src/layout/algorithm/tiled/dwindle/DwindleAlgorithm.hpp
+@@ -66,7 +66,8 @@ namespace Layout::Tiled {
+             bool vertical   = false;
+         };
+ 
+-        void                    addTarget(SP<ITarget> target);
++        // beside this one, if it is given, and as the second of the two
++        void                    addTarget(SP<ITarget> target, SP<SDwindleNodeData> unfocused = nullptr);
+         bool                    fits(SP<ITarget> target, SP<SDwindleNodeData> openingOn) const;
+         // makes the parent of the two, in the place of the one it's opened on
+         SSplitOverrides         split(SP<SDwindleNodeData> parent, SP<SDwindleNodeData> openingOn, SP<SDwindleNodeData> node, const Vector2D& at,
+@@ -82,6 +83,10 @@ namespace Layout::Tiled {
+         int                     getNodes();
+         SP<SDwindleNodeData>    getFirstNode();
+         SP<SDwindleNodeData>    getClosestNode(const Vector2D&, SP<ITarget> skip = nullptr);
++        // the one to split for a new window, so that the one in use stays as it is: the largest of the others
++        SP<SDwindleNodeData>    getUnfocusedNode(SP<ITarget> skip);
++        // the middle of the side that the second of the two will be at
++        Vector2D                secondHalf(const CBox& box) const;
+         SP<SDwindleNodeData>    getMasterNode();
+ 
+         bool                    toggleSplit(SP<SDwindleNodeData>);
+-- 
+2.47.3

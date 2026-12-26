@@ -3,12 +3,14 @@
 # with two screens (crates/skyarch-wayland/examples/drops.rs). It runs in a window on a workspace that isn't shown, and
 # has a home, a runtime folder and a bus of its own: nothing of the person's session is touched.
 #   dev/drops/run.sh FOLDER/WITH/Hyprland [SEED [DROPS]]     Hyprland and hyprctl of hyprland-skyarch; /usr/bin if it's installed
+#   dev/drops/run.sh FOLDER/WITH/Hyprland openings           which tile a new window takes half of, instead
 #   SCALES="2 1.25"    of the two screens
 #   SLIDES=true        with the animations, for THEN
 #   THEN=script        run in that desktop instead of the comparison
 set -e
 W=$(cd "$(dirname "$0")/../.." && pwd)
 H=$(cd "${1:?where Hyprland is}" && pwd); shift
+[ "$1" = openings ] || set -- check "$@"
 D=${OUT:-$W/target/drops}; mkdir -p "$D/home"
 [ -n "$HYPRLAND_INSTANCE_SIGNATURE" ] || { echo "it needs a Hyprland to run in" >&2; exit 1; }
 flock -o "$HOME/.cache/skyarch-build.lock" cargo build -q -j 2 --manifest-path "$W/Cargo.toml" -p skyarch-wayland --example drops
@@ -32,7 +34,7 @@ mkdir "$D/started" 2>/dev/null || exit 0
 export WAYLAND_DISPLAY=wayland-1; sleep 1
 { hyprctl output create headless ONE; hyprctl output create headless TWO; sleep 1
   hyprctl eval 'hl.monitor({ output = "WAYLAND-1", disabled = true })'; sleep 1
-  ${THEN:-$W/target/debug/examples/drops check $*}; echo "exit \$?"; } > "$D/result" 2>&1
+  ${THEN:-$W/target/debug/examples/drops $*}; echo "exit \$?"; } > "$D/result" 2>&1
 hyprctl dispatch 'hl.dsp.exit()'
 SH
 cat > "$D/up.sh" <<SH

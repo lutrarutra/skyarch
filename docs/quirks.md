@@ -166,7 +166,9 @@ What asks: paying, deleting, passwords, terminal commands, installing, system se
 - **There is no notification server,** so notifications are lost.
 - **Closing a window hides it for 20 s,** in which it goes on running, and Super+Shift+W (Command+Shift+W) brings it back. So an app asks about unsaved work only then. Its own close button
   closes at once.
-- **Hidden windows** (Super+M) come back where a new one would open. The map of all workspaces leaves them out, as well as groups and Super+S.
+- **A new window halves a tile that isn't in use,** the largest one. Until the focus changes, moving the mouse within the tile that was in use doesn't
+  give it back: click there, or go to another window and back.
+- **Hidden windows** (Super+M) come back beside the window in use, not where they were. The map of all workspaces leaves them out, as well as groups and Super+S.
 - **Floating or tiled** is remembered per app, except for dialogs.
 - **Shortcuts:** seven can't be turned off, only changed. An app can be put on a key, a command can't. A letter that the layout doesn't have does nothing.
   Without any left, delete `~/.config/skyarch/shortcuts` and sign in again. The installer always wants Super+Y.
