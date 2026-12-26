@@ -148,6 +148,16 @@ check_system() {
   done | sort -rn | awk 'NR <= 15 { printf "   %5d MB  %s\n", $1 / 1048576, $2 }'
 }
 
+# Leaves out the time of links: debugfs unpacks them with today's. Where they point is still compared.
+real_changes() {
+  local line file
+  while read -r line; do
+    file=${line#warning: *: }
+    file=${file% (Modification time mismatch)}
+    [[ $line == *' (Modification time mismatch)' && -L $file ]] || printf '%s\n' "$line"
+  done
+}
+
 # Fetches our packages again, checks their signatures with the key in this repository and nothing else, and compares: what
 # each package says of its files (sums, rights) with what is written down in the system, and that with its files.
 check_ours() {
@@ -172,7 +182,7 @@ check_ours() {
       bad "$name in the image isn't the published $file"
       continue
     fi
-    changed=$(LC_ALL=C pacman --config <(echo '[options]') --root "$root" --dbpath "$root/var/lib/pacman" -Qkk "$name" 2>&1 | grep -E '^(warning|error)' || true)
+    changed=$(LC_ALL=C pacman --config <(echo '[options]') --root "$root" --dbpath "$root/var/lib/pacman" -Qkk "$name" 2>&1 | grep -E '^(warning|error)' | real_changes || true)
     if [[ $changed ]]; then bad "$name was changed in the image: $changed"; else ok "$name $version is ours, signed and as published"; fi
   done
   try "skyarch's packages were found ($count)" test "$count" -ge 6
