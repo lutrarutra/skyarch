@@ -5,8 +5,17 @@
 # The graphical one again:               sudo rm /etc/greetd/text-login
 #
 # "login text WHY" is the text login: skyarch-login turns into it when the graphical one fails.
+#
+# While a computer waits for its first account (docs/first-start.md), the window that asks for it, or the same in text.
 
 programs=/usr/lib/skyarch
+
+if [ -S /run/skyarch-first-start/socket ] && [ -x "$programs/skyarch-first-startd" ]; then
+  if [ "$1" != text ] && [ -x "$programs/skyarch-first-start" ] && "$programs/skyarch-login" --check 2>/dev/null; then
+    exec "$programs/skyarch-login" --greeter "$programs/skyarch-first-start"
+  fi
+  exec "$programs/skyarch-first-startd" text "$2"
+fi
 
 if [ "$1" != text ] && [ ! -e /etc/greetd/text-login ] && "$programs/skyarch-login" --check 2>/dev/null; then
   exec "$programs/skyarch-login"

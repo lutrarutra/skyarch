@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::Path;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::disks::Disk;
 use crate::password::Secrets;
@@ -63,7 +63,7 @@ pub struct Answers {
     pub nvidia: bool,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Keyboard {
     pub layout: String,
@@ -136,97 +136,120 @@ impl Answers {
     }
 
     fn check_locale(&self) -> Result<(), Error> {
-        let supported = fs::read_to_string("/usr/share/i18n/SUPPORTED").ok();
-        if !is_language(&self.locale, supported.as_deref()) {
-            return Err(Error::Locale(format!(
-                "There is no language {:?}",
-                self.locale
-            )));
-        }
-        let xkb_name = |name: &str| {
-            name.chars()
-                .all(|c| c.is_ascii_alphanumeric() || "_-,".contains(c))
-        };
-        let Keyboard { layout, variant } = &self.keyboard;
-        if layout.is_empty() || !xkb_name(layout) || !xkb_name(variant) {
-            return Err(Error::Locale(format!(
-                "There is no keyboard layout {layout:?} {variant:?}"
-            )));
-        }
-        Ok(())
+        check_locale(&self.locale, &self.keyboard)
     }
 
     fn check_user(&self) -> Result<(), Error> {
-        let refused = |why: String| Err(Error::User(why));
-        let mut chars = self.user.chars();
-        let starts_well = chars
-            .next()
-            .is_some_and(|c| c.is_ascii_lowercase() || c == '_');
-        let goes_well =
-            chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "_-".contains(c));
-        if !starts_well || !goes_well || self.user.len() > 31 {
-            return refused(
-                "A user name has small letters, digits, _ and -, starts with a letter, and is at \
-                 most 31 long"
-                    .into(),
-            );
-        }
-        // A user gets a group of the same name, so groups count too: useradd would fail over "video"
-        // or "wheel" once the disk is erased.
-        for list in ["/etc/passwd", "/etc/group"] {
-            let list = fs::read_to_string(list).unwrap_or_default();
-            if is_the_systems(&self.user, &list) {
-                return refused(format!("The name {} is the system's own", self.user));
-            }
-        }
-        let host_ok = !self.host.is_empty()
-            && self.host.len() <= 63
-            && !self.host.starts_with('-')
-            && !self.host.ends_with('-')
-            && self
-                .host
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '-');
-        if !host_ok {
-            return refused(
-                "A computer's name has letters, digits and -, and is at most 63 long".into(),
-            );
-        }
-        Ok(())
+        check_user(&self.user, &self.host, Path::new("/etc"))
     }
 
     fn check_timezone(&self) -> Result<(), Error> {
-        let zones = Path::new("/usr/share/zoneinfo");
-        let well_formed = !self.timezone.is_empty()
-            && self.timezone.split('/').all(|part| {
-                !part.is_empty()
-                    && part
-                        .chars()
-                        .all(|c| c.is_ascii_alphanumeric() || "_-+".contains(c))
-            });
-        if !well_formed || (zones.exists() && !zones.join(&self.timezone).is_file()) {
-            return Err(Error::Timezone(format!(
-                "There is no time zone {:?}",
-                self.timezone
-            )));
-        }
-        Ok(())
+        check_timezone(&self.timezone)
     }
 
     /// The passwords fit the other answers.
     pub fn check_secrets(&self, secrets: &Secrets) -> Result<(), Error> {
-        // A control character can't be typed at the login or at the start of the computer.
-        let typed = |secret: &str| !secret.is_empty() && !secret.chars().any(char::is_control);
-        if !typed(&secrets.password) {
-            return Err(Error::User("Choose a password".into()));
-        }
-        if self.encrypt && !typed(&secrets.passphrase) {
+        check_password(&secrets.password)?;
+        if self.encrypt && !is_typed(&secrets.passphrase) {
             return Err(Error::Disk(
                 "Choose a passphrase for the encrypted disk".into(),
             ));
         }
         Ok(())
     }
+}
+
+/// A language and a keyboard that there are.
+pub fn check_locale(locale: &str, keyboard: &Keyboard) -> Result<(), Error> {
+    let supported = fs::read_to_string("/usr/share/i18n/SUPPORTED").ok();
+    if !is_language(locale, supported.as_deref()) {
+        return Err(Error::Locale(format!("There is no language {locale:?}")));
+    }
+    let xkb_name = |name: &str| {
+        name.chars()
+            .all(|c| c.is_ascii_alphanumeric() || "_-,".contains(c))
+    };
+    let Keyboard { layout, variant } = keyboard;
+    // Neither may look like an option to a program that is given it.
+    let is_option = layout.starts_with('-') || variant.starts_with('-');
+    if layout.is_empty() || is_option || !xkb_name(layout) || !xkb_name(variant) {
+        return Err(Error::Locale(format!(
+            "There is no keyboard layout {layout:?} {variant:?}"
+        )));
+    }
+    Ok(())
+}
+
+/// Names for a person and a computer. `etc` has the lists of the accounts that the system has itself.
+pub fn check_user(user: &str, host: &str, etc: &Path) -> Result<(), Error> {
+    let refused = |why: String| Err(Error::User(why));
+    if !is_user_name(user) {
+        return refused(
+            "A user name has small letters, digits, _ and -, starts with a letter, and is at \
+             most 31 long"
+                .into(),
+        );
+    }
+    // A user gets a group of the same name, so groups count too: useradd would fail over "video"
+    // or "wheel" once the disk is erased.
+    for list in ["passwd", "group"] {
+        let list = fs::read_to_string(etc.join(list)).unwrap_or_default();
+        if is_the_systems(user, &list) {
+            return refused(format!("The name {user} is the system's own"));
+        }
+    }
+    let host_ok = !host.is_empty()
+        && host.len() <= 63
+        && !host.starts_with('-')
+        && !host.ends_with('-')
+        && host.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+    if !host_ok {
+        return refused(
+            "A computer's name has letters, digits and -, and is at most 63 long".into(),
+        );
+    }
+    Ok(())
+}
+
+pub fn is_user_name(user: &str) -> bool {
+    let mut chars = user.chars();
+    let starts_well = chars
+        .next()
+        .is_some_and(|c| c.is_ascii_lowercase() || c == '_');
+    let goes_well = chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "_-".contains(c));
+    starts_well && goes_well && user.len() <= 31
+}
+
+pub fn check_timezone(timezone: &str) -> Result<(), Error> {
+    let zones = Path::new("/usr/share/zoneinfo");
+    let well_formed = !timezone.is_empty()
+        && !timezone.starts_with('-')
+        && timezone.split('/').all(|part| {
+            !part.is_empty()
+                && part
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "_-+".contains(c))
+        });
+    if !well_formed || (zones.exists() && !zones.join(timezone).is_file()) {
+        return Err(Error::Timezone(format!(
+            "There is no time zone {timezone:?}"
+        )));
+    }
+    Ok(())
+}
+
+/// A password for the login.
+pub fn check_password(password: &str) -> Result<(), Error> {
+    if is_typed(password) {
+        Ok(())
+    } else {
+        Err(Error::User("Choose a password".into()))
+    }
+}
+
+/// A control character can't be typed at the login or at the start of the computer.
+fn is_typed(secret: &str) -> bool {
+    !secret.is_empty() && !secret.chars().any(char::is_control)
 }
 
 /// Whether glibc has this locale in UTF-8. Its list has a name and a character set in each line, and only
@@ -246,16 +269,26 @@ fn is_language(name: &str, supported: Option<&str>) -> bool {
     well_formed && listed
 }
 
-/// Whether the system has a user or a group of its own by this name (number below 1000, or nobody).
-/// Both lists have the number in the third field.
+/// Whether the system has a user or a group of its own by this name.
 fn is_the_systems(name: &str, list: &str) -> bool {
-    list.lines().any(|line| {
+    named(list).any(|(is, person)| is == name && !person)
+}
+
+/// The people of `/etc/passwd`.
+pub fn people(passwd: &str) -> impl Iterator<Item = &str> {
+    named(passwd)
+        .filter(|(_, person)| *person)
+        .map(|(name, _)| name)
+}
+
+/// The names of `/etc/passwd` or `/etc/group`, and whether each is a person's: the system's own have a number below
+/// 1000, or are nobody. Both lists have the number in the third field.
+fn named(list: &str) -> impl Iterator<Item = (&str, bool)> {
+    list.lines().filter_map(|line| {
         let mut fields = line.split(':');
-        fields.next() == Some(name)
-            && fields
-                .nth(1)
-                .and_then(|number| number.parse::<u32>().ok())
-                .is_some_and(|number| !(1000..65000).contains(&number))
+        let name = fields.next()?;
+        let number: u32 = fields.nth(1)?.parse().ok()?;
+        Some((name, (1000..65000).contains(&number)))
     })
 }
 

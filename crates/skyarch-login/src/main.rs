@@ -109,6 +109,8 @@ impl Paths {
 enum End {
     /// Somebody's session starts as soon as this process is gone.
     Session,
+    /// The first account was made (docs/first-start.md): now the login screen.
+    Login,
     /// The person wants the text login.
     Asked,
     /// greetd or systemd ends us.
@@ -116,6 +118,14 @@ enum End {
     Failed(String),
     /// It was waited for in vain: a second time would be as long.
     Hung(String),
+}
+
+/// What this process does after a window that didn't fail.
+#[derive(Debug, PartialEq, Eq)]
+enum Next {
+    Gone,
+    /// It turns into the login from its beginning.
+    Login,
 }
 
 fn main() -> ExitCode {
@@ -149,13 +159,14 @@ fn main() -> ExitCode {
         Err("the program that watches over the login screen crashed".to_owned())
     });
     match end {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(why) => text(&paths, &why),
+        Ok(Next::Gone) => ExitCode::SUCCESS,
+        Ok(Next::Login) => login(&paths, &[]),
+        Err(why) => login(&paths, &["text", why.trim()]),
     }
 }
 
 /// Everything until a session starts, or the words for the text login: why it is there.
-fn run(paths: &Paths) -> Result<(), String> {
+fn run(paths: &Paths) -> Result<Next, String> {
     let kernel = fs::read_to_string(&paths.kernel).unwrap_or_default();
     if kernel.split_ascii_whitespace().any(|word| word == TEXT) {
         return Err(String::new());
@@ -192,10 +203,11 @@ fn run(paths: &Paths) -> Result<(), String> {
         end = End::Told;
     }
     match end {
-        End::Session => Ok(()),
+        End::Session => Ok(Next::Gone),
+        End::Login => Ok(Next::Login),
         End::Told => {
             kept.undone().unwrap_or_else(|e| say(&e.to_string()));
-            Ok(())
+            Ok(Next::Gone)
         }
         End::Asked => Err(String::new()),
         End::Failed(why) | End::Hung(why) => {
@@ -206,10 +218,10 @@ fn run(paths: &Paths) -> Result<(), String> {
     }
 }
 
-/// Turns this process into the text login. `why` is shown there.
-fn text(paths: &Paths, why: &str) -> ExitCode {
+/// Turns this process into the script that started it: with `text` and why, into the text login.
+fn login(paths: &Paths, arguments: &[&str]) -> ExitCode {
     terminal::give_back();
-    let error = Command::new(&paths.text).arg("text").arg(why.trim()).exec();
+    let error = Command::new(&paths.text).args(arguments).exec();
     say(&format!("{}: {error}", paths.text.display()));
     // The script is what started us, so this doesn't happen. greetd starts anew after it.
     ExitCode::FAILURE
@@ -225,7 +237,7 @@ fn show(paths: &Paths, signals: &OwnedFd, kept: &mut Kept) -> End {
     // Before the two are gone: who ends us may not wait for that, and it would look like a computer that stopped.
     let written = match end {
         // A login that worked says more than one that failed before.
-        End::Session => kept.worked(),
+        End::Session | End::Login => kept.worked(),
         End::Told | End::Asked => kept.undone(),
         End::Failed(_) | End::Hung(_) => Ok(()),
     };
@@ -375,6 +387,7 @@ impl Both {
                             }
                         }
                         b"session" => return End::Session,
+                        b"login" => return End::Login,
                         b"text" => return End::Asked,
                         _ => {}
                     }

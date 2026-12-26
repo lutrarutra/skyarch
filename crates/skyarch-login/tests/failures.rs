@@ -465,3 +465,61 @@ fn greetd_can_read_its_configuration() {
         );
     }
 }
+
+#[test]
+fn after_the_first_account_comes_the_login_screen() {
+    let stage = Stage::new("first");
+    stage.script("greeter", "echo shown; echo login; exec sleep 60");
+    // The script from its beginning: neither the text login nor a reason for it.
+    assert_eq!(stage.run().as_deref(), Some(""));
+    let texts = fs::read_to_string(stage.folder.join("texts")).unwrap();
+    assert_eq!(texts, "\n");
+    // And it is no failure.
+    stage.script("greeter", "echo shown; echo session; exec sleep 60");
+    assert_eq!(stage.run(), None);
+}
+
+/// What greetd runs, with its programs and the first start's socket in a folder.
+#[test]
+fn the_script_asks_for_the_first_account_while_it_is_waited_for() {
+    let stage = Stage::new("script");
+    let folder = stage.folder.display();
+    let script = include_str!("../../../config/login/login")
+        .replace("programs=/usr/lib/skyarch", &format!("programs={folder}"))
+        .replace("/run/skyarch-first-start", &folder.to_string())
+        .replace("/etc/greetd", &folder.to_string());
+    stage.write("script", &script);
+    for program in [
+        "skyarch-login",
+        "skyarch-first-start",
+        "skyarch-first-startd",
+    ] {
+        let does = "[ \"$1\" = --check ] || echo \"${0##*/} $*\"";
+        stage.script(program, does);
+    }
+    let run = |arguments: &[&str]| {
+        let said = Command::new("sh")
+            .arg(stage.folder.join("script"))
+            .args(arguments)
+            .output()
+            .unwrap();
+        String::from_utf8(said.stdout).unwrap().trim().to_owned()
+    };
+    assert_eq!(run(&[]), "skyarch-login");
+    let socket = UnixListener::bind(stage.folder.join("socket")).unwrap();
+    let window = format!("skyarch-login --greeter {folder}/skyarch-first-start");
+    assert_eq!(run(&[]), window);
+    // The text login has nobody to log in yet.
+    stage.write("text-login", "");
+    assert_eq!(run(&[]), window);
+    assert_eq!(
+        run(&["text", "It drew nothing."]),
+        "skyarch-first-startd text It drew nothing."
+    );
+    fs::remove_file(stage.folder.join("skyarch-first-start")).unwrap();
+    assert_eq!(run(&[]), "skyarch-first-startd text");
+    drop(socket);
+    fs::remove_file(stage.folder.join("socket")).unwrap();
+    fs::remove_file(stage.folder.join("text-login")).unwrap();
+    assert_eq!(run(&[]), "skyarch-login");
+}
