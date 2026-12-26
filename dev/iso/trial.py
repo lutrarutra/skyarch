@@ -11,8 +11,9 @@ It goes through the window with keys only, as a person would, and reads there wh
 a11y`). Where that fails, it says so, goes on through the installer's D-Bus interface so that the rest is tried
 too, and ends as failed. Super+Y is always held on the virtual PC's own keyboard.
 
-OUT gets the pictures of the screen, numbered, and the logs. Another trial is another function at the end of this file, with
-drives from disks.sh: `Trial.install` takes what is to be chosen on the page of the drive.
+OUT gets the pictures of the screen, numbered, and the logs, also of what fails. Another trial is another function at the end of
+this file, with drives from disks.sh: `Trial.install` takes what is to be chosen on the page of the disk. Those of an install
+next to another system are in beside.py.
 """
 
 import argparse
@@ -27,6 +28,7 @@ import struct
 import subprocess
 import sys
 import time
+import traceback
 import zlib
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -34,6 +36,9 @@ USER, PASSWORD, PASSPHRASE = "ada", "sky7tree", "moon5river"
 # The drives' models, by which the window names them.
 TARGET, BESIDE = "TRIAL-TARGET", "TRIAL-WINDOWS"
 INSTALLER = "ai.skyarch.Install1 /ai/skyarch/Install1 ai.skyarch.Install1"
+# Where on the disk skyarch goes: the installer's word for it and the card's name. Any other place is a partition's title.
+PLACES = {"free": "Use the free space", "disk": "Erase the whole disk"}
+ONE = "Use one partition"
 WORDS = {" ": "spc", "\n": "ret", "-": "minus", ".": "dot", "/": "slash"}
 
 
@@ -105,7 +110,7 @@ class Machine:
     """A virtual PC that is on."""
 
     def __init__(self, trial, name, drives, stick=None):
-        self.trial = trial
+        self.trial, self.name = trial, name
         out = trial.out
         self.sockets = [out / "qmp", out / "port"]
         for path in self.sockets:
@@ -284,6 +289,8 @@ class Trial:
             say(f"NOT OK: {what}" + (f"\n{why[-3000:]}" if why else ""))
             print(f"::error::{what}: {' '.join(why.split())[-300:]}", flush=True)
             self.failed.append(what)
+            if self.machine and self.machine.is_on():
+                self.picture("not-ok")
         return good
 
     def picture(self, name):
@@ -406,11 +413,12 @@ class Trial:
         return ""
 
     def to(self, name, key="tab"):
-        """Goes with a key to the control with this name; with … at its end, whose name begins so."""
+        """Goes with a key to the control with this name, or one of these; with … at its end, whose name begins so."""
+        names = [name] if isinstance(name, str) else name
         seen = []
         for _ in range(60):
             at = self.focused()
-            if at == name or name.endswith("…") and at.startswith(name[:-1]):
+            if any(at == one or one.endswith("…") and at.startswith(one[:-1]) for one in names):
                 return
             seen.append(at)
             self.machine.press(key)
@@ -426,19 +434,29 @@ class Trial:
         self.to(name)
         self.machine.type(text)
 
-    def through_the_window(self, drive, encrypt):
+    def choose(self, name, group):
+        """One card of a group: Tab goes in and out of it, the arrows within it."""
+        self.to(group)
+        self.to(name, "down")
+        self.machine.press("spc")
+        time.sleep(0.5)
+
+    def through_the_window(self, drive, encrypt, place):
         m = self.machine
         self.button("Install")
         self.button("I understand…")
         self.button("Next")
         self.picture("window-language")
         self.button("Next")
-        if not self.wait("the page of the drive", 20, lambda: self.has("Encrypt it")):
-            raise LookupError("The page of the drive doesn't come after the language's. Is the medium online?")
-        # The drives are one group: Tab goes in and out of it, the arrows within it.
-        self.to("TRIAL-…")
-        self.to(drive, "down")
-        m.press("spc")
+        if not self.wait("the page of the disk", 20, lambda: self.has("Encrypt it") and self.has(drive)):
+            raise LookupError("The page of the disk doesn't come after the language's. Is the medium online?")
+        self.choose(drive, ["TRIAL-…"])
+        # An empty disk has nothing that could stay, so nothing is asked.
+        if place != "disk" or self.has(PLACES["disk"]):
+            self.choose(PLACES.get(place, ONE), [*PLACES.values(), ONE])
+            if place not in PLACES:
+                self.button(place)
+            self.picture("window-place")
         if encrypt:
             self.button("Encrypt it…")
         self.picture("window-drive")
@@ -457,20 +475,28 @@ class Trial:
         time.sleep(1)
         self.picture("window-time-zone")
         self.button("Next")
-        self.to("Type …")
-        m.type(re.match(r"Type (\S+) ", self.focused())[1])
+        if place != "free":
+            self.to("Type …")
+            m.type(re.match(r"Type (\S+) ", self.focused())[1])
         self.picture("window-review")
-        self.button("Erase and install")
+        self.button("Install" if place == "free" else "Erase and install")
 
-    def through_the_bus(self, drive, encrypt):
+    def through_the_bus(self, drive, encrypt, place):
         m = self.machine
         said = m.run(f"busctl --json=short call {INSTALLER} Disks")
         disks = json.loads(json.loads(said)["data"][0]) if said else []
+        (self.out / "disks.json").write_text(json.dumps(disks, indent=1))
         disk = next((disk for disk in disks if disk["model"].startswith(drive)), None)
         if not disk:
             raise Stop(f"The installer has no drive {drive}: {said or m.said}")
+        erase = {"disk": disk["name"], "free": ""}.get(place)
+        if erase is None:
+            erase = next((part["name"] for part in disk["partitions"] if part["label"] == place), None)
+            if not erase:
+                raise Stop(f"The installer sees no partition {place}: {disk['partitions']}")
         answers = {
-            "disk": disk["name"], "disk_id": disk["id"], "erase": disk["name"], "encrypt": encrypt, "user": USER,
+            "disk": disk["name"], "disk_id": disk["id"], "layout": disk.get("layout", ""), "erase": erase, "encrypt": encrypt,
+            "place": place if place in PLACES else {"partition": erase}, "user": USER,
             "host": "skyarch", "locale": "en_US.UTF-8", "keyboard": {"layout": "us", "variant": ""},
             "timezone": "Europe/Berlin",
         }
@@ -488,12 +514,21 @@ class Trial:
         words = [json.loads(line)["data"] for line in (said or "").splitlines()]
         return words if len(words) == 3 else ["", "", self.machine.said]
 
-    def install(self, drive=TARGET, encrypt=False):
+    def agree(self):
+        """Holds Super+Y, which has been asked for."""
+        time.sleep(1.5)
+        self.picture("super-y")
+        for _ in range(3):
+            self.machine.press("meta_l", "y", seconds=3)
+            if self.state()[0] != "confirm":
+                break
+
+    def install(self, drive=TARGET, encrypt=False, place="disk"):
         """From the medium's desktop to a system that is installed, and the restart."""
         m = self.machine
         by_window = True
         try:
-            self.through_the_window(drive, encrypt)
+            self.through_the_window(drive, encrypt, place)
             if not self.wait("Super+Y is asked for", 20, lambda: self.state()[0] == "confirm"):
                 raise LookupError(f"The installer didn't ask for Super+Y: {self.state()}")
         except (LookupError, TypeError) as error:
@@ -501,13 +536,9 @@ class Trial:
             self.picture("window-failed")
             controls = [f"{c['role']} {c['name']!r} {','.join(c['states'])}" for c in self.controls()]
             self.check("installing through the window", False, "\n".join([*controls, str(error)]))
-            self.through_the_bus(drive, encrypt)
-        time.sleep(1.5)
-        self.picture("super-y")
-        for _ in range(3):
-            m.press("meta_l", "y", seconds=3)
-            if self.state()[0] != "confirm":
-                break
+            self.through_the_bus(drive, encrypt, place)
+            self.wait("Super+Y is asked for", 20, lambda: self.state()[0] == "confirm")
+        self.agree()
         before = ""
 
         def ended():
@@ -583,6 +614,7 @@ class Trial:
         self.desktop(name, USER)
         self.units(name, USER)
         self.updates()
+        self.more()
         for what, script in {
             "root's password is locked": "[[ $(passwd -S root) == 'root L '* ]]",
             "nothing of the medium is left": "for of in /etc/pacman.d/skyarch-medium.conf /usr/share/skyarch-medium "
@@ -607,6 +639,9 @@ class Trial:
         self.check("the Updates page's service can look for updates", m.run(call, 180, user=USER) is not None, m.said)
         say(f"new since the medium was made: {len((m.run('pacman -Qu') or '').splitlines())} packages")
 
+    def more(self):
+        """What else a trial looks at in the new system."""
+
     # The end.
 
     def logs(self, name):
@@ -615,9 +650,7 @@ class Trial:
             "installer": "journalctl -b --no-pager -o cat -u skyarch-installd; cat /var/log/archinstall/install.log",
             "packages": "pacman -Q",
         }.items():
-            if file == "installer" and name != "medium":
-                continue
-            self.machine.run(script)
+            self.machine.run(script, 20)
             (self.out / f"{name}-{file}.txt").write_text(self.machine.said)
 
     def gone(self, what):
@@ -634,14 +667,34 @@ class Trial:
             self.machine.off()
             self.machine = None
 
+    def leave(self):
+        """After a failure: a last picture and the logs, if the virtual PC is still on, and its end."""
+        if self.machine and self.machine.is_on():
+            try:
+                self.picture("stopped")
+                self.logs(self.machine.name)
+            except Exception:
+                pass
+        self.end()
+
+    def stopped(self, error):
+        """A failure after which nothing more of a part can be tried."""
+        if not isinstance(error, Stop):
+            traceback.print_exc()
+        words = str(error) or type(error).__name__
+        say(f"STOPPED: {words}")
+        print(f"::error::{' '.join(words.split())[-300:]}", flush=True)
+        self.failed.append(words.splitlines()[0])
+        self.leave()
+
 
 # ------------------------------------------------------------------------------------------------ the trials
 
 
-def medium(trial, drives):
-    trial.start("medium", drives, stick=trial.iso)
-    trial.desktop("medium", "live")
-    there = trial.wait("the installer's window", 60, lambda: trial.has("Welcome to skyarch"), "medium", every=1)
+def medium(trial, drives, name="medium"):
+    trial.start(name, drives, stick=trial.iso)
+    trial.desktop(name, "live")
+    there = trial.wait("the installer's window", 60, lambda: trial.has("Welcome to skyarch"), name, every=1)
     trial.picture("window")
     return trial.check("the medium opens the installer's window", there, trial.machine.said)
 
@@ -668,47 +721,40 @@ def erase(trial, options):
         trial.install(TARGET, options.encrypt)
     finally:
         # Also after a failure: that is when a drive that wasn't meant would be written to.
-        if trial.machine and trial.machine.is_on():
-            try:
-                trial.logs("medium")
-            except Stop:
-                pass
-        trial.end()
+        trial.leave()
         same = subprocess.run([HERE / "disks.sh", "same", before, beside], stderr=subprocess.PIPE, text=True)
         trial.check("the other drive is as it was", same.returncode == 0, same.stderr)
     trial.installed(drives, options.encrypt)
 
 
-def main():
-    parser = argparse.ArgumentParser(description="Tries skyarch's live medium in a virtual PC.")
+def arguments(description, name, choices):
+    parser = argparse.ArgumentParser(description=description)
     parser.add_argument("iso", type=pathlib.Path)
     parser.add_argument("out", type=pathlib.Path)
-    parser.add_argument("trial", choices=["start", "erase"])
+    parser.add_argument(name, choices=choices)
     parser.add_argument("--encrypt", action="store_true")
     parser.add_argument("--graphics", choices=["software", "virgl"], default="software")
-    options = parser.parse_args()
-    trial = None
+    return parser
+
+
+def carry_out(trial, go):
+    """All of a trial, and the end of this program. Whatever goes wrong, there is something to read."""
     try:
-        trial = Trial(options)
-        {"start": start, "erase": erase}[options.trial](trial, options)
-    except Stop as error:
-        say(f"STOPPED: {error}")
-        print(f"::error::{' '.join(str(error).split())[-300:]}", flush=True)
-        if not trial:
-            sys.exit(1)
-        trial.failed.append(str(error).splitlines()[0])
-        if trial.machine and trial.machine.is_on():
-            try:
-                trial.picture("stopped")
-            except Stop:
-                pass
+        go()
+    except Exception as error:
+        trial.stopped(error)
     finally:
-        if trial:
-            trial.end()
-            for name in ("screen.ppm", "firmware.fd", "qmp", "port", "empty.qcow2", "target.qcow2", "beside.img"):
-                (trial.out / name).unlink(missing_ok=True)
+        trial.end()
+        for name in ("screen.ppm", "firmware.fd", "qmp", "port", "empty.qcow2", "target.qcow2", "target.img", "beside.img"):
+            (trial.out / name).unlink(missing_ok=True)
     say(f"{len(trial.failed)} NOT OK: {'; '.join(trial.failed)}" if trial.failed else "all is well")
     sys.exit(bool(trial.failed))
+
+
+def main():
+    options = arguments("Tries skyarch's live medium in a virtual PC.", "trial", ["start", "erase"]).parse_args()
+    trial = Trial(options)
+    carry_out(trial, lambda: {"start": start, "erase": erase}[options.trial](trial, options))
 
 
 if __name__ == "__main__":

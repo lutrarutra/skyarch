@@ -101,13 +101,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Another trial is a line here and a function in dev/iso/trial.py.
+        # Another trial is a line here, for a program of dev/iso, and a function there.
         include:
-          - { name: start, trial: start }
-          - { name: erase, trial: erase }
-          - { name: erase-encrypted, trial: erase --encrypt }
+          - { name: start, program: trial.py, trial: start }
+          - { name: erase, program: trial.py, trial: erase }
+          - { name: erase-encrypted, program: trial.py, trial: erase --encrypt }
+          - { name: beside-windows, program: beside.py, trial: windows --cut }
+          - { name: in-place-of-data, program: beside.py, trial: data --encrypt }
+          - { name: beside-linux, program: beside.py, trial: linux }
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 130
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -119,7 +122,8 @@ jobs:
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup
           sudo apt-get update -qq
-          sudo apt-get install -qq --no-install-recommends qemu-system-x86 qemu-utils ovmf ntfs-3g mtools dosfstools >/dev/null
+          sudo apt-get install -qq --no-install-recommends qemu-system-x86 qemu-utils ovmf \
+            ntfs-3g mtools dosfstools btrfs-progs systemd-boot-efi >/dev/null
           sudo chmod a+rw /dev/kvm
           if [[ $GRAPHICS == virgl ]]; then
             sudo apt-get install -qq qemu-system-modules-opengl "linux-modules-extra-$(uname -r)" >/dev/null
@@ -135,18 +139,27 @@ jobs:
           path: target/iso
 
       - name: Try it
+        timeout-minutes: 110 # before the job's, so that what there is by then is kept
         env:
+          PROGRAM: ${{ matrix.program }}
           TRIAL: ${{ matrix.trial }}
           GRAPHICS: ${{ inputs.graphics }}
         run: |
           (cd target/iso && sha256sum -c ./*.sha256)
           read -ra trial <<<"$TRIAL"
-          python3 dev/iso/trial.py target/iso/*.iso target/trial "${trial[@]}" --graphics "$GRAPHICS"
+          python3 "dev/iso/$PROGRAM" target/iso/*.iso target/trial "${trial[@]}" --graphics "$GRAPHICS"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: trial-${{ matrix.name }}
-          path: target/trial
+          # Without the drives, which stay when it was ended from outside.
+          path: |
+            target/trial
+            !target/trial/*.img
+            !target/trial/*.qcow2
+            !target/trial/firmware.fd
+            !target/trial/qmp
+            !target/trial/port
           if-no-files-found: ignore
           retention-days: 14

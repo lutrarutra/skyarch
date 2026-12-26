@@ -14,27 +14,27 @@ knows the other one. In the other system's place there is a start program that s
 it shows that it was started. OUT gets pictures and logs as trial.py's trials do.
 """
 
-import argparse
 import hashlib
 import json
 import pathlib
-import shlex
 import subprocess
-import sys
 import time
 
 import trial
-from trial import HERE, INSTALLER, PASSWORD, PASSPHRASE, TARGET, USER, Machine, Stop, say
+from trial import HERE, TARGET, Machine, Stop, say
 
 ESP = 1
-# Of the drives that disks.sh makes: the other system's start file, how the firmware lists it, and the partition that goes.
+# Of the drives that disks.sh makes: the other system's start file, how the firmware lists it, where skyarch goes, and the
+# number of the partition that goes for it.
 KINDS = {
     # The firmware has forgotten this one, so the menu's entry has to add it again.
-    "windows": ("/EFI/Microsoft/Boot/bootmgfw.efi", None, None),
-    "data": ("/EFI/Microsoft/Boot/bootmgfw.efi", "Windows Boot Manager", 4),
-    "linux": ("/EFI/other/loader.efi", "Other Linux", None),
+    "windows": ("/EFI/Microsoft/Boot/bootmgfw.efi", None, "free", None),
+    "data": ("/EFI/Microsoft/Boot/bootmgfw.efi", "Windows Boot Manager", "Data", 4),
+    "linux": ("/EFI/other/loader.efi", "Other Linux", "free", None),
 }
 OFF = "timeout 0\nauto-poweroff yes\ndefault auto-poweroff\n"
+# The drive in the virtual PC: the medium's stick may have come before it.
+DISK = f"$(readlink -f /dev/disk/by-id/ata-{TARGET}_TRIAL0)"
 
 
 def quiet(*command, **more):
@@ -44,217 +44,131 @@ def quiet(*command, **more):
 class Beside(trial.Trial):
     def __init__(self, options):
         super().__init__(options)
-        self.kind, self.encrypt = options.drive, options.encrypt
-        self.file, self.listed, self.number = KINDS[self.kind]
+        self.kind, self.encrypt, self.loader = options.drive, options.encrypt, options.loader
+        self.file, self.listed, self.place, self.number = KINDS[self.kind]
         self.image = self.out / "target.img"
         self.drives = [(self.image, "raw", TARGET)]
-        self.make(options.loader)
 
     # The drive.
 
-    def make(self, loader):
+    def make(self):
         quiet(HERE / "disks.sh", self.kind, self.image)
-        parts = json.loads(quiet("sfdisk", "--json", self.image))["partitiontable"]["partitions"]
-        self.parts = [(part["start"] * 512, part["size"] * 512) for part in parts]
-        esp = f"{self.image}@@{self.parts[ESP - 1][0]}"
-        quiet("mcopy", "-o", "-i", esp, loader, f"::{self.file}")
-        quiet("mmd", "-i", esp, "::/loader")
-        quiet("mcopy", "-i", esp, "-", "::/loader/loader.conf", input=OFF.encode())
+        esp = json.loads(quiet("sfdisk", "--json", self.image))["partitiontable"]["partitions"][ESP - 1]
+        self.esp = esp["start"] * 512, esp["size"] * 512
+        files = f"{self.image}@@{self.esp[0]}"
         if self.kind != "linux":
-            # What Windows' partition is known by; the installer only looks at the names.
-            start, size = self.parts[2]
-            alone, file = self.out / "windows.ntfs", self.out / "Windows"
-            file.write_bytes(b"made up")
-            copy = ["dd", "bs=1M", "conv=sparse,notrunc", "status=none"]
-            quiet(*copy, "iflag=skip_bytes,count_bytes", f"if={self.image}", f"of={alone}", f"skip={start}", f"count={size}")
-            with open(alone, "ab") as end:
-                end.truncate(size)
-            quiet("ntfscp", "--force", "--quiet", alone, file, "Windows")
-            quiet(*copy, "oflag=seek_bytes", f"if={alone}", f"of={self.image}", f"seek={start}")
-            alone.unlink()
-            file.unlink()
+            quiet("mmd", "-i", files, "::/EFI/Microsoft/Boot")
+        quiet("mcopy", "-o", "-i", files, self.loader, f"::{self.file}")
+        quiet("mmd", "-i", files, "::/loader")
+        quiet("mcopy", "-i", files, "-", "::/loader/loader.conf", input=OFF.encode())
         self.sums = self.out / "before.sums"
         self.sums.write_bytes(quiet(HERE / "disks.sh", "sums", self.image))
         self.whole = self.start_partition()
 
     def start_partition(self):
         """disks.sh compares its files; nothing of it at all may be written to."""
-        start, size = self.parts[ESP - 1]
+        start, size = self.esp
         with open(self.image, "rb") as drive:
             drive.seek(start)
             return hashlib.sha256(drive.read(size)).hexdigest()
 
     def unharmed(self, when):
-        but = [self.number] if self.number else []
-        same = subprocess.run(
-            [str(word) for word in (HERE / "disks.sh", "same", self.sums, self.image, *but)], stderr=subprocess.PIPE, text=True
-        )
+        """Only while the virtual PC is off."""
+        but = [str(self.number)] if self.number else []
+        same = subprocess.run([HERE / "disks.sh", "same", self.sums, self.image, *but], stderr=subprocess.PIPE, text=True)
         good = same.returncode == 0 and self.start_partition() == self.whole
         self.check(f"{when}: all of the other system is as it was", good, same.stderr or "its start partition was written to")
 
     # The installer.
 
-    def through_the_window(self, drive, encrypt):
-        m = self.machine
-        self.button("Install")
-        self.button("I understand…")
-        self.button("Next")
-        self.button("Next")
-        if not self.wait("the page of the drive", 20, lambda: self.has("Encrypt it")):
-            raise LookupError("The page of the drive doesn't come after the language's. Is the medium online?")
-        # The only drive may be chosen already.
-        if not self.has("Use the free space"):
-            self.button("TRIAL-…")
-        self.to("Use…")
-        if self.number:
-            self.to("Use one partition…", "down")
-            m.press("spc")
-            self.button("Data…")
-        else:
-            m.press("spc")
-        self.picture("window-place")
-        if encrypt:
-            self.button("Encrypt it…")
-        self.picture("window-drive")
-        self.button("Next")
-        self.fill("User name", USER)
-        self.fill("Password", PASSWORD)
-        self.fill("The password again", PASSWORD)
-        if encrypt:
-            self.button("Unlock the disk with it too")
-            self.fill("Passphrase for the disk", PASSPHRASE)
-            self.fill("The passphrase again", PASSPHRASE)
-        self.button("Next")
-        self.button("Time zone…")
-        m.type("berlin\n")
-        time.sleep(1)
-        self.button("Next")
-        if self.number:
-            self.to("Type …")
-            m.type(f"sda{self.number}")
-        self.picture("window-review")
-        self.button("Erase and install" if self.number else "Install")
-
-    def through_the_bus(self, drive, encrypt):
-        m = self.machine
-        said = m.run(f"busctl --json=short call {INSTALLER} Disks")
-        disks = json.loads(json.loads(said)["data"][0]) if said else []
-        (self.out / "drives.json").write_text(json.dumps(disks, indent=1))
-        disk = next((disk for disk in disks if disk["model"].startswith(drive)), None)
-        if not disk:
-            raise Stop(f"The installer has no drive {drive}: {said or m.said}")
-        part = next((part["name"] for part in disk["partitions"] if part["label"] == "Data"), None)
-        answers = {
-            "disk": disk["name"], "disk_id": disk["id"], "layout": disk["layout"], "encrypt": encrypt, "user": USER,
-            "place": {"partition": part} if self.number else "free", "erase": part if self.number else "",
-            "host": "skyarch", "locale": "en_US.UTF-8", "keyboard": {"layout": "us", "variant": ""},
-            "timezone": "Europe/Berlin",
-        }  # fmt: skip
-        secrets = {"password": PASSWORD} | ({"passphrase": PASSPHRASE} if encrypt else {})
-        if m.run(
-            f"busctl call {INSTALLER} Start sh {shlex.quote(json.dumps(answers))} 3 "
-            f"3< <(printf %s {shlex.quote(json.dumps(secrets))})"
-        ) is None:  # fmt: skip
-            raise Stop(f"The installer refused: {m.said}")
+    def medium(self, name):
+        trial.medium(self, self.drives, name)
+        if self.listed:
+            # Each time: QEMU's firmware may drop the others when it is told to start from the stick.
+            path = self.file.replace("/", "\\")
+            tell = f"efibootmgr | grep -q '{self.listed}' || efibootmgr -q -c -d {DISK} -p {ESP} -l '{path}' -L '{self.listed}'"
+            self.check("the firmware is told of the other system", self.machine.run(tell) is not None, self.machine.said)
 
     def cut(self):
         """A first try, without the window, and the power goes while packages are being written."""
-        m = self.machine
-        self.through_the_bus(TARGET, self.encrypt)
+        self.medium("first")
+        self.through_the_bus(TARGET, self.encrypt, self.place)
         self.wait("Super+Y is asked for", 20, lambda: self.state()[0] == "confirm")
-        m.press("meta_l", "y", seconds=3)
-        there = self.wait("the base is being installed", 600, lambda: self.state()[1] == "base", every=2)
-        self.check("the first try came to where it is cut off", there, self.state())
-        time.sleep(20)
-        m.process.kill()
-        self.end()
-        self.unharmed("cut off")
+        self.agree()
+        self.wait("the base is being installed", 600, lambda: self.state()[1] == "base" or self.state()[0] == "failed", every=2)
+        state = self.state()
+        if self.check("the first try came to where it is cut off", state[:2] == ["installing", "base"], state):
+            time.sleep(20)
+            self.picture("cut-off")
+            self.machine.process.kill()
+        self.leave()
 
     # The new system.
 
-    def updates(self):
-        """Called in the new system, before it is switched off."""
-        super().updates()
+    def more(self):
         m = self.machine
-        there = m.run("cat /boot/loader/entries/00-other-1.conf /boot/loader/loader.conf; efibootmgr -v")
-        (self.out / "menu.txt").write_text(there or m.said)
-        self.check("the other system is in the start menu", f":{self.file}" in (there or ""), there or m.said)
+        there = m.run("cat /boot/loader/entries/00-other-1.conf /boot/loader/loader.conf; efibootmgr -v") or m.said
+        (self.out / "menu.txt").write_text(there)
+        self.check("the other system is in the start menu", f":{self.file}" in there, there)
         if self.listed:
-            self.check("the firmware still knows the other system", self.listed in (there or ""), there or m.said)
-        self.check("no swap or folder of another system is in use", m.run(
-            "test \"$(lsblk -nro MOUNTPOINTS /dev/sda1 /dev/sda2 /dev/sda3 | tr -d '\\n')\" = ''") is not None, m.said)
+            self.check("the firmware still knows the other system", self.listed in there, there)
+        # Of each of these drives the first three partitions stay.
+        used = m.run(f"for n in 1 2 3; do lsblk -nro NAME,MOUNTPOINTS {DISK}$n; done | awk 'NF > 1'")
+        self.check("no swap or folder of the other system is in use", used == "", used or m.said)
         # As if it were chosen in the menu, for the next start only.
         self.check("the menu takes a choice", m.run("bootctl set-oneshot 00-other-1.conf") is not None, m.said)
 
-    def goes_off(self, what, seconds):
-        self.machine = Machine(self, self.drives)
-        off = self.wait(what, seconds, lambda: not self.machine.is_on() or None, "menu", every=0.3) if self.machine else None
-        self.check(what, off)
+    def goes_off(self, name, what, seconds):
+        """QEMU ends where a computer starts again, so each start is one of these."""
+        say(f"starting {name}")
+        self.start_picture, self.lit = False, None
+        self.machine = Machine(self, name, self.drives)
+        try:
+            self.wait(what, seconds, lambda: not self.machine.is_on(), name, every=0.3)
+        except Stop:
+            # It went off while a picture was taken.
+            time.sleep(2)
+        self.check(what, not self.machine.is_on(), f"it was still on after {seconds} seconds")
         self.end()
 
-    def look(self, name):
-        try:
-            super().look(name)
-        except Stop:
-            pass  # It went off, which is waited for.
-
     def menu(self):
-        """QEMU ends where a computer starts again, so each start is one of these."""
-        self.goes_off("the menu's entry restarts the computer, without a passphrase", 120)
-        self.goes_off("the firmware starts the other system next", 60)
-        meanwhile = self.unlock() if self.encrypt else None
-        self.start("again", self.drives, meanwhile=meanwhile)
+        self.goes_off("menu", "the menu's entry restarts the computer, without a passphrase", 120)
+        self.goes_off("other", "the firmware starts the other system next", 60)
+        self.start("again", self.drives, meanwhile=self.unlock() if self.encrypt else None)
         self.check("after that skyarch starts again", True)
         self.machine.begin("systemctl poweroff")
         self.gone("it shuts down again")
 
     def go(self, cut):
-        for first in [True, False] if cut else [False]:
-            trial.medium(self, self.drives)
-            if self.listed and (first or not cut):
-                path = self.file.replace("/", "\\")
-                add = f"efibootmgr -q -c -d /dev/sda -p {ESP} -l '{path}' -L '{self.listed}'"
-                self.check("the firmware is told of the other system", self.machine.run(add) is not None, self.machine.said)
-            if first:
+        self.make()
+        if cut:
+            try:
                 self.cut()
+            except Exception as error:
+                # An install may still work.
+                self.stopped(error)
+            self.unharmed("cut off")
         try:
-            self.install(TARGET, self.encrypt)
+            self.medium("medium")
+            self.install(TARGET, self.encrypt, self.place)
         finally:
-            if self.machine and self.machine.is_on():
-                try:
-                    self.logs("medium")
-                except Stop:
-                    pass
-            self.end()
+            self.leave()
             self.unharmed("installed")
-        self.installed(self.drives, self.encrypt)
-        self.unharmed("used")
-        self.menu()
+        try:
+            self.installed(self.drives, self.encrypt)
+            self.menu()
+        finally:
+            self.leave()
+            self.unharmed("used")
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Tries skyarch's medium next to another system.")
-    parser.add_argument("iso", type=pathlib.Path)
-    parser.add_argument("out", type=pathlib.Path)
-    parser.add_argument("drive", choices=list(KINDS))
-    parser.add_argument("--encrypt", action="store_true")
+    parser = trial.arguments("Tries skyarch's medium next to another system.", "drive", list(KINDS))
     parser.add_argument("--cut", action="store_true")
-    parser.add_argument("--graphics", choices=["software", "virgl"], default="software")
     parser.add_argument("--loader", type=pathlib.Path, default="/usr/lib/systemd/boot/efi/systemd-bootx64.efi")
     options = parser.parse_args()
     one = Beside(options)
-    try:
-        one.go(options.cut)
-    except Stop as error:
-        say(f"STOPPED: {error}")
-        print(f"::error::{' '.join(str(error).split())[-300:]}", flush=True)
-        one.failed.append(str(error).splitlines()[0])
-    finally:
-        one.end()
-        for name in ("screen.ppm", "firmware.fd", "qmp", "port", "target.img"):
-            (one.out / name).unlink(missing_ok=True)
-    say(f"{len(one.failed)} NOT OK: {'; '.join(one.failed)}" if one.failed else "all is well")
-    sys.exit(bool(one.failed))
+    trial.carry_out(one, lambda: one.go(options.cut))
 
 
 if __name__ == "__main__":

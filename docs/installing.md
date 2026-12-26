@@ -265,7 +265,7 @@ that, isn't asked for because of the menu.
 It is cut off after each write and in the middle of one, and tried again; the sums of all that isn't ours, the lines of the table and the first
 sector are compared each time. Taking skyarch away again gives the old table to the byte.
 
-What only a computer shows is in `dev/iso/beside.py`, for a virtual one, with `trial.py` and `disks.sh` beside it. It hasn't run yet:
+What only a computer shows is in `dev/iso/beside.py`, for a virtual one, with `trial.py` and `disks.sh` beside it. The workflow runs these three ([Trials](#trials)); they haven't run yet:
 
 ```sh
 dev/iso/beside.py ISO OUT windows --cut       # free space next to Windows; the power goes in the middle of a first try
@@ -273,7 +273,7 @@ dev/iso/beside.py ISO OUT data --encrypt      # in place of the partition "Data"
 dev/iso/beside.py ISO OUT linux               # free space next to a Linux
 ```
 
-It needs KVM, about 20 GB for the drive's file, and a `systemd-bootx64.efi` (Ubuntu: `systemd-boot-efi`; elsewhere `--loader FILE`). Its Windows isn't
+It needs what `trial.py` needs, about 20 GB for the drive's file, and a `systemd-bootx64.efi` (Ubuntu: `systemd-boot-efi`; elsewhere `--loader FILE`). Its Windows isn't
 one: whether a real one with BitLocker starts without asking for the key has to be tried on a real computer.
 
 ## Trials
@@ -286,15 +286,24 @@ these side by side, each with its pictures of the screen, journals and `archinst
 | `start` | the start picture, the desktop, the installer's window, no failed units, online |
 | `erase` | the same, then installs on an empty drive with *Erase the whole drive*, beside a drive laid out like Windows'; compares that one before and after; starts the new system: start picture, login screen, signing in, desktop, no failed units, encryption or none, nothing of the medium left, updates from our address |
 | `erase --encrypt` | the same with encryption: a wrong passphrase at the start picture, then the right one |
+| `beside.py … windows --cut` | next to Windows, in the free space: the power goes in the middle of a first try, then it installs. Compares all of the others' partitions after each step; the start menu's entry starts the other system, once |
+| `beside.py … data --encrypt` | in place of the partition "Data", encrypted: the same without the cut, and the firmware still knows the other system |
+| `beside.py … linux` | next to a Linux, in the free space: the same |
+
+The new pages of the window and the service are only on a medium of packages that have them, so after a change of either, before it is
+published, start the workflow with *this commit's* packages. The trial's look for updates works with them too: what is published is older
+then, and pacman leaves what is newer alone.
 
 - **It goes through the window as a person does**, with keys on the virtual keyboard, and reads with `skyarch a11y` which control has the
   keyboard. If that fails, it says where, starts the install through the service's bus interface so that the rest is tried too, and
   ends as failed. Super+Y is held on the virtual keyboard either way.
+- **What a failure leaves:** a picture of that moment, and where nothing more can be tried also the journal, `archinstall`'s log and the
+  list of packages, named after the start they are of (`first`, `medium`, `installed`, `again`). The other trials go on.
 - **Its way into the system** is a small script that the virtual firmware hands to systemd (`dev/iso/guest.sh`); nothing
   of it is on the medium. The system's journal also goes to a serial port, `medium-serial.log` and `installed-serial.log`: there also when that way is silent.
 - **Drives for more trials**: `dev/iso/disks.sh` makes files with partitions as Windows makes them (`windows`, with free room; `data`, with a second NTFS
   partition in its place) or a Linux (`linux`), and compares them (`sums`, `same`): the boot partition file by file, as an install may add
-  to it, all others byte by byte, but for those that are named. A new trial is a function in `trial.py` and a line in the workflow.
+  to it, all others byte by byte, but for those that are named. A new trial is a function in `trial.py`, or a kind in `beside.py`, and a line in the workflow.
 
 ## Not checked yet
 

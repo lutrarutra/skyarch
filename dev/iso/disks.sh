@@ -46,6 +46,8 @@ ntfs() {
     "$work/ntfs" &>/dev/null
   head -c 5000000 /dev/urandom >"$work/file"
   ntfscp --force --quiet "$work/ntfs" "$work/file" "letter from home.txt"
+  # By this name in the top folder the installer knows Windows' own; here it is no folder.
+  [[ $4 != Windows ]] || ntfscp --force --quiet "$work/ntfs" "$work/file" Windows
   put "$work/ntfs" "$1" "$2"
   rm "$work/ntfs"
 }
