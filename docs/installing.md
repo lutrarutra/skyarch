@@ -45,7 +45,7 @@ with a message instead of a conflict.
 | Terminal and its zsh, browser, default apps, dark, dead keys in GTK's apps | `/etc/xdg/kitty`, `/usr/share/skyarch/zsh`, `/etc/firefox/policies/policies.json`, `/usr/share` | each program's own system-wide settings; a user's come first |
 | Chromium's and Electron's accessibility flag | `/usr/share/user-tmpfiles.d` | copied into the home folder at login, where there is no such file |
 | The system's name | `/etc/os-release` → `/usr/share/skyarch/os-release` (tmpfiles) | `ID=skyarch`, `ID_LIKE=arch` |
-| Our repository | `/etc/pacman.d/skyarch.conf` | commented out until there is one |
+| Our repository | `/etc/pacman.d/skyarch.conf` | read once `/etc/pacman.conf` includes it ([updates.md](updates.md), 7) |
 
 Files under `/etc` are in `backup`, so pacman never overwrites a change made to them.
 

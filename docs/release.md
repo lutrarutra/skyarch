@@ -1,7 +1,7 @@
 # Releases
 
-How skyarch's own packages get to people's computers. State of 2026-12-25: **nothing is published, and none of this has run on
-GitHub.** The signing key exists. What was tried is under [What was tried](#what-was-tried). What the Updates page does with it: [updates.md](updates.md).
+How skyarch's own packages get to people's computers. The first release, v0.0.1-r1504, went out on
+2026-12-26, for Macs and PCs. What was tried is under [What was tried](#what-was-tried). What the Updates page does with it: [updates.md](updates.md).
 
 GitHub Actions builds the packages and signs them. Cloudflare R2 holds them, at an address of ours, as a source for pacman. The
 rest of the system comes to computers straight from Arch (on Macs Arch Linux ARM and Asahi), so security updates never wait for us.
@@ -11,7 +11,7 @@ rest of the system comes to computers straight from Arch (on Macs Arch Linux ARM
 | `.github/workflows/release.yml` | a release, started by hand |
 | `.github/workflows/packages.yml` | builds the packages, for a release, or by hand to try them |
 | `.github/workflows/published.yml` | by hand: go back to an earlier list; the sign to wait |
-| `.github/workflows/daily.yml` | tries what is published with today's Arch. Its clock is off until the first release |
+| `.github/workflows/daily.yml` | tries what is published with today's Arch, every day |
 | `release/` (`skyarch-release`) | signs, uploads, checks, goes back, tidies up |
 | `dev/release/make-key.sh` | makes the signing key, on your own computer |
 | `dev/release/build.sh`, `try-system.sh`, `try-desktop.sh` | what runs in the containers |
@@ -70,7 +70,7 @@ revocation certificate is printed, `for-github.txt` goes to GitHub in the next s
 
 **5. A limit for the bill:** *Settings* of the account, *Billing*, *Budgets*: a budget for Actions that stops when it is used up.
 
-**6. After the first release**, tell computers of it: take in the lines in `config/pacman/skyarch.conf` with the address, and set `ADDRESS`
+**6. After the first release**, tell computers of it (skyarch's are told, since r1506): take in the lines in `config/pacman/skyarch.conf` with the address, and set `ADDRESS`
 in `crates/skyarchd/src/updates/hold.rs` to the same with `/wait.json`. A release refuses if they aren't at the address it publishes to. Take in
 the clock in `daily.yml`. Computers that have skyarch already need the keyring once by hand ([updates.md](updates.md), 7).
 

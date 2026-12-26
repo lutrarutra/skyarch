@@ -8,9 +8,9 @@ What the Updates page in Settings does, and what is needed outside this reposito
 | What | From | Now |
 |---|---|---|
 | The system | Arch's mirrors; on Macs Arch Linux ARM and Asahi's packages | works, through `skyarch-pkgd` |
-| skyarch's own packages | a signed source of ours (Cloudflare R2) | how it is filled is written ([release.md](release.md)), nothing is published yet: until then skyarch is updated as it was installed |
+| skyarch's own packages | a signed source of ours (Cloudflare R2) | works, at `r2.skyarch.ai` ([release.md](release.md)), where `/etc/pacman.conf` names it (below, 7) |
 | Apps | Flathub, for the user | works, through `skyarch-flatpak` |
-| The sign to wait | a small file of ours on the web | the address isn't there yet: nothing is asked |
+| The sign to wait | a small file of ours on the web | asked at `r2.skyarch.ai/wait.json`; there is a file only while people should wait |
 
 The page needs no change once skyarch's own source exists: what pacman's sources have for skyarch's packages is shown under
 "skyarch" as soon as it is in `pacman.conf`.
@@ -51,21 +51,21 @@ How it is made, and what has to be set up for it: [release.md](release.md). What
 
 1. **A key to sign with**, made for this alone (`dev/release/make-key.sh`). It exists. Its main part stays offline; the
    build has only a part of it for signing, which ends after a year and can be revoked and replaced.
-2. **The storage:** an R2 bucket behind a domain of ours, with a folder for each kind of computer (`x86_64`, `aarch64`): **still to be set up**.
+2. **The storage:** an R2 bucket behind a domain of ours, with a folder for each kind of computer (`x86_64`, `aarch64`): set up.
 3. **The build** (`release.yml`): makes the packages, signs each and the list, and uploads the packages first and the list last, so that the
-   list never names what isn't there. Older packages stay for four weeks, for those whose list is older. **Never run yet.**
+   list never names what isn't there. Older packages stay for four weeks, for those whose list is older.
 4. **What is in it:** the packages under `packaging/arch`, without the installer's. On `aarch64` also `ggml`, `ggml-vulkan` and `llama-cpp`, which
    Arch Linux ARM doesn't have as we need them.
 5. **A package that carries the key**, `skyarch-keyring`, with `/usr/share/pacman/keyrings/skyarch.gpg`, `skyarch-trusted` and
    `skyarch-revoked`; its install script runs `pacman-key --populate skyarch`, as `archlinux-keyring` does. `skyarch-desktop` depends on it,
    so a new key reaches everybody before the old one ends.
 6. **The lines for pacman**, in `config/pacman/skyarch.conf`, which `/etc/pacman.conf` includes above `[core]`, so that ours win where both
-   have a package. They are switched on after the first release:
+   have a package. They are:
 
    ```ini
    [skyarch]
    SigLevel = Required
-   Server = https://ADDRESS/$arch
+   Server = https://r2.skyarch.ai/$arch
    ```
 
    `Required` without `TrustAll` asks for a signature of the packages and of the list by a key that the keyring trusts. A source without

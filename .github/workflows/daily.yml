@@ -4,10 +4,8 @@ name: Daily
 # it is a failed run, of which GitHub sends a mail, with what to put up as the sign to wait. A person looks at it and
 # puts it up (published.yml), so that a test that fails by itself never makes anybody wait.
 on:
-  # Off until the first release: there is nothing to try before, and each day costs. Then take these two lines in, and
-  # x86_64 in the matrix below once there are packages for PCs.
-  # schedule:
-  #   - cron: "17 4 * * *" # not on the hour, when GitHub is busiest
+  schedule:
+    - cron: "17 4 * * *" # not on the hour, when GitHub is busiest
   workflow_dispatch:
     inputs:
       computers:
@@ -42,7 +40,7 @@ jobs:
       fail-fast: false
       matrix:
         # By the clock there are no inputs.
-        arch: ${{ fromJSON(inputs.computers || '["aarch64"]') }}
+        arch: ${{ fromJSON(inputs.computers || '["aarch64", "x86_64"]') }}
     runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 45
     permissions:

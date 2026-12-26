@@ -12,8 +12,8 @@ use skyarch_system::updates::{Found, Hold};
 
 use crate::settled::visible;
 
-/// Where it is. There is none yet: as long as this is empty, nothing is asked over the network.
-pub const ADDRESS: &str = "";
+/// Where it is. If this is empty, nothing is asked over the network.
+pub const ADDRESS: &str = "https://r2.skyarch.ai/wait.json";
 /// The most that is read of it.
 pub const MAX: u64 = 64 << 10;
 /// How long one holds at most, whatever it says itself, in seconds.

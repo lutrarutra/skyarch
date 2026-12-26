@@ -36,7 +36,7 @@ voice.
 | Shell toolkit | **decided: GTK 4 in Rust** with `gtk4-layer-shell` (M0 prototype: docs/reports/shell-toolkit.md) |
 | Terminal | **decided: kitty**, with a Paper config skyarch ships; the agent reads it through kitty's remote-control socket (docs/reports/terminals.md) |
 | License for our code | **decided: MIT** |
-| Package hosting | **decided: a signed pacman repository on Cloudflare R2** ([release.md](release.md)); nothing is published yet |
+| Package hosting | **decided: a signed pacman repository on Cloudflare R2** ([release.md](release.md)); the first release went out on 2026-12-26 |
 
 ### The name and Arch's trademark policy
 
