@@ -38,6 +38,10 @@ failed=$(systemctl list-units --failed --plain --no-legend | awk '{ print $1 }' 
 try "no unit failed${failed:+ ($(paste -sd' ' <<<"$failed"))}" test -z "$failed"
 for unit in $failed; do journalctl -b -u "$unit" --no-pager -o cat | tail -15 | lines "$unit"; done
 
+told=$(tr -d '\0' </proc/device-tree/chosen/asahi,efi-system-partition)
+try "it is told its EFI partition, as a Mac is" test "$told" == "$EFI_PARTITION" -a -e "/dev/disk/by-partuuid/$told"
+# first-boot gives it a new UUID, which must not take it away (docs/mac-image.md, The first start).
+try "the EFI partition is mounted" findmnt /boot/efi
 root=$(findmnt -no UUID /) efi=$(findmnt -no UUID /boot/efi)
 try "the root file system has a UUID of its own" test -n "$root" -a "$root" != "$ROOT_UUID"
 try "the EFI partition has a UUID of its own" test -n "$efi" -a "$efi" != "$EFI_UUID"
@@ -65,19 +69,32 @@ fi
 try "the first start's service runs" systemctl is-active skyarch-first-start.service
 # Nobody makes an account here, so both starts ask for one. By its path: the service's name begins the same.
 window='^/usr/lib/skyarch/skyarch-first-start( |$)'
+# Whether Hyprland has it on the screen: a window is "mapped" with its first picture.
+drawn() {
+  local folder
+  pgrep -f "$window" || return 1
+  for folder in /run/user/*/hypr/*/; do
+    XDG_RUNTIME_DIR=${folder%/hypr/*} HYPRLAND_INSTANCE_SIGNATURE=$(basename "$folder") timeout 20 hyprctl clients -j |
+      grep '"mapped": true' && return
+  done
+  return 1
+}
 graphical=no
-if within $((60 * patience)) pgrep -f "$window"; then graphical=yes; fi
-sleep $((10 * patience))
-pgrep -f "$window" >/dev/null || graphical=no
+# Longer than skyarch-login waits, also where try-mac-image.sh gave it more time.
+if within $((120 * patience)) drawn; then graphical=yes; fi
+sleep $((5 * patience))
+drawn >/dev/null 2>&1 || graphical=no
 if [[ $graphical == yes ]]; then
-  tell "ok: start $start: the window for the account is up"
+  tell "ok: start $start: the window for the account is on the screen"
 elif ((patience > 1)) && pgrep -f '^/usr/lib/skyarch/skyarch-first-startd text' >/dev/null; then
-  # It gives the graphical one ten seconds, which isn't enough without KVM.
   tell "info: start $start: it asks for the account in text, not in the window: this computer is too slow to tell"
 else
   tell "bad: start $start: the window for the account isn't up"
 fi
-[[ $graphical == yes ]] || journalctl -b -t skyarch-login --no-pager -o cat | tail -20 | lines skyarch-login
+if [[ $graphical == no ]]; then
+  journalctl -b -t skyarch-login --no-pager -o cat | tail -20 | lines skyarch-login
+  for log in hyprland greeter; do tail -25 /var/cache/skyarch-login/$log.log 2>/dev/null | cut -c1-300 | lines $log; done
+fi
 photo screen
 tell "type"
 sleep $((3 * patience))

@@ -93,6 +93,8 @@ package_skyarch-config() {
   install -dm755 "$pkgdir/usr/lib/systemd/user/basic.target.wants"
   ln -s ../systemd-tmpfiles-setup.service \
     "$pkgdir/usr/lib/systemd/user/basic.target.wants/systemd-tmpfiles-setup.service"
+  install -Dm644 systemd/user/systemd-tmpfiles-setup.service.d/10-skyarch.conf \
+    "$pkgdir/usr/lib/systemd/user/systemd-tmpfiles-setup.service.d/10-skyarch.conf"
 
   # Where skyarch's own packages come from, once there is a public repository.
   install -Dm644 pacman/skyarch.conf "$pkgdir/etc/pacman.d/skyarch.conf"

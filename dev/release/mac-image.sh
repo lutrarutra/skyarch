@@ -180,10 +180,13 @@ settle() {
   ln -sfn ../usr/share/zoneinfo/UTC "$root/etc/localtime"
   ln -sfn ../run/systemd/resolve/stub-resolv.conf "$root/etc/resolv.conf"
 
-  # The same lines as first-boot writes with the new UUIDs. The first makes the file system as large as its partition.
+  # The same lines as first-boot writes with the new UUIDs, but for the 0 at the end of the second. The first makes the file
+  # system as large as its partition.
+  # 0: no check of the EFI partition at the first start. The check's unit hangs on the partition's old UUID, and the mount on
+  # the check: when first-boot changes that UUID, systemd would unmount /boot/efi, while GRUB's files are made anew.
   file /etc/fstab <<FSTAB
 UUID=$ROOT_UUID / ext4 rw,relatime,x-systemd.growfs 0 1
-UUID=$EFI_UUID /boot/efi vfat rw,relatime,fmask=0022,dmask=0022,codepage=437,iocharset=iso8859-1,shortname=mixed,errors=remount-ro    0 2
+UUID=$EFI_UUID /boot/efi vfat rw,relatime,fmask=0022,dmask=0022,codepage=437,iocharset=iso8859-1,shortname=mixed,errors=remount-ro    0 0
 FSTAB
 
   say "The first start"

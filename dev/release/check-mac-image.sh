@@ -126,6 +126,7 @@ check_system() {
 
   say "The disk"
   try "fstab has our two UUIDs" test "$(grep -cE "^UUID=($ROOT_UUID / ext4 .*x-systemd.growfs|$EFI_UUID /boot/efi vfat )" "$root/etc/fstab")" == 2
+  try "the EFI partition isn't checked at the first start, or it would be unmounted there" grep -qE '^UUID=[^ ]+ /boot/efi .* 0 0$' "$root/etc/fstab"
   none "names of asahi-alarm's disks" "$(grep -rlE "$THEIRS" "$root/etc" "$root/boot/grub" || true)"
   try "the kernel is there" test -s "$root/boot/vmlinuz-linux-asahi"
   found=$(chroot "$root" /usr/bin/env -i PATH=/usr/bin lsinitcpio /boot/initramfs-linux-asahi.img)

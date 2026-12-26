@@ -80,7 +80,7 @@ out=${2:-target/mac-trial}
 mkdir -p "$out"
 out=$(realpath "$out")
 
-for tool in qemu-system-aarch64 mkfs.vfat mcopy sfdisk debugfs unzip; do
+for tool in qemu-system-aarch64 mkfs.vfat mcopy sfdisk debugfs unzip dtc fdtput; do
   command -v "$tool" >/dev/null || stop "$tool isn't there. What is needed: docs/mac-image.md, Starting it"
 done
 code=${UEFI_CODE:-} vars=${UEFI_VARS:-} # else looked for here:
@@ -93,7 +93,7 @@ grep -q '"virtio-gpu-device"' <<<"$(qemu-system-aarch64 -machine virt -device he
   stop "this QEMU has no virtio-gpu-device: docs/mac-image.md, Starting it"
 
 rm -rf "${out:?}/esp"
-rm -f "${out:?}"/{disk,root,esp}.img "${out:?}"/monitor.{in,out,log} "${out:?}"/{report,console.log,firmware.log,qemu.log,pid} "${out:?}"/*.png
+rm -f "${out:?}"/{disk,root,esp}.img "${out:?}"/{plain,mac}.dtb "${out:?}"/monitor.{in,out,log} "${out:?}"/{report,console.log,firmware.log,qemu.log,pid} "${out:?}"/*.png
 cd "$out"
 echo "Unpacking ${zip##*/}"
 unzip -q "$zip" 'esp/*' root.img -d "$out"
@@ -114,17 +114,18 @@ if [[ -w /dev/kvm ]]; then
   done
   pin=(taskset -c "$(IFS=, && echo "${cpus[*]}")")
 else
-  echo "No KVM here (/dev/kvm): it is computed, which takes long, and too long for the graphical login."
+  echo "No KVM here (/dev/kvm): it is computed, which takes long. The window for the account gets more time than on a real computer."
   patience=10
   # Of the processors QEMU can compute, one that has pages of 16 KB.
   accel=(-accel "tcg,thread=multi" -cpu cortex-a76)
 fi
+partition=$(</proc/sys/kernel/random/uuid) # the EFI partition's own
 cat >trial.service <<UNIT
 [Unit]
 Description=Look whether the image works
 
 [Service]
-Environment=ROOT_UUID=$root EFI_UUID=$efi PATIENCE=$patience
+Environment=ROOT_UUID=$root EFI_UUID=$efi EFI_PARTITION=$partition PATIENCE=$patience
 ExecStart=/bin/bash /etc/skyarch-trial.sh
 UNIT
 debugfs -R 'cat /boot/grub/grub.cfg' root.img 2>/dev/null | sed 's/ loglevel=3 quiet$/ console=tty0 console=hvc0/' >grub.cfg
@@ -136,15 +137,28 @@ write $here/mac-trial.sh /etc/skyarch-trial.sh
 write trial.service /etc/systemd/system/skyarch-trial.service
 symlink /etc/systemd/system/multi-user.target.wants/skyarch-trial.service /etc/systemd/system/skyarch-trial.service
 COMMANDS
+if ((patience > 1)); then
+  # The window has ten seconds to its first picture before the text comes. Here that says nothing about the image.
+  debugfs -R 'cat /usr/lib/skyarch/login' root.img 2>/dev/null |
+    sed "s|/skyarch-login\" --greeter |/skyarch-login\" --first-ms $((100 * patience))000 --silence-ms $((10 * patience))000 --greeter |" >login
+  grep -q first-ms login || stop "/usr/lib/skyarch/login in the image isn't the one this script knows"
+  debugfs -w -f /dev/stdin root.img >>debugfs.log 2>&1 <<COMMANDS
+rm /usr/lib/skyarch/login
+write login /usr/lib/skyarch/login
+sif /usr/lib/skyarch/login mode 0100755
+COMMANDS
+  debugfs -R 'stat /usr/lib/skyarch/login' root.img 2>/dev/null | grep -q 'Mode: *0755' ||
+    stop "the login script couldn't be put into the copy: $(<debugfs.log)"
+fi
 debugfs -R 'stat /etc/systemd/system/multi-user.target.wants/skyarch-trial.service' root.img 2>/dev/null | grep -q symlink ||
   stop "the trial's files couldn't be put into the copy: $(<debugfs.log)"
 
 # The disk as Asahi's installer makes it, with 45 GB for Linux. The file only takes the room that is used.
 size=$(stat -c %s root.img)
 truncate -s $((1 + 500 + 45 * 1024 + 1))M disk.img
-sfdisk -q disk.img <<'TABLE'
+sfdisk -q disk.img <<TABLE
 label: gpt
-start=1MiB, size=500MiB, type=U, name="EFI - skyarch"
+start=1MiB, size=500MiB, type=U, uuid=$partition, name="EFI - skyarch"
 start=501MiB, size=45GiB, type=L, name="Root - skyarch"
 TABLE
 truncate -s 500M esp.img
@@ -163,10 +177,20 @@ echo "Its disk is ready ($((size >> 20)) MB of system)"
 
 cores=$(nproc)
 ((cores <= 4)) || cores=4
+machine=virt,gic-version=3,acpi=off
+computer=("${accel[@]}" -smp "$cores" -m 4G
+  -drive "if=pflash,format=raw,readonly=on,file=$code" -drive if=pflash,format=raw,file=vars.fd)
+# On a Mac, m1n1 says in the device tree which partition is its EFI partition. Asahi's scripts go by it.
+"${pin[@]}" qemu-system-aarch64 -machine "$machine,dumpdtb=plain.dtb" "${computer[@]}" -display none >qemu.log 2>&1 || true
+[[ -s plain.dtb ]] || rm -f "${out:?}/disk.img"
+[[ -s plain.dtb ]] || stop "QEMU didn't write its device tree: $(<qemu.log)"
+# Through dtc, as QEMU's file is a megabyte of mostly nothing.
+dtc -q -I dtb -O dtb -o mac.dtb plain.dtb
+fdtput -t s mac.dtb /chosen asahi,efi-system-partition "$partition"
+
 cat monitor.out >monitor.log &
 drain=$!
-"${pin[@]}" qemu-system-aarch64 -machine virt,gic-version=3,acpi=off "${accel[@]}" -smp "$cores" -m 4G \
-  -drive "if=pflash,format=raw,readonly=on,file=$code" -drive if=pflash,format=raw,file=vars.fd \
+"${pin[@]}" qemu-system-aarch64 -machine "$machine" -dtb mac.dtb "${computer[@]}" \
   -global virtio-mmio.force-legacy=false \
   -drive if=none,id=disk,format=raw,file=disk.img -device virtio-blk-device,drive=disk,bootindex=1 \
   -netdev user,id=net -device virtio-net-device,netdev=net -device virtio-rng-device \

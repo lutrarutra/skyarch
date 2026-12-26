@@ -12,15 +12,20 @@ on:
         description: Start it in a virtual computer as well (up to two hours, as GitHub's ARM computers have no KVM)
         type: boolean
         default: true
+      run:
+        description: To only try an image again, the number in the address of the run that made it, at most 5 days ago. Else empty
+        default: ""
 
 permissions:
   contents: read
+  actions: read # what another run made
 
 concurrency: mac-image
 
 jobs:
   image:
     name: Make and check it
+    if: ${{ !inputs.run }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 90
     steps:
@@ -68,7 +73,8 @@ jobs:
   try:
     name: Start it
     needs: image
-    if: inputs.try
+    # Also where none was to be made.
+    if: ${{ !cancelled() && (inputs.run || (inputs.try && needs.image.result == 'success')) }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 140
     steps:
@@ -80,12 +86,14 @@ jobs:
         with:
           name: skyarch-mac-image
           path: target/mac
+          run-id: ${{ inputs.run || github.run_id }}
+          github-token: ${{ github.token }}
 
       - name: QEMU
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache
           sudo apt-get update -qq
-          sudo apt-get install -qq --no-install-recommends qemu-system-arm qemu-efi-aarch64 dosfstools mtools unzip
+          sudo apt-get install -qq --no-install-recommends qemu-system-arm qemu-efi-aarch64 dosfstools mtools unzip device-tree-compiler
           [[ ! -e /dev/kvm ]] || sudo chmod a+rw /dev/kvm
 
       - run: dev/release/try-mac-image.sh target/mac/skyarch-mac-*.zip target/mac-trial

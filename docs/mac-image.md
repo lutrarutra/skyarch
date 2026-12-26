@@ -4,8 +4,8 @@ A whole skyarch for Macs with Apple Silicon (M1, M2), as the one zip that Asahi'
 is published at `r2.skyarch.ai`, with Arch Linux ARM and [asahi-alarm](https://asahi-alarm.org), and has what
 [`dev/mac/setup.sh`](../dev/mac/setup.sh) ends with, without what is for developing.
 
-State, 2026-12-26: the making and the check were run on an M1 Pro, in a folder and without root. **No image has been made on GitHub yet, and none has
-started**, neither in a virtual computer nor on a Mac: [What was tried](#what-was-tried).
+State, 2026-12-27: GitHub makes and checks the image, and it has started in a virtual computer there. **None has been installed on a Mac yet**:
+[What was tried](#what-was-tried).
 
 | File | What it does |
 |---|---|
@@ -49,11 +49,13 @@ asahi-alarm's, so both can be on one Mac.
 2. systemd makes the machine id.
 3. Asahi's `first-boot` gives both file systems new UUIDs, writes them into `/etc/fstab` and has GRUB's files made anew. If the Mac is switched off
    between the first and the last of that, a few seconds, GRUB finds the disk by the file `/etc/skyarch/first-start`.
+   `/boot/efi` has to stay mounted meanwhile. That is why its line in the image's `/etc/fstab` ends in 0, no check: with a check, systemd's mount depends on
+   the check, and the check on the partition's old UUID, so changing the UUID unmounted it. `first-boot` writes a 2 there, for all later starts.
 4. `skyarch-pacman-keys.service`: pacman's own key, and trust in Arch Linux ARM's, asahi-alarm's and skyarch's. Again at the next start if it was cut off.
 5. `skyarch-swapfile.service`: a swap file of 8 GB, if 33 GB are free. Not in the image, as `root.img` would be 8 GB larger, to write as well. Again at the
    next start if it was cut off; the account doesn't wait for it. To take it out: [mac.md](mac.md).
 6. `skyarch-first-start.service`: [the window](first-start.md) for language, Wi-Fi, time zone and account. It goes by the empty file
-   `/etc/skyarch/first-start`. **The published r1506 doesn't have it yet:** until the next release no image can be made, and the script and the check say so.
+   `/etc/skyarch/first-start`.
 
 The image has no user, root is locked, SSH is off, and systemd's own questions on a text console are too.
 
@@ -80,21 +82,25 @@ dev/release/try-mac-image.sh off target/mac-trial
 It needs, on a Mac with skyarch (Arch Linux ARM has no UEFI for QEMU, so that one is Arch's; pacman checks its signature):
 
 ```sh
-sudo pacman -S --needed qemu-system-aarch64 qemu-hw-display-virtio-gpu dosfstools mtools unzip
+sudo pacman -S --needed qemu-system-aarch64 qemu-hw-display-virtio-gpu dosfstools mtools unzip dtc
 sudo pacman -U https://geo.mirror.pkgbuild.com/extra/os/x86_64/edk2-aarch64-202611-1-any.pkg.tar.zst
 ```
 
 It looks at the first start, restarts, and looks at the second, which is the first with the new UUIDs: no failed units, the UUIDs, the size of the
-file system, swap, machine id, pacman's keys, that updates can be looked up, and that the first-start window is up. It takes photos of
+file system, swap, machine id, pacman's keys, that updates can be looked up, and that Hyprland has the first-start window on the screen. It takes photos of
 both; **look at them**, as it can't tell whether a picture is right.
 
 **The image's own kernel starts there.** Asahi's has pages of 16 KB, no ACPI, no driver for PCI of a virtual computer and
 none for its serial port, but it has virtio. So QEMU describes the computer with a device tree, and all devices are virtio-mmio. The one
 module that is needed to find the disk, `virtio_mmio`, is in the image's first initramfs. The next kernel update makes one without.
+Into the device tree the trial writes what m1n1 writes on a Mac: which partition is the EFI partition (`asahi,efi-system-partition`).
 To the copy, the trial adds its own script and unit and, for the first start, the kernel's messages on a console. All else is as in the zip.
 
-**On GitHub** its ARM computers are believed to have no KVM, so all is computed there, and slow. The window gives itself ten seconds before it turns to
-text, so there the trial accepts the questions as text and says so.
+**On GitHub** its ARM computers have no KVM, so all is computed there, and slow. The window has ten seconds to its first picture before the questions
+come as text. That was too short there, so without KVM the trial changes the copy's `/usr/lib/skyarch/login` to give it 1000 seconds. If it still
+draws nothing, the trial accepts the text, says so, and shows Hyprland's and the window's logs.
+
+**Only trying again:** *Run workflow* with the number of an earlier run in *run* starts that run's image with this commit's trial, and makes none.
 
 **What such a trial can't show:** anything of a Mac. Asahi's installer, m1n1 and U-Boot, the firmware from macOS, the disk's sectors of 4096 bytes,
 the GPU's driver (here the processor draws), the screen with its notch, keyboard, trackpad, Wi-Fi, Bluetooth, sound, sleep, battery, and a second system beside
@@ -111,4 +117,12 @@ On an M1 Pro, 2026-12-26, without root, QEMU or containers:
 - `try-mac-image.sh` with a stand-in for QEMU: the disk it makes, the files it adds, photos, typing, and that it fails when the trial says so.
 - The workflow with actionlint. Not with shellcheck.
 
-**Only a run can show** whether a container on GitHub allows the mounts, how long it takes, whether QEMU starts the kernel, and all that comes after.
+On GitHub:
+
+- r1506, 2026-12-26: made, checked, and both starts were as they have to be. By luck: the service for the swap file had systemd read `/etc/fstab` again just
+  after `first-boot` had written it, so the mount no longer depended on the old UUID. (From the order on the console and systemd's source; that run's
+  journal wasn't kept.)
+- r1531, 2026-12-26: made and checked. That service no longer did so, `/boot/efi` was unmounted at the first start, and `first-boot` failed.
+  In both runs the window drew nothing in its ten seconds.
+
+**Not yet run:** an image with the 0 in `/etc/fstab`, the device tree with the EFI partition, and the longer time for the window.
