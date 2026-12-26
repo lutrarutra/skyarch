@@ -9,6 +9,7 @@ Thank you for looking. For anything larger than a fix, please open an issue firs
 5. Open a pull request that says what changes for the person at the computer, and how you tried it.
 
 - **Try things in a virtual machine or a box** (`dev/own/box.sh`), not on the desktop you need. The tests need neither a model nor an account.
+- **Names:** the *system agent* drives skyarch from the search overlay; a *developer agent* is a third-party agent used for development ([docs/architecture.md](docs/architecture.md#the-two-agents-and-what-we-call-them)).
 - **Nothing private** in commits, logs or screenshots: no keys, names, addresses or Wi-Fi names.
 - **Material by others** (code, icons, logos, data) needs a license that allows it here, and a line in [THIRD-PARTY.md](THIRD-PARTY.md). Code under the
   GPL can only go into `skyarch-pkgd`.

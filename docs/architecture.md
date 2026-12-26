@@ -8,6 +8,23 @@ agent you talk to. It sees the screen and operates it. Keyboard and mouse always
 This document describes the components, where privileges sit, how the agent sees and acts, and how
 third-party agents plug in. Facts marked *to verify* are checked in M0 before anything depends on them.
 
+## The two agents, and what we call them
+
+The names go by what an agent does, not by which program it is.
+
+| Name | What it is | Which program |
+|---|---|---|
+| **System agent** | drives skyarch: it answers in the search overlay and uses the desktop | skyarch's own, or Claude Code, Codex, Pi, OpenCode or Antigravity in that role |
+| **Developer agent** | a third-party agent used for development: it programs, in a terminal, started with `<>` in the overlay | Claude Code, Codex, Pi, OpenCode or Antigravity |
+
+- One program can be both, also at the same time: Claude Code in the overlay is the system agent, and Claude Code from `<>` a developer agent.
+- "skyarch's own agent" is one of the programs that can be the system agent, not another word for it.
+- A developer agent knows nothing of the system agent's tools and skills, unless the person switches on "May use the desktop" for it.
+- Skills go by the same names: system skills for the system agent, developer skills for developer agents. Workflows are started by the person, with `/name`.
+
+Use these names in the interface, the documents and the website. Older texts say "coding agent" or "development agent" for the developer agent, and
+"desktop agent" for the system agent: change them when you touch them.
+
 ## Principles
 
 1. **Native, not glue.** Speak Wayland protocols, Hyprland IPC, AT-SPI and D-Bus directly. No
