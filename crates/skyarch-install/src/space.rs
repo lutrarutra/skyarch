@@ -489,7 +489,7 @@ pub fn format(
     finish::run(Command::new("mkfs.fat").args(["-F", "32"]).arg(&boot))?;
     let place = run.join("new");
     fs::create_dir_all(&place).map_err(|e| format!("{}: {e}", place.display()))?;
-    mounted(&boot, &place, "sync", || {
+    mounted(&boot, &place, "vfat", "sync", || {
         fs::copy(run.join(BEFORE), place.join(BEFORE))
             .map(|_| ())
             .map_err(|e| format!("Keeping the list of partitions: {e}"))
@@ -525,7 +525,7 @@ pub fn format(
         }
     };
     finish::run(Command::new("mkfs.btrfs").arg("-f").arg(&system))?;
-    mounted(&system, &place, "compress=zstd", || {
+    mounted(&system, &place, "btrfs", "compress=zstd", || {
         for (name, _) in SUBVOLUMES {
             let mut create = Command::new("btrfs");
             finish::run(create.args(["subvolume", "create"]).arg(place.join(name)))?;
@@ -536,7 +536,12 @@ pub fn format(
         // archinstall opens it itself.
         finish::patiently(|| finish::run(Command::new("cryptsetup").args(["close", OPEN_AS])))?;
     }
-    settle()
+    // archinstall mounts them without saying what they are, and asks lsblk: both read udev's list, which has to know.
+    finish::run(
+        Command::new("udevadm")
+            .args(["trigger", "--action=change", "--settle"])
+            .args([node(&made.boot), node(&made.root)]),
+    )
 }
 
 const OPEN_AS: &str = "root";
@@ -549,14 +554,17 @@ pub const SUBVOLUMES: [(&str, &str); 4] = [
     ("@pkg", "/var/cache/pacman/pkg"),
 ];
 
+/// `kind` is always said: `mount` (util-linux 2.42) takes it from udev's list, which right after `mkfs` still has the
+/// partition without one, and then tries whatever kinds the kernel has loaded.
 fn mounted(
     device: &Path,
     at: &Path,
+    kind: &str,
     options: &str,
     work: impl FnOnce() -> Result<(), String>,
 ) -> Result<(), String> {
     let mut mount = Command::new("mount");
-    finish::run(mount.args(["-o", options]).arg(device).arg(at))?;
+    finish::run(mount.args(["-t", kind, "-o", options]).arg(device).arg(at))?;
     let done = work();
     let closed = finish::patiently(|| finish::run(Command::new("umount").arg(at)));
     done.and(closed)

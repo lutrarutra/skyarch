@@ -14,7 +14,9 @@ use crate::disks::{self, Disk, Sources};
 use crate::medium::Medium;
 use crate::password::{self, Secrets};
 use crate::space::{self, Place};
-use crate::{Backend, archinstall, bus, device, finish, keys, nvidia, pretend, shown};
+use crate::{
+    Backend, archinstall, bus, device, finish, firmware, keys, nvidia, pretend, shown, table,
+};
 
 /// `archinstall`'s own mount point.
 pub const TARGET: &str = "/mnt";
@@ -392,7 +394,13 @@ fn install(
             }
             let made = space::make(disk, &answers.place, &run)?;
             device::cover_parts(&made.others)?;
-            space::format(disk, &made, passphrase.as_ref().map(|p| p.as_str()), &run)?;
+            space::format(disk, &made, passphrase.as_ref().map(|p| p.as_str()), &run).map_err(
+                |e| {
+                    format!(
+                        "skyarch's new partitions couldn't be made ready. Everything else on the disk is as it was. ({e})"
+                    )
+                },
+            )?;
             Some(made)
         };
         drop(passphrase);
@@ -410,6 +418,15 @@ fn install(
         if let Some(made) = &made {
             space::finished(disk, made, &run)?;
         }
+        // Last, as the system is whole without it.
+        let now = table::read(&disks::node(&disk.name), disk.sector)
+            .map_err(|e| format!("The disk's partitions can't be read again: {e:?}"))?;
+        let boot = match &made {
+            Some(made) => Some(&made.boot),
+            None => now.entries.iter().find(|entry| entry.kind == space::ESP),
+        };
+        let boot = boot.ok_or_else(|| "The partition to start from isn't there".to_owned())?;
+        firmware::start_from(disk, boot, &now.entries)?;
         Ok(())
     });
     // Also after a failure, so that the disk can be chosen again. Not being able to is no failure of

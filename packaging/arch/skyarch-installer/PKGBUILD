@@ -55,7 +55,7 @@ check() {
 
 package() {
   # Here and not above: building it needs none of them.
-  depends=(archinstall btrfs-progs cryptsetup dbus dosfstools gcc-libs glibc libxcrypt libxkbcommon networkmanager polkit skyarch
+  depends=(archinstall btrfs-progs cryptsetup dbus dosfstools efibootmgr gcc-libs glibc libxcrypt libxkbcommon networkmanager polkit skyarch
            systemd tzdata util-linux)
   cd skyarch
   install -Dm755 target/release/skyarch-installd "$pkgdir/usr/bin/skyarch-installd"

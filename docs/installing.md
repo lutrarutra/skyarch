@@ -180,10 +180,13 @@ The window, with the disclaimer that comes before the first question, and its an
 4. has `archinstall` lay out the disk (1 GiB boot, the rest btrfs with `@`, `@home`, `@log`, `@pkg`, in LUKS
    if asked; next to another system the partitions are there already, below), install the base and `skyarch-desktop`, create the user, and set up systemd-boot, zram and the
    language. With an NVIDIA card and its switch on, the driver too ([nvidia.md](nvidia.md));
-5. checks that the new system is there: package, user and password, `fstab`, boot entry, initramfs;
+5. checks that the new system is there: package, user and password, `fstab`, boot entry, initramfs, start program;
 6. copies the networks and the keyboard layout, names the boot entry, and unmounts and closes the disk. The last also
    after a failure, once `archinstall` and everything it started has ended. When the service itself is stopped or crashes,
    the mounts go with it, and `ExecStopPost=` has machined end `archinstall`'s container and closes the encryption, if the disk is still the same one.
+
+7. has the firmware start skyarch first (`firmware.rs`): one line for its partition, before all others. Lines of an earlier try, and of
+   partitions that this install erased, go. Then it reads the list again, and if the line isn't there, the install says so.
 
 **Next to another system** (`space.rs`, `table.rs`, `others.rs`) it is the same but for steps 3 and 4: [below](#next-to-another-system).
 
@@ -193,6 +196,12 @@ archiso's `/run/archiso`), so neither a test nor a service started by mistake ca
 **What needs the new system runs in the install's own mounts.** systemd itself doesn't see them, so nothing for the new system may be
 started through it. `archinstall` 4.5 does that with `arch-chroot -S`; a script on its PATH leaves out the `-S` (`chroot.rs`). Its other way,
 `systemd-nspawn` for the keymap, starts from those mounts and works. Look at both when a new version of `archinstall` fails.
+
+- `bootctl` takes the namespace of processes that `arch-chroot` makes for a container, and then writes lines for the firmware that lead nowhere
+  (partition 0, no UUID; systemd 263). That is why step 7 is ours.
+- `mount` without `-t` (util-linux 2.42) takes the kind of a file system from udev's list. Right after `mkfs` that list still has the partition
+  without one, and `mount` fails with whatever kind it tried last. So `space.rs` always says the kind, and has udev look again before
+  `archinstall` mounts the partitions.
 
 `archinstall` is used as a program with two JSON files, not with a profile of ours: a profile is a Python
 class, and all ours would do is install one package.
@@ -284,7 +293,7 @@ these side by side, each with its pictures of the screen, journals and `archinst
 | Trial | What it does |
 |---|---|
 | `start` | the start picture, the desktop, the installer's window, no failed units, online |
-| `erase` | the same, then installs on an empty drive with *Erase the whole drive*, beside a drive laid out like Windows'; compares that one before and after; starts the new system: start picture, login screen, signing in, desktop, no failed units, encryption or none, nothing of the medium left, updates from our address |
+| `erase` | the same, then installs on an empty drive with *Erase the whole drive*, beside a drive laid out like Windows'; compares that one before and after; starts the new system: start picture, login screen, signing in, desktop, no failed units, encryption or none, nothing of the medium left, updates from our address; and once more with firmware that has forgotten everything |
 | `erase --encrypt` | the same with encryption: a wrong passphrase at the start picture, then the right one |
 | `beside.py … windows --cut` | next to Windows, in the free space: the power goes in the middle of a first try, then it installs. Compares all of the others' partitions after each step; the start menu's entry starts the other system, once |
 | `beside.py … data --encrypt` | in place of the partition "Data", encrypted: the same without the cut, and the firmware still knows the other system |
@@ -293,6 +302,10 @@ these side by side, each with its pictures of the screen, journals and `archinst
 The new pages of the window and the service are only on a medium of packages that have them, so after a change of either, before it is
 published, start the workflow with *this commit's* packages. The trial's look for updates works with them too: what is published is older
 then, and pacman leaves what is newer alone.
+
+**A shorter way when only a part has changed:** `trials` takes the names of those to run, such as `["erase", "beside-linux"]`. With the packages *of the
+run below* and that run's number they aren't built again: enough when only the installer's service has changed, as that is always built from the commit. With *none* the medium
+of that run is tried again: for a change of the trials themselves.
 
 - **It goes through the window as a person does**, with keys on the virtual keyboard, and reads with `skyarch a11y` which control has the
   keyboard. If that fails, it says where, starts the install through the service's bus interface so that the rest is tried too, and
@@ -303,7 +316,7 @@ then, and pacman leaves what is newer alone.
   of it is on the medium. The system's journal also goes to a serial port, `medium-serial.log` and `installed-serial.log`: there also when that way is silent.
 - **Drives for more trials**: `dev/iso/disks.sh` makes files with partitions as Windows makes them (`windows`, with free room; `data`, with a second NTFS
   partition in its place) or a Linux (`linux`), and compares them (`sums`, `same`): the boot partition file by file, as an install may add
-  to it, all others byte by byte, but for those that are named. A new trial is a function in `trial.py`, or a kind in `beside.py`, and a line in the workflow.
+  to it, all others byte by byte, but for those that are named. A new trial is a function in `trial.py`, or a kind in `beside.py`, and a line and a name in the workflow.
 
 ## Not checked yet
 

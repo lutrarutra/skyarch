@@ -12,6 +12,7 @@ use rustix::mount::{UnmountFlags, unmount};
 use crate::answers::Answers;
 use crate::container;
 use crate::disks::{self, Disk, Sources};
+use crate::firmware;
 use crate::job::{Reporter, Stage, TARGET};
 use crate::medium::Medium;
 use crate::nvidia;
@@ -48,7 +49,11 @@ pub fn finish(
             .partitions
             .iter()
             .any(|part| part.what == "windows" || part.what == "locked");
-        let systems = others::systems(Path::new(FIRMWARE), made.neighbours(), has_windows);
+        let systems = others::systems(
+            Path::new(firmware::VARIABLES),
+            made.neighbours(),
+            has_windows,
+        );
         step(
             "The other systems in the boot menu",
             others::add(target, &systems),
@@ -58,9 +63,6 @@ pub fn finish(
     step("The networks", copy_networks(Path::new("/"), target))?;
     build_initramfs(target)
 }
-
-/// What the firmware knows, its list of systems too.
-const FIRMWARE: &str = "/sys/firmware/efi/efivars";
 
 /// What a finished system has and this one lacks.
 fn missing(target: &Path, user: &str) -> Option<&'static str> {
@@ -94,6 +96,11 @@ fn missing(target: &Path, user: &str) -> Option<&'static str> {
         Some("the boot menu's entry")
     } else if !has_entry("boot", &|name| name.starts_with("initramfs-")) {
         Some("the initramfs")
+    } else if !has_entry("boot/EFI/BOOT", &|name| {
+        // What firmware starts that has forgotten its list.
+        name.eq_ignore_ascii_case("BOOTX64.EFI")
+    }) {
+        Some("the start program")
     } else {
         None
     }
@@ -368,6 +375,7 @@ mod tests {
             ("etc/fstab", "# / x\nUUID=1 / btrfs rw 0 0\n", "fstab"),
             ("boot/loader/entries/a_linux.conf", "", "entry"),
             ("boot/initramfs-linux.img", "", "initramfs"),
+            ("boot/EFI/BOOT/BOOTX64.EFI", "", "start program"),
         ];
         for (path, content, lacks) in steps {
             let missing = missing(&dir.0, "ada").unwrap();

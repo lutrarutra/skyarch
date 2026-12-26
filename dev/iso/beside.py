@@ -21,7 +21,7 @@ import subprocess
 import time
 
 import trial
-from trial import HERE, TARGET, Machine, Stop, say
+from trial import DISK, HERE, TARGET, Machine, Stop, say
 
 ESP = 1
 # Of the drives that disks.sh makes: the other system's start file, how the firmware lists it, where skyarch goes, and the
@@ -33,8 +33,6 @@ KINDS = {
     "linux": ("/EFI/other/loader.efi", "Other Linux", "free", None),
 }
 OFF = "timeout 0\nauto-poweroff yes\ndefault auto-poweroff\n"
-# The drive in the virtual PC: the medium's stick may have come before it.
-DISK = f"$(readlink -f /dev/disk/by-id/ata-{TARGET}_TRIAL0)"
 
 
 def quiet(*command, **more):

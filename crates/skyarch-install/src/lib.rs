@@ -17,6 +17,7 @@ mod container;
 mod device;
 mod disks;
 mod finish;
+mod firmware;
 pub mod first;
 mod job;
 mod keys;

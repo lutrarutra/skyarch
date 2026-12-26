@@ -11,12 +11,15 @@ on:
         options:
           - as published
           - this commit's (built first, half an hour more)
+          - of the run below (its installer is still this commit's)
+          - none, the medium of the run below is tried again
+      run:
+        description: For the last two, the number in the address of a run that is at most 5 days old
       number:
         description: For another medium of the same packages, 2 or more (skyarch-pc-VERSION-2.iso); empty for the first
       trials:
-        description: Try it in virtual PCs
-        type: boolean
-        default: true
+        description: What to try in virtual PCs; [] for nothing
+        default: '["start", "erase", "erase-encrypted", "beside-windows", "in-place-of-data", "beside-linux"]'
       graphics:
         description: The virtual PCs' graphics; virgl has 3D
         type: choice
@@ -24,13 +27,14 @@ on:
 
 permissions:
   contents: read
+  actions: read # what another run made
 
 concurrency: iso-${{ github.ref }}
 
 jobs:
   packages:
     name: Packages
-    if: inputs.packages != 'as published'
+    if: startsWith(inputs.packages, 'this commit')
     uses: ./.github/workflows/packages.yml
     with:
       commit: ${{ github.sha }}
@@ -41,7 +45,7 @@ jobs:
     name: Build
     needs: packages
     # Also where no packages were to be built.
-    if: ${{ !cancelled() && needs.packages.result != 'failure' }}
+    if: ${{ !cancelled() && needs.packages.result != 'failure' && !startsWith(inputs.packages, 'none') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -55,6 +59,8 @@ jobs:
         with:
           name: packages-x86_64
           path: target/packages
+          run-id: ${{ startsWith(inputs.packages, 'of the run') && inputs.run || github.run_id }}
+          github-token: ${{ github.token }}
 
       - name: Make room
         run: |
@@ -95,20 +101,16 @@ jobs:
           retention-days: 5
 
   try:
-    name: Try ${{ matrix.name }}
+    name: Try ${{ matrix.trial }}
     needs: build
-    if: ${{ !cancelled() && inputs.trials && needs.build.result == 'success' }}
+    if: >-
+      ${{ !cancelled() && inputs.trials != '[]' &&
+      (needs.build.result == 'success' || startsWith(inputs.packages, 'none')) }}
     strategy:
       fail-fast: false
       matrix:
-        # Another trial is a line here, for a program of dev/iso, and a function there.
-        include:
-          - { name: start, program: trial.py, trial: start }
-          - { name: erase, program: trial.py, trial: erase }
-          - { name: erase-encrypted, program: trial.py, trial: erase --encrypt }
-          - { name: beside-windows, program: beside.py, trial: windows --cut }
-          - { name: in-place-of-data, program: beside.py, trial: data --encrypt }
-          - { name: beside-linux, program: beside.py, trial: linux }
+        # Another trial is a name in the list above, a line below at "Try it", and a function in a program of dev/iso.
+        trial: ${{ fromJSON(inputs.trials) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 130
     steps:
@@ -137,22 +139,31 @@ jobs:
         with:
           name: iso
           path: target/iso
+          run-id: ${{ startsWith(inputs.packages, 'none') && inputs.run || github.run_id }}
+          github-token: ${{ github.token }}
 
       - name: Try it
         timeout-minutes: 110 # before the job's, so that what there is by then is kept
         env:
-          PROGRAM: ${{ matrix.program }}
           TRIAL: ${{ matrix.trial }}
           GRAPHICS: ${{ inputs.graphics }}
         run: |
           (cd target/iso && sha256sum -c ./*.sha256)
-          read -ra trial <<<"$TRIAL"
-          python3 "dev/iso/$PROGRAM" target/iso/*.iso target/trial "${trial[@]}" --graphics "$GRAPHICS"
+          case $TRIAL in
+            start) trial=(trial.py start) ;;
+            erase) trial=(trial.py erase) ;;
+            erase-encrypted) trial=(trial.py erase --encrypt) ;;
+            beside-windows) trial=(beside.py windows --cut) ;;
+            in-place-of-data) trial=(beside.py data --encrypt) ;;
+            beside-linux) trial=(beside.py linux) ;;
+            *) echo "There is no trial $TRIAL" >&2 && exit 1 ;;
+          esac
+          python3 "dev/iso/${trial[0]}" target/iso/*.iso target/trial "${trial[@]:1}" --graphics "$GRAPHICS"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: trial-${{ matrix.name }}
+          name: trial-${{ matrix.trial }}
           # Without the drives, which stay when it was ended from outside.
           path: |
             target/trial

@@ -39,6 +39,8 @@ INSTALLER = "ai.skyarch.Install1 /ai/skyarch/Install1 ai.skyarch.Install1"
 # Where on the disk skyarch goes: the installer's word for it and the card's name. Any other place is a partition's title.
 PLACES = {"free": "Use the free space", "disk": "Erase the whole disk"}
 ONE = "Use one partition"
+# The drive that is installed on, in the virtual PC: the medium's stick may have come before it.
+DISK = f"$(readlink -f /dev/disk/by-id/ata-{TARGET}_TRIAL0)"
 WORDS = {" ": "spc", "\n": "ret", "-": "minus", ".": "dot", "/": "slash"}
 
 
@@ -274,10 +276,14 @@ class Trial:
         for folder in ("/usr/share/OVMF", "/usr/share/edk2/x64"):
             for code, variables in (("OVMF_CODE_4M.fd", "OVMF_VARS_4M.fd"), ("OVMF_CODE.4m.fd", "OVMF_VARS.4m.fd")):
                 if pathlib.Path(folder, code).exists():
-                    self.firmware = pathlib.Path(folder, code)
-                    shutil.copy(pathlib.Path(folder, variables), self.out / "firmware.fd")
+                    self.firmware, self.variables = pathlib.Path(folder, code), pathlib.Path(folder, variables)
+                    self.forget()
                     return
         raise Stop("OVMF isn't here (ovmf, edk2-ovmf)")
+
+    def forget(self):
+        """The firmware knows nothing of any system, as when it is new."""
+        shutil.copy(self.variables, self.out / "firmware.fd")
 
     # What is said.
 
@@ -346,6 +352,10 @@ class Trial:
                 meanwhile()
             if self.machine.answer(0, 0.2):
                 return "yes"
+            # What the firmware says is little, and the journal soon much.
+            said = self.machine.serial.read_bytes()[:20000] if self.machine.serial.exists() else b""
+            if b"UEFI Interactive Shell" in said and b"systemd[1]" not in said:
+                return "shell"
             return "silent" if self.lit and time.monotonic() - self.lit > 45 else None
 
         up = self.wait("the start ended", 300, answers, name, every=0.1)
@@ -361,6 +371,9 @@ class Trial:
             time.sleep(2)
         self.picture(f"{name}-stuck")
         said = self.machine.serial.read_text(errors="replace")
+        if up == "shell":
+            lines = [line for line in re.sub("\x1b\\[[0-9;=]*[A-Za-z]", "", said).splitlines() if "BdsDxe" in line]
+            raise Stop(f"{name}: the firmware found nothing to start:\n" + "\n".join(lines))
         if "systemd[1]" in said:
             lines = [line for line in said.splitlines() if re.search("skyarch-trial|virtio|vport|credential", line, re.I)]
             say(f"{self.machine.serial.name} has the journal. On the trial's way in:\n" + "\n".join(lines[-30:])[-4000:])
@@ -559,6 +572,7 @@ class Trial:
         wrong = m.run("journalctl -b --no-pager -o cat | grep -E "
                       "'arch-chroot-[0-9]+_mnt.service|^Failed to run|^Error generating initramfs' || true")
         self.check("nothing went wrong on the way", wrong == "", wrong or m.said)
+        self.firmware_list()
         self.logs("medium")
         try:
             if by_window:
@@ -570,6 +584,24 @@ class Trial:
         except Stop:
             pass  # It was that quick.
         self.gone("the computer restarts")
+
+    def firmware_list(self):
+        """After an install: the firmware starts skyarch first, from the partition that is there."""
+        m = self.machine
+        said = m.run("efibootmgr -v") or m.said
+        (self.out / "medium-firmware.txt").write_text(said)
+        # Another system's partition to start from comes before skyarch's.
+        parts = m.run(f"lsblk -nro PARTUUID,PARTTYPE {DISK} | grep -i c12a7328-f81f-11d2-ba4b-00a0c93ec93b") or ""
+        ours = parts.split("\n")[-1].split(" ")[0].lower()
+        order = re.search(r"^BootOrder: (\w+)", said, re.M)
+        first = re.search(rf"^Boot{order[1]}.*", said, re.M) if order else None
+        lines = [line.lower() for line in said.splitlines() if "systemd-boot" in line.lower()]
+        self.check(
+            "the firmware will start skyarch, from its partition",
+            bool(ours and first and ours in first[0].lower() and "systemd-bootx64.efi" in first[0].lower()),
+            f"{ours}\n{said}",
+        )
+        self.check("it has one line for skyarch, and none that leads nowhere", len(lines) == 1 and "00000000-0000" not in said, said)
 
     # The installed system.
 
@@ -725,6 +757,12 @@ def erase(trial, options):
         same = subprocess.run([HERE / "disks.sh", "same", before, beside], stderr=subprocess.PIPE, text=True)
         trial.check("the other drive is as it was", same.returncode == 0, same.stderr)
     trial.installed(drives, options.encrypt)
+    if not options.encrypt:
+        trial.forget()
+        trial.start("forgotten", drives)
+        trial.check("it starts also when the firmware has forgotten it", True)
+        trial.machine.begin("systemctl poweroff")
+        trial.gone("it shuts down again")
 
 
 def arguments(description, name, choices):

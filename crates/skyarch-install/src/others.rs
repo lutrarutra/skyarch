@@ -11,6 +11,7 @@ use std::io;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
+use crate::firmware::{self, Line};
 use crate::space::ESP;
 use crate::table::Entry;
 
@@ -32,19 +33,8 @@ pub fn systems<'a>(
     has_windows: bool,
 ) -> Vec<System> {
     let neighbours: Vec<&Entry> = neighbours.collect();
-    let mut names: Vec<_> = fs::read_dir(variables)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|file| is_boot_option(&file.file_name().to_string_lossy()))
-        .map(|file| file.path())
-        .collect();
-    names.sort();
     let mut systems: Vec<System> = Vec::new();
-    for system in names
-        .iter()
-        .filter_map(|path| option(&fs::read(path).ok()?))
-    {
+    for system in firmware::lines(variables).into_iter().filter_map(system) {
         let is_here = neighbours.iter().any(|entry| entry.uuid == system.uuid);
         let is_new = (systems.iter()).all(|s| (&s.uuid, &s.file) != (&system.uuid, &system.file));
         if is_here && is_new {
@@ -63,36 +53,15 @@ pub fn systems<'a>(
     systems
 }
 
-/// `Boot0001-8be4df61-93ca-11d2-aa0d-00e098032b8c`.
-fn is_boot_option(name: &str) -> bool {
-    let number = name
-        .strip_prefix("Boot")
-        .and_then(|rest| rest.strip_suffix("-8be4df61-93ca-11d2-aa0d-00e098032b8c"));
-    number.is_some_and(|n| n.len() == 4 && n.chars().all(|c| c.is_ascii_hexdigit()))
-}
-
-/// A boot option of the firmware (UEFI 2.10, 3.1.3 `EFI_LOAD_OPTION`) that starts a file on a partition. After
-/// the 4 bytes with the variable's attributes that efivarfs puts before each.
-fn option(bytes: &[u8]) -> Option<System> {
-    let option = bytes.get(4..)?;
-    let is_active = option.first()? & 1 == 1;
-    let paths = usize::from(u16::from_le_bytes([*option.get(4)?, *option.get(5)?]));
-    let (title, used) = text(option.get(6..)?)?;
-    let mut paths = option.get(6 + used..)?.get(..paths)?;
-    let (mut uuid, mut file) = (None, None);
-    while let [kind, sub, low, high, rest @ ..] = paths {
-        let length = usize::from(u16::from_le_bytes([*low, *high]));
-        let content = rest.get(..length.checked_sub(4)?)?;
-        match (kind, sub) {
-            // A partition: of a GPT (2), known by its UUID (2).
-            (4, 1) if content.get(36..38) == Some(&[2, 2]) => uuid = guid(content.get(20..36)?),
-            (4, 4) => file = Some(text(content)?.0.replace('\\', "/")),
-            (0x7f, _) => break,
-            _ => {}
-        }
-        paths = &rest[length - 4..];
-    }
-    let file = file?;
+/// What a line of the firmware's list starts, if it can be told to the hook.
+fn system(line: Line) -> Option<System> {
+    let Line {
+        title,
+        uuid,
+        file,
+        is_active,
+        ..
+    } = line;
     // It goes onto the kernel's line.
     let is_plain = |c: char| c.is_ascii_alphanumeric() || "/._-".contains(c);
     if !is_active || !file.starts_with('/') || !file.chars().all(is_plain) {
@@ -108,36 +77,7 @@ fn option(bytes: &[u8]) -> Option<System> {
             title.trim().to_owned()
         }
     };
-    Some(System {
-        title,
-        uuid: uuid?,
-        file,
-    })
-}
-
-/// UTF-16 up to its end, and how many bytes that was.
-fn text(bytes: &[u8]) -> Option<(String, usize)> {
-    let units = bytes
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|unit| u16::from_le_bytes(*unit));
-    let letters: Vec<u16> = units.take_while(|unit| *unit != 0).collect();
-    let used = 2 * (letters.len() + 1);
-    (used <= bytes.len()).then(|| (String::from_utf16_lossy(&letters), used))
-}
-
-/// As it is written: the first three groups are stored backwards.
-fn guid(bytes: &[u8]) -> Option<String> {
-    let order = [3, 2, 1, 0, 5, 4, 7, 6, 8, 9, 10, 11, 12, 13, 14, 15];
-    let mut uuid = String::new();
-    for (n, at) in order.into_iter().enumerate() {
-        if [4, 6, 8, 10].contains(&n) {
-            uuid.push('-');
-        }
-        uuid += &format!("{:02x}", bytes.get(at)?);
-    }
-    Some(uuid)
+    Some(System { title, uuid, file })
 }
 
 /// Puts them into the new system's start menu, and the hook that starts them into its initramfs, which has to be
@@ -205,37 +145,9 @@ pub fn add(target: &Path, systems: &[System]) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::firmware::tests::{Variables, stored};
     use std::path::PathBuf;
     use std::process::{Command, Stdio};
-
-    const GLOBAL: &str = "8be4df61-93ca-11d2-aa0d-00e098032b8c";
-
-    fn wide(text: &str) -> Vec<u8> {
-        (text.encode_utf16().chain([0]))
-            .flat_map(u16::to_le_bytes)
-            .collect()
-    }
-
-    /// As firmware stores it; the partition's UUID is all `digit`.
-    fn stored(title: &str, digit: u8, file: &str) -> Vec<u8> {
-        let mut disk = vec![4, 1, 42, 0];
-        disk.extend([1, 0, 0, 0]);
-        disk.extend([0; 16]);
-        disk.extend([digit * 0x11; 16]);
-        disk.extend([2, 2]);
-        let file = wide(file);
-        let mut paths = disk;
-        paths.extend([4, 4]);
-        paths.extend((4 + file.len() as u16).to_le_bytes());
-        paths.extend(file);
-        paths.extend([0x7f, 0xff, 4, 0]);
-        let mut all = vec![7, 0, 0, 0, 1, 0, 0, 0];
-        all.extend((paths.len() as u16).to_le_bytes());
-        all.extend(wide(title));
-        all.extend(paths);
-        all.extend(b"WINDOWS\0 more");
-        all
-    }
 
     fn entry(digit: char, kind: &str) -> Entry {
         let x = |n| digit.to_string().repeat(n);
@@ -268,10 +180,8 @@ mod tests {
 
     #[test]
     fn the_firmwares_systems_on_the_drive_are_found() {
-        let dir = dir("firmware");
-        let put = |number: &str, bytes: &[u8]| {
-            fs::write(dir.0.join(format!("Boot{number}-{GLOBAL}")), bytes).unwrap();
-        };
+        let dir = Variables::new("systems");
+        let put = |number: &str, bytes: &[u8]| dir.put(number, bytes);
         put(
             "0000",
             &stored(
