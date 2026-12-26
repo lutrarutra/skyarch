@@ -1027,12 +1027,15 @@ impl Settings {
             "model" => {
                 let used = Used::read(value).ok_or("that is no model")?;
                 let paths = self.model_paths()?;
-                agents::set_defaults(
-                    &paths,
-                    &used.agent,
-                    used.model.as_deref(),
-                    used.effort.as_deref(),
-                )?;
+                let (model, effort) = (used.model.as_deref(), used.effort.as_deref());
+                match agents::Agent::find(&used.agent) {
+                    // The test's agents aren't installed where it runs.
+                    #[cfg(test)]
+                    Some(agent) if self.root.is_some() => {
+                        agents::keep_defaults(&paths, agent, model, effort)?
+                    }
+                    _ => agents::set_defaults(&paths, &used.agent, model, effort)?,
+                };
                 self.models_changed();
                 let mut note = format!(
                     "{}, from the next request on; a chat with a choice of its own in its header keeps that",

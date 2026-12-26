@@ -241,7 +241,16 @@ pub fn set_defaults(
     model: Option<&str>,
     effort: Option<&str>,
 ) -> Result<&'static Agent> {
-    let agent = usable(paths, id)?;
+    keep_defaults(paths, usable(paths, id)?, model, effort)
+}
+
+/// [`set_defaults`] without a look at whether the agent is installed, which the user's folders say, not `paths`.
+pub fn keep_defaults(
+    paths: &Paths,
+    agent: &'static Agent,
+    model: Option<&str>,
+    effort: Option<&str>,
+) -> Result<&'static Agent> {
     if !agent.is_harness()
         && let Some(model) = model
     {
