@@ -1,0 +1,128 @@
+From e8fd73b278b0b4756e914bde87f59af31f8e6fcf Mon Sep 17 00:00:00 2001
+From: lutrarutra <lutrarutra@pm.me>
+Date: Mon, 21 Dec 2026 20:55:11 +0100
+Subject: [PATCH] window: don't suspend render_unfocused windows
+
+A window on a workspace no monitor shows is sent the xdg suspended state,
+whatever its render_unfocused. Clients stop drawing while suspended (kitty
+reads it as occlusion), so the frames render_unfocused sends them produce
+nothing new, and a capture of the window shows its last picture.
+
+Keep render_unfocused windows unsuspended, re-evaluate the suspended state
+when rules change, and make setprop render_unfocused take effect: it set
+the value without adding the window to the renderer's list, and unsetting
+it left the window there.
+---
+ src/config/shared/actions/ConfigActions.cpp          |  6 ++++++
+ src/desktop/rule/windowRule/WindowRuleApplicator.cpp |  2 ++
+ src/desktop/state/GlobalWindowController.cpp         |  7 +++++++
+ src/desktop/view/window/Window.cpp                   |  3 ++-
+ src/render/Renderer.cpp                              | 12 +++---------
+ 5 files changed, 20 insertions(+), 10 deletions(-)
+
+diff --git a/src/config/shared/actions/ConfigActions.cpp b/src/config/shared/actions/ConfigActions.cpp
+index 3ae9a54..c2988a0 100644
+--- a/src/config/shared/actions/ConfigActions.cpp
++++ b/src/config/shared/actions/ConfigActions.cpp
+@@ -962,6 +962,12 @@ ActionResult Actions::setProp(const std::string& PROP, const std::string& VAL, s
+     if (PROP == "no_vrr")
+         Config::monitorRuleMgr()->ensureVRR();
+ 
++    if (PROP == "render_unfocused") {
++        if (PWINDOW->m_ruleApplicator->renderUnfocused().valueOrDefault())
++            g_pHyprRenderer->addWindowToRenderUnfocused(PWINDOW);
++        Desktop::globalWindowController()->updateSuspendedStates();
++    }
++
+     for (auto const& m : State::monitorState()->monitors()) {
+         if (m->m_activeWorkspace)
+             m->m_activeWorkspace->space()->recalculate();
+diff --git a/src/desktop/rule/windowRule/WindowRuleApplicator.cpp b/src/desktop/rule/windowRule/WindowRuleApplicator.cpp
+index b198ae4..832a0bd 100644
+--- a/src/desktop/rule/windowRule/WindowRuleApplicator.cpp
++++ b/src/desktop/rule/windowRule/WindowRuleApplicator.cpp
+@@ -4,6 +4,7 @@
+ #include "../utils/SetUtils.hpp"
+ #include "../../view/window/Window.hpp"
+ #include "../../view/window/WindowPresentation.hpp"
++#include "../../state/GlobalWindowController.hpp"
+ #include "../../types/OverridableVar.hpp"
+ #include "../../../event/EventBus.hpp"
+ #include "../../../helpers/MiscFunctions.hpp"
+@@ -638,6 +639,7 @@ void CWindowRuleApplicator::propertiesChanged(std::underlying_type_t<eRuleProper
+     m_window->updateWindowData();
+     m_window->presentation().updateDecorations();
+     m_window->presentation().refreshValues();
++    Desktop::globalWindowController()->updateSuspendedStates();
+ 
+     if (needsRelayout)
+         g_pDecorationPositioner->forceRecalcFor(m_window.lock());
+diff --git a/src/desktop/state/GlobalWindowController.cpp b/src/desktop/state/GlobalWindowController.cpp
+index 27e4d54..d9dfdc2 100644
+--- a/src/desktop/state/GlobalWindowController.cpp
++++ b/src/desktop/state/GlobalWindowController.cpp
+@@ -31,6 +31,13 @@ void CGlobalWindowController::updateSuspendedStates() const {
+         if (!w->mapped())
+             continue;
+ 
++        // a render_unfocused window must keep thinking it's shown, or the client stops drawing
++        // and the frames render_unfocused asks for show nothing new
++        if (w->m_ruleApplicator->renderUnfocused().valueOrDefault()) {
++            w->setSuspended(false);
++            continue;
++        }
++
+         w->setSuspended(w->isHidden() || !w->m_workspace || !w->m_workspace->visible());
+     }
+ }
+diff --git a/src/desktop/view/window/Window.cpp b/src/desktop/view/window/Window.cpp
+index 14bf65a..fa1cf19 100644
+--- a/src/desktop/view/window/Window.cpp
++++ b/src/desktop/view/window/Window.cpp
+@@ -616,7 +616,8 @@ void CWindow::setHidden(bool hidden) {
+     if (hidden && Desktop::focusState()->window() == m_self)
+         Desktop::focusState()->window().reset();
+ 
+-    setSuspended(hidden);
++    // a render_unfocused window must keep thinking it's shown
++    setSuspended(hidden && !m_ruleApplicator->renderUnfocused().valueOrDefault());
+ }
+ 
+ bool CWindow::isHidden() const {
+diff --git a/src/render/Renderer.cpp b/src/render/Renderer.cpp
+index 4bbb606..e12623a 100644
+--- a/src/render/Renderer.cpp
++++ b/src/render/Renderer.cpp
+@@ -190,16 +190,13 @@ IHyprRenderer::IHyprRenderer() {
+         [this](SP<CEventLoopTimer> self, void* data) {
+             static auto PFPS = CConfigValue<Config::INTEGER>("misc:render_unfocused_fps");
+ 
++            // drop windows that are gone, or whose render_unfocused was unset since (set_prop, a rule no longer matching)
++            std::erase_if(m_renderUnfocused, [](const auto& e) { return !e || !e->m_ruleApplicator->renderUnfocused().valueOr(false); });
++
+             if (m_renderUnfocused.empty())
+                 return;
+ 
+-            bool dirty = false;
+             for (auto& w : m_renderUnfocused) {
+-                if (!w) {
+-                    dirty = true;
+-                    continue;
+-                }
+-
+                 if (!w->wlSurface() || !w->wlSurface()->resource() || shouldRenderWindow(w.lock()))
+                     continue;
+ 
+@@ -211,9 +208,6 @@ IHyprRenderer::IHyprRenderer() {
+                     nullptr);
+             }
+ 
+-            if (dirty)
+-                std::erase_if(m_renderUnfocused, [](const auto& e) { return !e || !e->m_ruleApplicator->renderUnfocused().valueOr(false); });
+-
+             if (!m_renderUnfocused.empty())
+                 m_renderUnfocusedTimer->updateTimeout(std::chrono::milliseconds(1000 / *PFPS));
+         },
+-- 
+2.47.3
+

@@ -1,0 +1,21 @@
+[package]
+name = "skyarch-gateway"
+description = "The way from an agent to a model that the person has a key for: the agent never sees the key"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+homepage.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+httparse = "1.10"
+rustix = { version = "1.1.6", features = ["event", "net", "process"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+rustls-platform-verifier = "0.7"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+subtle = "2.6"

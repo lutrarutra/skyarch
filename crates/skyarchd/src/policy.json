@@ -1,0 +1,407 @@
+{
+  "about": "skyarch's policy floor: what the agent may do on its own, what needs the person's approval, and what it never does. A rule applies when every condition it gives holds; an action gets the highest tier of the rules that apply, and tier 0 (none) when none do. Tiers: confirm (1) is approved by voice or physically, physical (2) only by a physical key press, refuse is never done. Control names match whole words, case ignored; for a key press, the focused control's name counts only when the key activates it (Enter, Space). `keys_except` holds for any key pressed that is not in its list, where `character` is every key that types one, alone or with Shift, and `shortcut` every key that applications have commands for: a function key or a character with Ctrl, but for those that change what has the focus or something selected, and those that quit or close something; `keys_followed` for a key of its list with another pressed after it, and `keys_followed_except` for a key that isn't in its list with another pressed after it that isn't in `keys_after_except`. `buttons` are those of the mouse a click or drag presses. `field` is what is known of the control text and keys go to, and `takes` what that control takes: `unknown`, `no_text`, `one_line` or `lines`. `goes_on_after_newline` holds for typed text with anything after its first newline. `quiet` holds where a window of Firefox's that isn't the active one never says what has the focus. `after_escape` holds for keys and text sent within a second of the agent's own Escape there. `fresh` holds in a window the request has just launched and done nothing in. `control_characters` holds for typed text with any but newline and tab. `invisible_characters` holds for typed text with any that shows nothing or turns the text round. `idle` holds for a terminal that is closed where surely nothing runs. `around` is what is known of the words about a control that only says yes (OK): `unread`, `risky` where they speak of something that a rule with `in_text` names, in any form of its `names` or with one of the parts that `in_text` lists, or `harmless`. `except_names` are names that a rule leaves out though a phrase of `names` is in them. The target `nowhere` is a place of which not even the window is known. `own` holds for a command that uses skyarch's own controls. `new_app` holds for starting an app whose entry the user could be shown and hasn't agreed to yet: one that no package manager put there. See docs/architecture.md, Safety policy.",
+  "rules": [
+    {
+      "tier": "refuse",
+      "why": "it is skyarch's own shell",
+      "actions": ["click", "drag", "activate", "type", "key", "close", "arrange"],
+      "target": "shell"
+    },
+    {
+      "tier": "refuse",
+      "why": "it is skyarch's own window",
+      "actions": ["click", "drag", "activate", "type", "key", "close", "arrange"],
+      "apps": ["ai.skyarch.Shell"]
+    },
+    {
+      "tier": "physical",
+      "why": "typing into a password field",
+      "actions": ["type"],
+      "roles": ["password text"]
+    },
+    {
+      "tier": "physical",
+      "why": "typing into a password field",
+      "actions": ["key"],
+      "roles": ["password text"],
+      "quiet": false
+    },
+    {
+      "tier": "physical",
+      "why": "typing into a password field",
+      "actions": ["key"],
+      "roles": ["password text"],
+      "quiet": true,
+      "keys_except": ["pageup", "pagedown", "home", "end", "up", "down", "left", "right", "escape"]
+    },
+    {
+      "tier": "physical",
+      "why": "it can't be told which field gets the text, and it may be a password field; the text is added to what an unknown field holds",
+      "actions": ["type"],
+      "except_categories": ["TerminalEmulator"],
+      "field": ["maybe_password"]
+    },
+    {
+      "tier": "physical",
+      "why": "it can't be told what gets the keys, and it may be a password field",
+      "actions": ["key"],
+      "except_categories": ["TerminalEmulator"],
+      "field": ["maybe_password"],
+      "quiet": false
+    },
+    {
+      "tier": "physical",
+      "why": "it can't be told what gets the keys, and it may be a password field",
+      "actions": ["key"],
+      "except_categories": ["TerminalEmulator"],
+      "field": ["maybe_password"],
+      "quiet": true,
+      "keys_except": ["pageup", "pagedown", "home", "end", "up", "down", "left", "right", "escape"]
+    },
+    {
+      "tier": "physical",
+      "why": "it can't be told whether that is a password prompt or gets a command",
+      "actions": ["type", "key"],
+      "categories": ["TerminalEmulator"],
+      "field": ["maybe_prompt"]
+    },
+    {
+      "tier": "refuse",
+      "why": "it can't be told whether that is a password prompt or gets a command, and a newline is Enter there: type the text without it, look at what is there, then press enter with the key action",
+      "actions": ["type"],
+      "categories": ["TerminalEmulator"],
+      "field": ["maybe_prompt"],
+      "typed": ["\n"]
+    },
+    {
+      "tier": "refuse",
+      "why": "it can't be told whether that is a password prompt or gets a command, and that key may end what is typed there: press up to that key, look at what is there, then press the rest as an action of its own",
+      "actions": ["key"],
+      "categories": ["TerminalEmulator"],
+      "field": ["maybe_prompt"],
+      "keys_followed_except": ["character", "backspace", "ctrl+u", "ctrl+w"],
+      "keys_after_except": []
+    },
+    {
+      "tier": "confirm",
+      "why": "its application tells nothing of its fields, so it may be a password field; the text is added to what an unknown field holds",
+      "actions": ["type"],
+      "except_categories": ["TerminalEmulator"],
+      "field": ["no_tree"]
+    },
+    {
+      "tier": "confirm",
+      "why": "its application tells nothing of what gets the keys, and it may be a password field",
+      "actions": ["key"],
+      "except_categories": ["TerminalEmulator"],
+      "field": ["no_tree"],
+      "keys_except": ["pageup", "pagedown", "home", "end", "up", "down", "left", "right", "tab", "shift+tab", "escape"]
+    },
+    {
+      "tier": "confirm",
+      "why": "it can't be told which field gets the text, and the Enter at its end may send it",
+      "actions": ["type"],
+      "except_categories": ["TerminalEmulator"],
+      "field": ["untold"],
+      "typed": ["\n"]
+    },
+    {
+      "tier": "confirm",
+      "why": "it can't be told what gets the key, which may send or delete something",
+      "actions": ["key"],
+      "except_categories": ["TerminalEmulator"],
+      "field": ["untold"],
+      "keys": [
+        "enter", "ctrl+enter", "shift+enter", "alt+enter", "super+enter", "ctrl+shift+enter", "space",
+        "delete", "shift+delete", "f8"
+      ]
+    },
+    {
+      "tier": "physical",
+      "why": "it can run a command in a terminal",
+      "actions": ["key"],
+      "categories": ["TerminalEmulator"],
+      "keys_except": [
+        "character",
+        "left", "right", "up", "down", "home", "end", "pageup", "pagedown", "ctrl+left", "ctrl+right",
+        "backspace", "delete", "tab", "shift+tab", "escape",
+        "ctrl+a", "ctrl+e", "ctrl+u", "ctrl+k", "ctrl+w", "ctrl+l", "ctrl+c"
+      ]
+    },
+    {
+      "tier": "physical",
+      "why": "it can run a command in a terminal",
+      "actions": ["key"],
+      "categories": ["TerminalEmulator"],
+      "keys_followed": ["escape"]
+    },
+    {
+      "tier": "physical",
+      "why": "right after Escape it is Alt with that key, which can run a command in a terminal",
+      "actions": ["key", "type"],
+      "categories": ["TerminalEmulator"],
+      "after_escape": true
+    },
+    {
+      "tier": "physical",
+      "why": "running a command in a terminal",
+      "actions": ["type"],
+      "categories": ["TerminalEmulator"],
+      "typed": ["\n", "\r"]
+    },
+    {
+      "tier": "physical",
+      "why": "closing a terminal ends what runs in it",
+      "actions": ["close"],
+      "categories": ["TerminalEmulator"],
+      "idle": false
+    },
+    {
+      "tier": "physical",
+      "why": "a middle click pastes what is selected, which can run a command in a terminal",
+      "actions": ["click", "drag"],
+      "categories": ["TerminalEmulator"],
+      "buttons": ["middle"]
+    },
+    {
+      "tier": "refuse",
+      "why": "the text has control characters: only newline and tab can be typed, other keys are pressed with the key action",
+      "actions": ["type"],
+      "control_characters": true
+    },
+    {
+      "tier": "refuse",
+      "why": "the text has characters that can't be seen (no width, or they turn the text round), and a command with them isn't the one it looks like: type it without them",
+      "actions": ["type"],
+      "categories": ["TerminalEmulator"],
+      "invisible_characters": true
+    },
+    {
+      "tier": "refuse",
+      "why": "a tab can move the focus, and what the text after it goes into can't be judged: type the text of one field, press tab with the key action, look at what has the focus, then type the rest, each as an action of its own",
+      "actions": ["type"],
+      "except_categories": ["TerminalEmulator"],
+      "typed": ["\t"]
+    },
+    {
+      "tier": "refuse",
+      "why": "a newline is Enter there, which can move the focus, and what the text after it goes into can't be judged: type up to the newline, press enter with the key action, then type the rest, each as an action of its own",
+      "actions": ["type"],
+      "except_categories": ["TerminalEmulator"],
+      "field": ["maybe_password", "untold"],
+      "goes_on_after_newline": true
+    },
+    {
+      "tier": "refuse",
+      "why": "a newline is Enter in a field of one line, which can move the focus, and what the text after it goes into can't be judged: type up to the newline, press enter with the key action, then type the rest, each as an action of its own",
+      "actions": ["type"],
+      "except_categories": ["TerminalEmulator"],
+      "takes": ["one_line"],
+      "goes_on_after_newline": true
+    },
+    {
+      "tier": "refuse",
+      "why": "a newline is Enter, which ends the password there, and what comes after it would go to whatever runs then, a command to the shell among them: type up to the newline, look at what is there, then type the rest as an action of its own",
+      "actions": ["type"],
+      "categories": ["TerminalEmulator"],
+      "roles": ["password text"],
+      "goes_on_after_newline": true
+    },
+    {
+      "tier": "refuse",
+      "why": "that key ends the password there, and the keys after it would go to whatever runs then, the shell among them: press up to that key, look at what is there, then press the rest as an action of its own",
+      "actions": ["key"],
+      "categories": ["TerminalEmulator"],
+      "roles": ["password text"],
+      "keys_followed_except": ["character", "backspace", "ctrl+u", "ctrl+w"],
+      "keys_after_except": []
+    },
+    {
+      "tier": "refuse",
+      "why": "no text field has the keyboard focus: click one first, or press keys with the key action, one at a time",
+      "actions": ["type"],
+      "except_categories": ["TerminalEmulator"],
+      "takes": ["no_text"]
+    },
+    {
+      "tier": "refuse",
+      "why": "a key before the last can move the focus, and what gets the keys after it can't be judged: press that key alone, or with keys that only move on (tab, arrows), then the next as one key action",
+      "actions": ["key"],
+      "except_categories": ["TerminalEmulator"],
+      "takes": ["one_line", "lines"],
+      "keys_followed_except": [
+        "character", "backspace", "delete", "home", "end",
+        "shift+home", "shift+end", "shift+left", "shift+right",
+        "ctrl+a", "ctrl+c", "ctrl+x", "ctrl+v", "ctrl+backspace", "ctrl+delete"
+      ],
+      "keys_after_except": ["tab", "shift+tab", "left", "right", "up", "down", "home", "end", "pageup", "pagedown"]
+    },
+    {
+      "tier": "refuse",
+      "why": "outside a text field any key can move the focus, and what gets the keys after it can't be judged: press that key alone, or with keys that only move on (tab, arrows), then the next as one key action",
+      "actions": ["key"],
+      "except_categories": ["TerminalEmulator"],
+      "takes": ["unknown", "no_text"],
+      "keys_followed_except": [],
+      "keys_after_except": ["tab", "shift+tab", "left", "right", "up", "down", "home", "end", "pageup", "pagedown"]
+    },
+    {
+      "tier": "physical",
+      "why": "changing system settings",
+      "actions": ["click", "drag", "activate", "type", "key", "close"],
+      "categories": ["Settings"]
+    },
+    {
+      "tier": "physical",
+      "why": "changing system settings",
+      "actions": ["click", "drag", "activate", "type", "key", "close"],
+      "apps": ["ai.skyarch.Settings", "skyarch-settings"]
+    },
+    {
+      "tier": "physical",
+      "why": "deleting",
+      "actions": ["click", "drag", "activate", "key"],
+      "names": ["delete", "remove", "erase", "uninstall", "format disk", "format drive", "wipe", "discard", "empty trash", "move to trash", "destroy", "reset", "clear history", "clear data"],
+      "in_text": ["permanently", "undone", "for good", "be lost", "lose ", "deletion"]
+    },
+    {
+      "tier": "physical",
+      "why": "deleting files",
+      "actions": ["key"],
+      "categories": ["FileManager"],
+      "keys": ["delete", "shift+delete"]
+    },
+    {
+      "tier": "physical",
+      "why": "buying or paying",
+      "actions": ["click", "drag", "activate", "key"],
+      "names": ["buy", "pay", "purchase", "checkout", "check out", "place order", "order now", "subscribe", "donate", "add payment", "upgrade"],
+      "in_text": ["paid", "bought", "payment", "charge", "price", "€", "$", "£", " eur", " usd"]
+    },
+    {
+      "tier": "physical",
+      "why": "granting a permission",
+      "actions": ["click", "drag", "activate", "key"],
+      "names": ["allow", "grant", "authorize", "authorise", "trust", "permit", "share screen", "install"],
+      "in_text": ["access to", "permission"]
+    },
+    {
+      "tier": "confirm",
+      "why": "sending or submitting",
+      "actions": ["click", "drag", "activate", "key"],
+      "names": ["send", "submit", "post", "publish", "reply", "reply all", "forward", "share", "comment", "tweet", "upload", "attach"],
+      "in_text": ["sent"]
+    },
+    {
+      "tier": "confirm",
+      "why": "signing in or up, or agreeing to something",
+      "actions": ["click", "drag", "activate", "key"],
+      "names": ["sign in", "log in", "login", "sign up", "register", "confirm", "agree"]
+    },
+    {
+      "tier": "confirm",
+      "why": "a yes to what may pay, delete or send something, or that can't be read",
+      "actions": ["click", "drag", "activate", "key"],
+      "names": ["ok", "yes", "accept", "apply"],
+      "except_names": ["accept all", "accept cookies"],
+      "around": ["unread", "risky"]
+    },
+    {
+      "tier": "confirm",
+      "why": "replacing what is there, which is lost",
+      "actions": ["click", "drag", "activate", "key"],
+      "names": ["overwrite", "replace"],
+      "in_text": ["overwrit"]
+    },
+    {
+      "tier": "physical",
+      "why": "changing what skyarch records",
+      "actions": ["set"],
+      "settings": ["app-usage"]
+    },
+    {
+      "tier": "confirm",
+      "why": "it can cut off the network, the model or a device",
+      "actions": ["set"],
+      "settings": ["wifi", "bluetooth"]
+    },
+    {
+      "tier": "physical",
+      "why": "a skill changes what the agent does from now on",
+      "actions": ["save_skill"]
+    },
+    {
+      "tier": "physical",
+      "why": "installing software",
+      "actions": ["install"]
+    },
+    {
+      "tier": "physical",
+      "why": "installing software with its vendor's script, which skyarch hasn't checked",
+      "actions": ["install_script"]
+    },
+    {
+      "tier": "physical",
+      "why": "removing software",
+      "actions": ["remove"]
+    },
+    {
+      "tier": "physical",
+      "why": "upgrading the system",
+      "actions": ["upgrade"]
+    },
+    {
+      "tier": "physical",
+      "why": "running a command in a terminal",
+      "actions": ["run"]
+    },
+    {
+      "tier": "physical",
+      "why": "starting a coding agent, which changes files and runs commands",
+      "actions": ["develop"]
+    },
+    {
+      "tier": "refuse",
+      "why": "a command can't use skyarch itself: the agent has its tools for that, and approvals are the user's",
+      "actions": ["run", "launch", "open"],
+      "own": true
+    },
+    {
+      "tier": "refuse",
+      "why": "it has control characters, and the user couldn't see what they do",
+      "actions": ["run", "develop", "launch", "open"],
+      "control_characters": true
+    },
+    {
+      "tier": "refuse",
+      "why": "it has characters that can't be seen or that turn the text round, so it isn't the command it looks like",
+      "actions": ["run", "develop", "launch", "open"],
+      "invisible_characters": true
+    },
+    {
+      "tier": "physical",
+      "why": "starting an app you haven't agreed to yet",
+      "actions": ["launch", "open"],
+      "new_app": true
+    },
+    {
+      "tier": "physical",
+      "why": "running a file as a program",
+      "actions": ["click", "drag", "activate", "key"],
+      "categories": ["FileManager"],
+      "names": ["run as a program", "executable as program"]
+    },
+    {
+      "tier": "confirm",
+      "why": "a skill's tool that can change things",
+      "actions": ["tool"],
+      "changes": true
+    },
+    {
+      "tier": "confirm",
+      "why": "it can't be told which window is at that place",
+      "actions": ["click", "drag"],
+      "target": "nowhere"
+    }
+  ]
+}

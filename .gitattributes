@@ -1,0 +1,56 @@
+# What keeps the person safe. Whoever builds a skyarch of their own (docs/own-builds.md) is warned of a change to one of
+# these, in the words after `skyarch-guard=` (with spaces for the hyphens), and asked for a second yes. Git tells which
+# they are, of the official version: a change can't take a file off this list.
+
+# Where actions are judged and the person is asked.
+/crates/skyarchd/src/policy.rs               skyarch-guard=what-skyarch-asks-you-for
+/crates/skyarchd/src/policy.json             skyarch-guard=what-skyarch-asks-you-for
+/crates/skyarchd/src/approvals.rs            skyarch-guard=what-skyarch-asks-you-for
+/crates/skyarchd/src/card.rs                 skyarch-guard=what-skyarch-asks-you-for
+/crates/skyarchd/src/agent.rs                skyarch-guard=what-skyarch-asks-you-for
+/crates/skyarchd/src/builds.rs               skyarch-guard=what-skyarch-asks-you-for
+/crates/skyarchd/src/commands.rs             skyarch-guard=what-skyarch-asks-you-for
+/crates/skyarchd/src/develop.rs              skyarch-guard=what-skyarch-asks-you-for
+/crates/skyarchd/src/entries.rs              skyarch-guard=what-skyarch-asks-you-for
+/crates/skyarchd/src/looks.rs                skyarch-guard=what-skyarch-asks-you-for
+/crates/skyarchd/src/mcp.rs                  skyarch-guard=what-skyarch-asks-you-for
+/crates/skyarchd/src/packages.rs             skyarch-guard=what-skyarch-asks-you-for
+/crates/skyarchd/src/skills.rs               skyarch-guard=what-skyarch-asks-you-for
+/crates/skyarchd/src/software.rs             skyarch-guard=what-skyarch-asks-you-for
+/crates/skyarchd/src/startup.rs              skyarch-guard=what-skyarch-asks-you-for
+/crates/skyarchd/src/theirs.rs               skyarch-guard=what-skyarch-asks-you-for
+/crates/skyarchd/src/vendor.rs               skyarch-guard=what-skyarch-asks-you-for
+/crates/skyarch-shell/src/approval.rs        skyarch-guard=what-skyarch-asks-you-for
+/crates/skyarch-shell/src/cover.rs           skyarch-guard=what-skyarch-asks-you-for
+
+# Passwords and keys.
+/crates/skyarch-polkit/**                    skyarch-guard=how-it-handles-your-passwords
+/crates/skyarch-models/src/keyring.rs        skyarch-guard=how-it-handles-your-passwords
+/crates/skyarch-shell/src/password.rs        skyarch-guard=how-it-handles-your-passwords
+/crates/skyarchd/src/kitty.rs                skyarch-guard=how-it-handles-your-passwords
+/crates/skyarchd/src/left.rs                 skyarch-guard=how-it-handles-your-passwords
+/crates/skyarchd/src/private.rs              skyarch-guard=how-it-handles-your-passwords
+/crates/skyarchd/src/secrets.rs              skyarch-guard=how-it-handles-your-passwords
+/crates/skyarchd/src/voice/dictation.rs      skyarch-guard=how-it-handles-your-passwords
+
+# What the agent, its tools and other programs can reach, and what is written down of that.
+/crates/skyarch-confine/**                   skyarch-guard=what-agents-can-reach
+/crates/skyarch-skills/src/run.rs            skyarch-guard=what-agents-can-reach
+/crates/skyarch-shell/src/picture.rs         skyarch-guard=what-agents-can-reach
+/crates/skyarchd/src/audit.rs                skyarch-guard=what-agents-can-reach
+/crates/skyarchd/src/bus.rs                  skyarch-guard=what-agents-can-reach
+/crates/skyarchd/src/bus/**                  skyarch-guard=what-agents-can-reach
+/crates/skyarchd/src/own.rs                  skyarch-guard=what-agents-can-reach
+/crates/skyarchd/src/pictures.rs             skyarch-guard=what-agents-can-reach
+/crates/skyarchd/src/server.rs               skyarch-guard=what-agents-can-reach
+/config/hypr/skyarch.lua                     skyarch-guard=what-agents-can-reach
+
+# Programs of other people that would be in the build.
+/Cargo.lock                                  skyarch-guard=which-code-of-others-is-in-it
+
+# The way back to the official version, and this list.
+/.gitattributes                              skyarch-guard=the-way-back-to-the-official-version
+/config/own-builds/**                        skyarch-guard=the-way-back-to-the-official-version
+/config/systemd/**                           skyarch-guard=the-way-back-to-the-official-version
+/crates/skyarch-own/**                       skyarch-guard=the-way-back-to-the-official-version
+/crates/skyarch/src/own.rs                   skyarch-guard=the-way-back-to-the-official-version

@@ -1,0 +1,127 @@
+/* The bar's end: the system's parts and background apps (status/). Each entry has the class
+   status-entry and its own name: microphone, network, bluetooth, sound,
+   battery, background-app, arrow. */
+.status-entry {
+  min-width: 26px;
+  min-height: 26px;
+  padding: 0 4px;
+  color: var(--ink);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  box-shadow: none;
+  font-size: 9pt;
+  font-weight: 500;
+}
+
+.status-entry:hover {
+  background-color: var(--hover);
+}
+
+.status-entry.open {
+  background-color: var(--pressed);
+}
+
+.status-entry:focus-visible {
+  box-shadow: 0 0 0 3px var(--ring-glow);
+}
+
+.status-entry.quiet {
+  color: var(--muted);
+}
+
+.status-entry.warning,
+.panel-choice.warning image {
+  color: var(--needs-dot);
+}
+
+.status-entry.arrow {
+  color: var(--muted);
+}
+
+/* Nothing of their own yet: the names are here to be used. */
+.status-entry.microphone,
+.status-entry.network,
+.status-entry.bluetooth,
+.status-entry.sound,
+.status-entry.battery,
+.status-entry.background-app {
+  margin: 0;
+}
+
+.status-dot {
+  min-width: 6px;
+  min-height: 6px;
+  margin: -1px -2px 0 0;
+  border-radius: 3px;
+  background-color: var(--needs-dot);
+  opacity: 0;
+}
+
+.status-entry.attention .status-dot {
+  opacity: 1;
+}
+
+/* The panel at an entry. */
+window.status-host {
+  background: none;
+}
+
+.status-panel {
+  backdrop-filter: blur(30px);
+  background-color: var(--glass-strong);
+  color: var(--ink);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 12px;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.4);
+  font-family: Inter, sans-serif;
+  font-size: 9.75pt;
+}
+
+.status-panel .panel-head {
+  min-height: 28px;
+  padding: 0 8px;
+}
+
+/* All words of a panel start at one line, that of its choices. */
+.status-panel .ui-muted,
+.status-panel button.panel-more {
+  padding: 0 8px;
+}
+
+.status-panel .panel-choice,
+.status-panel .status-item {
+  min-height: 0;
+  padding: 8px;
+  color: var(--ink);
+  background: none;
+  border: none;
+  border-radius: 8px;
+  box-shadow: none;
+  font-weight: normal;
+}
+
+.status-panel .status-item {
+  padding: 6px 8px;
+  border-radius: 6px;
+}
+
+.status-panel .panel-choice:hover,
+.status-panel .status-item:hover,
+.status-panel .panel-choice:focus-visible,
+.status-panel .status-item:focus-visible {
+  background-color: var(--hover);
+}
+
+.status-panel .status-item:disabled {
+  opacity: 0.5;
+}
+
+.status-panel .status-item image {
+  color: var(--muted);
+}
+
+.status-menu separator {
+  margin: 4px 0;
+}

@@ -1,0 +1,3 @@
+# skyarch's default terminal in a Hyprland session (the proposed XDG Default Terminal Execution
+# Specification, xdg-terminal-exec). Your own ~/.config/xdg-terminals.list comes first.
+kitty.desktop

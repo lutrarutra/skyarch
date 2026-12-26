@@ -1,0 +1,14 @@
+[package]
+name = "landlock-spike"
+description = "Phase 5 spike: can Landlock confine a skill's tool to its own directory, with no network?"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+# Not part of the skyarch workspace: a one-off check, run in the dev VM.
+[workspace]
+
+[dependencies]
+landlock = "=0.4.8"
+libc = "0.2"

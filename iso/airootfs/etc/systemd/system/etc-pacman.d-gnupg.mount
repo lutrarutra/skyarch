@@ -1,0 +1,8 @@
+[Unit]
+Description=pacman's keyring on the medium, in memory
+
+[Mount]
+What=tmpfs
+Where=/etc/pacman.d/gnupg
+Type=tmpfs
+Options=mode=0755,noswap

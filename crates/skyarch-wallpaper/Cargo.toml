@@ -1,0 +1,20 @@
+[package]
+name = "skyarch-wallpaper"
+description = "skyarch's picture, the sun setting under the real night sky: for the wallpaper and the login screen"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+homepage.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+cairo-rs = "0.22"
+skyarch-sky = { version = "0.0.1", path = "../skyarch-sky" }
+
+[dev-dependencies]
+# To write the test's pictures.
+cairo-rs = { version = "0.22", features = ["png"] }

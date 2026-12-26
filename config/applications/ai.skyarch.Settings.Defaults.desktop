@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Default apps
+Comment=Which app opens links, folders, pictures and other files
+Icon=ai.skyarch.Settings
+Exec=skyarch-settings defaults
+Categories=Settings;
+Keywords=default;apps;applications;browser;email;calendar;terminal;editor;image viewer;pictures;pdf;video;music;open with;file type;extension;
+NoDisplay=true
+StartupWMClass=ai.skyarch.Settings

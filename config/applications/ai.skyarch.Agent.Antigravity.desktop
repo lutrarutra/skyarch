@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Antigravity
+GenericName=Coding agent
+Comment=Google's coding agent, in a terminal and a folder of your choice
+Icon=agent-antigravity
+TryExec=agy
+X-Skyarch-CodingAgent=agy
+Exec=skyarch agent open antigravity
+Terminal=true
+Categories=Development;
+Keywords=code;coding;programming;agent;terminal;agy;google;gemini;

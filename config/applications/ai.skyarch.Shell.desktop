@@ -1,0 +1,10 @@
+# The skyarch shell, for its windows (pinned chats): the dock and the window list find their name
+# and icon here. Hidden from menus; launching it shows or hides the conversation.
+[Desktop Entry]
+Type=Application
+Name=skyarch
+Comment=Ask the agent
+Icon=ai.skyarch.Shell
+Exec=skyarch-shell --conversation
+NoDisplay=true
+StartupWMClass=ai.skyarch.Shell

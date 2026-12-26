@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Sound settings
+Comment=Speakers, headphones, the microphone and how loud they are
+Icon=ai.skyarch.Settings
+Exec=skyarch-settings sound
+Categories=Settings;
+Keywords=sound;audio;volume;speakers;headphones;microphone;output;input;
+NoDisplay=true
+StartupWMClass=ai.skyarch.Settings

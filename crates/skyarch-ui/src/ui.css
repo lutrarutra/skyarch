@@ -1,0 +1,1315 @@
+/* skyarch's look, for all its windows: minimal and flat, after shadcn/ui's neutral theme (its
+   tokens, radii and controls), on glass. Tokens are CSS variables; the dark values come from the
+   desktop's colour scheme (the settings portal's color-scheme), GTK 4.20+. skyarch is dark by
+   default (config/glib-2.0/90_skyarch.gschema.override).
+
+   Colour marks meaning on the neutral base (Tailwind's scale, as shadcn uses): the accent (blue,
+   unless the person chose another: accent.rs) for focus, selection and where you are; orange for a card
+   or a window that needs you; red for errors and what destroys. How an agent stands has colours of its own,
+   which no accent changes: yellow waits for you (--wait-*), blue is done and not read (--unread), green is
+   ready, red an error (--failed), and work has none (--work).
+
+   Text sizes are in pt, which GTK scales with the desktop's text size and px not: 0.75 pt is 1 px
+   at the usual size. Everything else is in px, and a height is always a least one.
+
+   Glass: a sheet has backdrop-filter: blur, which GTK (4.24+) hands to the compositor as a blur
+   region (ext-background-effect-v1), so Hyprland blurs what is behind it, shaped to the sheet's
+   rounded corners; how the blur looks is set in config/hypr/skyarch.lua. The tint is dense enough
+   that muted text keeps 4.5:1 over the worst wallpaper (dark: a white one, blurred and darkened to
+   80% by Hyprland; light: a black one).
+
+   Shapes: sheets 14px, cards 10px, controls and menus 8px, menu items 6px. Lines are one pixel of
+   --border; inputs and outlined buttons use --input. Focus is a 3px soft ring (--ring-glow).
+
+   Everything here is a `ui-` class that the crate's functions give, but for the tokens, selected
+   text, the scrollbars and the tooltips, which are every window's. It lies under the application's own
+   stylesheet: whatever that sets wins, however little specific its selector is. */
+
+window {
+  --ink: #0A0A0A;
+  --muted: #616161;
+  --border: rgba(10, 10, 10, 0.10);
+  --input: rgba(10, 10, 10, 0.14);
+  --input-fill: rgba(10, 10, 10, 0.02);
+  --hover: rgba(10, 10, 10, 0.05);
+  --pressed: rgba(10, 10, 10, 0.09);
+  --bubble: rgba(10, 10, 10, 0.055);
+  --ring: #3B82F6;
+  --ring-glow: rgba(59, 130, 246, 0.35);
+  --blue: #1D4ED8;
+  --blue-fill: rgba(37, 99, 235, 0.10);
+  --blue-line: rgba(37, 99, 235, 0.35);
+  --green: #15803D;
+  --green-fill: rgba(22, 163, 74, 0.10);
+  --green-line: rgba(22, 163, 74, 0.35);
+  --red-fill: rgba(220, 38, 38, 0.10);
+  --solid: #2563EB;
+  --solid-hover: #1D4ED8;
+  --glass: rgba(255, 255, 255, 0.88);
+  --glass-strong: rgba(255, 255, 255, 0.94);
+  --needs-fill: rgba(249, 115, 22, 0.10);
+  --needs-line: rgba(249, 115, 22, 0.35);
+  --needs-dot: #F97316;
+  --needs-text: #C2410C;
+  --wait-fill: rgba(234, 179, 8, 0.16);
+  --wait-line: rgba(202, 138, 4, 0.60);
+  --wait-dot: #EAB308;
+  --wait-text: #854D0E;
+  --unread: #2563EB;
+  --unread-text: #1D4ED8;
+  --failed: #DC2626;
+  --work: #52525B;
+  --destructive: #B91C1C;
+  --off: #A1A1A1;
+  --raised: #FFFFFF;
+  --raised-line: rgba(10, 10, 10, 0.06);
+  --handle: rgba(10, 10, 10, 0.45);
+  --handle-held: rgba(10, 10, 10, 0.62);
+  --track: rgba(10, 10, 10, 0.18);
+  --red-line: rgba(220, 38, 38, 0.35);
+  --red-solid: #DC2626;
+  --red-solid-hover: #B91C1C;
+}
+
+@media (prefers-color-scheme: dark) {
+  window {
+    --ink: #FAFAFA;
+    --muted: #A1A1A1;
+    --border: rgba(255, 255, 255, 0.10);
+    --input: rgba(255, 255, 255, 0.15);
+    --input-fill: rgba(255, 255, 255, 0.045);
+    --hover: rgba(255, 255, 255, 0.07);
+    --pressed: rgba(255, 255, 255, 0.11);
+    --bubble: rgba(255, 255, 255, 0.08);
+    --ring: #3B82F6;
+    --ring-glow: rgba(59, 130, 246, 0.45);
+    --blue: #60A5FA;
+    --blue-fill: rgba(59, 130, 246, 0.18);
+    --blue-line: rgba(96, 165, 250, 0.45);
+    --green: #4ADE80;
+    --green-fill: rgba(34, 197, 94, 0.15);
+    --green-line: rgba(74, 222, 128, 0.40);
+    --red-fill: rgba(239, 68, 68, 0.16);
+    --solid: #2563EB;
+    --solid-hover: #3B82F6;
+    --glass: rgba(24, 24, 27, 0.82);
+    --glass-strong: rgba(24, 24, 27, 0.92);
+    --needs-fill: rgba(249, 115, 22, 0.14);
+    --needs-line: rgba(249, 115, 22, 0.40);
+    --needs-dot: #F97316;
+    --needs-text: #FB923C;
+    --wait-fill: rgba(250, 204, 21, 0.13);
+    --wait-line: rgba(250, 204, 21, 0.50);
+    --wait-dot: #FACC15;
+    --wait-text: #FDE047;
+    --unread: #3B82F6;
+    --unread-text: #93C5FD;
+    --failed: #EF4444;
+    --work: #D4D4D8;
+    --destructive: #F87171;
+    --off: #525252;
+    --raised: rgba(255, 255, 255, 0.13);
+    --raised-line: rgba(255, 255, 255, 0.08);
+    --handle: rgba(255, 255, 255, 0.36);
+    --handle-held: rgba(255, 255, 255, 0.55);
+    --track: rgba(255, 255, 255, 0.20);
+    --red-line: rgba(248, 113, 113, 0.40);
+    --red-solid: #DC2626;
+    --red-solid-hover: #EF4444;
+  }
+}
+
+/* A window of its own (settings, onboarding): glass, a slim header. */
+window.ui-window {
+  font-family: Inter, sans-serif;
+  font-size: 10.5pt;
+  backdrop-filter: blur(30px);
+  background-color: var(--glass);
+  color: var(--ink);
+}
+
+window.ui-window headerbar {
+  min-height: 46px;
+  background: transparent;
+  border-bottom: 1px solid var(--border);
+  box-shadow: none;
+  color: var(--ink);
+}
+
+/* Words. */
+.ui-page-title {
+  font-size: 15pt;
+  font-weight: 600;
+}
+
+.ui-title {
+  font-size: 12pt;
+  font-weight: 600;
+}
+
+.ui-name {
+  font-weight: 500;
+}
+
+.ui-heading {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 9pt;
+  font-weight: 600;
+}
+
+.ui-muted {
+  color: var(--muted);
+}
+
+.ui-detail {
+  color: var(--muted);
+  font-size: 9pt;
+}
+
+.ui-code {
+  font-family: Iosevka, monospace;
+}
+
+/* Text on a page of its own: the column's room around it. */
+scrolledwindow > viewport > .ui-column {
+  padding: 18px 20px 24px;
+}
+
+/* Buttons. Outlined and solid differ by their border's two pixels. */
+button.ui-button,
+menubutton.ui-button > button {
+  min-width: 0;
+  min-height: 30px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 8px;
+  box-shadow: none;
+  outline: none;
+  font-weight: 500;
+  -gtk-icon-size: 15px;
+  transition: background-color 120ms ease-out, box-shadow 120ms ease-out;
+}
+
+button.ui-button.small,
+menubutton.ui-button.small > button {
+  min-height: 26px;
+  padding: 0 10px;
+  font-size: 9pt;
+  -gtk-icon-size: 13px;
+}
+
+button.ui-button.large,
+menubutton.ui-button.large > button {
+  min-height: 38px;
+  padding: 0 20px;
+}
+
+button.ui-button.icon,
+menubutton.ui-button.icon > button {
+  min-width: 30px;
+  padding: 0 6px;
+}
+
+button.ui-button:focus-visible,
+menubutton.ui-button > button:focus-visible {
+  box-shadow: 0 0 0 3px var(--ring-glow);
+}
+
+button.ui-button:disabled,
+menubutton.ui-button:disabled {
+  opacity: 0.5;
+}
+
+/* Busy isn't out of reach: its spinner says why it can't be pressed. */
+button.ui-button.busy:disabled {
+  opacity: 0.8;
+}
+
+/* GTK's theme fades it once more. */
+button.ui-button.busy:disabled spinner {
+  opacity: 1;
+}
+
+button.ui-button.solid,
+menubutton.ui-button.solid > button {
+  background: var(--solid);
+  color: #FFFFFF;
+}
+
+button.ui-button.solid:hover,
+menubutton.ui-button.solid > button:hover {
+  background: var(--solid-hover);
+}
+
+button.ui-button.secondary,
+menubutton.ui-button.secondary > button {
+  background: var(--bubble);
+  color: var(--ink);
+}
+
+button.ui-button.secondary:hover,
+menubutton.ui-button.secondary > button:hover {
+  background: var(--pressed);
+}
+
+button.ui-button.outline,
+menubutton.ui-button.outline > button {
+  background: var(--input-fill);
+  border: 1px solid var(--input);
+  color: var(--ink);
+}
+
+button.ui-button.outline:hover,
+menubutton.ui-button.outline > button:hover {
+  background: var(--hover);
+}
+
+button.ui-button.ghost,
+menubutton.ui-button.ghost > button {
+  background: transparent;
+  color: var(--muted);
+}
+
+button.ui-button.ghost:hover,
+menubutton.ui-button.ghost > button:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+button.ui-button.destructive {
+  background: var(--red-solid);
+  color: #FFFFFF;
+}
+
+button.ui-button.destructive:hover {
+  background: var(--red-solid-hover);
+}
+
+button.ui-button.link {
+  padding: 0;
+  background: transparent;
+  color: var(--blue);
+}
+
+button.ui-button.link:hover {
+  text-decoration: underline;
+}
+
+/* Pressed once, and asking whether it's meant. */
+button.ui-button.ghost.confirm {
+  padding: 0 10px;
+  background: var(--red-fill);
+  color: var(--destructive);
+}
+
+/* Selected text, everywhere: it stays as it is, on the accent. */
+selection {
+  background-color: var(--ring-glow);
+  color: var(--ink);
+}
+
+/* Fields. */
+entry.ui-input,
+spinbutton.ui-input {
+  min-height: 32px;
+  padding: 0 10px;
+  background-color: var(--input-fill);
+  color: var(--ink);
+  border: 1px solid var(--input);
+  border-radius: 8px;
+  box-shadow: none;
+  outline: none;
+  transition: border-color 120ms ease-out, box-shadow 120ms ease-out;
+}
+
+entry.ui-input > text > placeholder {
+  color: var(--muted);
+}
+
+entry.ui-input image {
+  color: var(--muted);
+}
+
+entry.ui-input:focus-within,
+spinbutton.ui-input:focus-within {
+  border-color: var(--ring);
+  box-shadow: 0 0 0 3px var(--ring-glow);
+}
+
+entry.ui-input:disabled,
+spinbutton.ui-input:disabled {
+  opacity: 0.5;
+}
+
+/* Its - and +: in ink, unless there is no less or more. */
+spinbutton.ui-input > button {
+  background: none;
+  border-color: var(--input);
+  box-shadow: none;
+  color: var(--ink);
+}
+
+spinbutton.ui-input > button:hover {
+  background: var(--hover);
+}
+
+spinbutton.ui-input > button:active {
+  background: var(--pressed);
+}
+
+spinbutton.ui-input > button:disabled {
+  background: none;
+  color: var(--off);
+}
+
+.ui-field > .ui-label {
+  font-size: 9.75pt;
+  font-weight: 500;
+}
+
+.ui-field > .ui-help {
+  color: var(--muted);
+  font-size: 9pt;
+}
+
+.ui-dialog .ui-error,
+.ui-field > .ui-error,
+.ui-row > .ui-error {
+  color: var(--destructive);
+  font-size: 9pt;
+}
+
+.ui-field.invalid > entry.ui-input,
+.ui-field.invalid > dropdown.ui-select > button {
+  border-color: var(--destructive);
+}
+
+.ui-field.invalid > entry.ui-input:focus-within {
+  box-shadow: 0 0 0 3px var(--red-fill);
+}
+
+/* A list to choose from: the closed control is an input, the open list a menu. */
+dropdown.ui-select > button {
+  min-height: 32px;
+  padding: 0 10px;
+  background: var(--input-fill);
+  color: var(--ink);
+  border: 1px solid var(--input);
+  border-radius: 8px;
+  box-shadow: none;
+  outline: none;
+  font-size: 9.75pt;
+  font-weight: normal;
+  transition: background-color 120ms ease-out;
+}
+
+dropdown.ui-select > button:hover {
+  background: var(--hover);
+}
+
+dropdown.ui-select > button:focus-visible {
+  border-color: var(--ring);
+  box-shadow: 0 0 0 3px var(--ring-glow);
+}
+
+dropdown.ui-select:disabled {
+  opacity: 0.5;
+}
+
+dropdown.ui-select > button arrow {
+  color: var(--muted);
+}
+
+dropdown.ui-select > popover > contents {
+  backdrop-filter: blur(30px);
+  background-color: var(--glass-strong);
+  color: var(--ink);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 4px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+}
+
+dropdown.ui-select > popover listview {
+  background: none;
+  color: var(--ink);
+}
+
+dropdown.ui-select > popover listview > row {
+  min-height: 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  outline: none;
+  font-size: 9.75pt;
+}
+
+dropdown.ui-select > popover listview > row:hover,
+dropdown.ui-select > popover listview > row:focus-visible {
+  background: var(--hover);
+}
+
+dropdown.ui-select > popover listview > row:selected {
+  background: var(--blue-fill);
+  color: var(--ink);
+}
+
+/* With a search the row's own box fills it, and is filled where Enter would take it. */
+dropdown.ui-select.with-search > popover listview > row {
+  padding: 0;
+}
+
+dropdown.ui-select.with-search .choice {
+  padding: 6px 8px;
+  border-radius: 6px;
+}
+
+dropdown.ui-select.with-search .choice.marked {
+  background: var(--blue-fill);
+}
+
+/* With a search: a quiet field over the list, a line under it. */
+dropdown.ui-select > popover .dropdown-searchbar {
+  padding: 0 4px 4px;
+  margin-bottom: 4px;
+  background: none;
+  border: none;
+  border-bottom: 1px solid var(--border);
+}
+
+dropdown.ui-select > popover .dropdown-searchbar > entry {
+  min-height: 30px;
+  background: none;
+  color: var(--ink);
+  border: none;
+  box-shadow: none;
+  outline: none;
+  font-size: 9.75pt;
+}
+
+dropdown.ui-select > popover .nothing-found {
+  padding: 6px 8px;
+}
+
+/* What goes on, turning (turning.rs). */
+.ui-turning {
+  color: var(--blue);
+}
+
+/* Under an open list, what leads elsewhere: a row of its own under a line. */
+dropdown.ui-select > popover button.more {
+  min-height: 0;
+  margin-top: 4px;
+  padding: 6px 16px;
+  background: none;
+  color: var(--ink);
+  border: none;
+  border-top: 1px solid var(--border);
+  border-radius: 0 0 6px 6px;
+  box-shadow: none;
+  outline: none;
+  font-size: 9.75pt;
+  font-weight: normal;
+}
+
+dropdown.ui-select > popover button.more:hover,
+dropdown.ui-select > popover button.more:focus-visible {
+  background: var(--hover);
+}
+
+/* A checkbox: an input's box, filled when checked. */
+checkbutton.ui-check {
+  color: var(--ink);
+  font-size: 9.75pt;
+}
+
+checkbutton.ui-check > check {
+  min-width: 14px;
+  min-height: 14px;
+  background: var(--input-fill);
+  border: 1px solid var(--input);
+  border-radius: 4px;
+  box-shadow: none;
+  color: transparent;
+  -gtk-icon-size: 12px;
+  transition: background-color 120ms ease-out;
+}
+
+checkbutton.ui-check > check:checked {
+  background: var(--solid);
+  border-color: var(--solid);
+  color: #FFFFFF;
+}
+
+checkbutton.ui-check:focus-visible > check {
+  border-color: var(--ring);
+  box-shadow: 0 0 0 3px var(--ring-glow);
+}
+
+checkbutton.ui-check:disabled {
+  opacity: 0.5;
+}
+
+/* A switch: a track with a white knob, filled when on. */
+switch.ui-switch {
+  min-width: 36px;
+  min-height: 20px;
+  padding: 0;
+  background: var(--track);
+  border: none;
+  border-radius: 999px;
+  box-shadow: none;
+  outline: none;
+  transition: background-color 150ms ease-out, box-shadow 120ms ease-out;
+}
+
+switch.ui-switch:checked {
+  background: var(--solid);
+}
+
+switch.ui-switch:focus-visible {
+  box-shadow: 0 0 0 3px var(--ring-glow);
+}
+
+switch.ui-switch:disabled {
+  opacity: 0.5;
+}
+
+switch.ui-switch > slider {
+  min-width: 16px;
+  min-height: 16px;
+  margin: 2px;
+  background: #FFFFFF;
+  border: none;
+  border-radius: 999px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+
+/* GTK's I and O. */
+switch.ui-switch > image {
+  color: transparent;
+}
+
+/* A choice among a few, each a card with its words; the one chosen has the accent's outline. */
+checkbutton.ui-radio-card {
+  padding: 12px;
+  background: var(--input-fill);
+  color: var(--ink);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  border-spacing: 12px;
+  outline: none;
+  transition: background-color 120ms ease-out, border-color 120ms ease-out;
+}
+
+checkbutton.ui-radio-card:hover {
+  background: var(--hover);
+}
+
+checkbutton.ui-radio-card:checked {
+  background: var(--blue-fill);
+  border-color: var(--blue-line);
+}
+
+checkbutton.ui-radio-card:focus-visible {
+  border-color: var(--ring);
+  box-shadow: 0 0 0 3px var(--ring-glow);
+}
+
+checkbutton.ui-radio-card:disabled {
+  opacity: 0.5;
+}
+
+checkbutton.ui-radio-card > radio {
+  min-width: 14px;
+  min-height: 14px;
+  background: var(--input-fill);
+  border: 1px solid var(--handle);
+  border-radius: 999px;
+  box-shadow: none;
+  color: transparent;
+  -gtk-icon-source: none;
+}
+
+/* The dot is the box itself, drawn thick. */
+checkbutton.ui-radio-card > radio:checked {
+  background: #FFFFFF;
+  border-color: var(--solid);
+  box-shadow: inset 0 0 0 4px var(--solid);
+}
+
+/* A colour to choose: the box itself is the swatch, and the one chosen has a ring around it. */
+checkbutton.ui-swatch {
+  padding: 3px;
+  outline: none;
+}
+
+checkbutton.ui-swatch > radio {
+  min-width: 22px;
+  min-height: 22px;
+  margin: 0;
+  border: none;
+  border-radius: 999px;
+  color: #FFFFFF;
+  -gtk-icon-source: none;
+  outline: 2px solid transparent;
+  outline-offset: 1px;
+  transition: outline-color 120ms ease-out;
+}
+
+checkbutton.ui-swatch:hover > radio {
+  outline-color: var(--input);
+}
+
+checkbutton.ui-swatch > radio:checked {
+  outline-color: var(--muted);
+}
+
+checkbutton.ui-swatch:focus-visible > radio {
+  outline-color: var(--ring);
+}
+
+/* A month. */
+calendar.ui-calendar {
+  padding: 8px;
+  background: var(--input-fill);
+  color: var(--ink);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+calendar.ui-calendar > header {
+  background: none;
+  border: none;
+  font-weight: 600;
+}
+
+calendar.ui-calendar > header > button {
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  background: none;
+  color: var(--muted);
+  border: none;
+  border-radius: 6px;
+  box-shadow: none;
+}
+
+calendar.ui-calendar > header > button:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+calendar.ui-calendar > grid > label {
+  min-width: 32px;
+  min-height: 30px;
+  margin: 1px;
+  background: none;
+  border: none;
+  border-radius: 6px;
+  box-shadow: none;
+}
+
+calendar.ui-calendar > grid > label.day-name {
+  color: var(--muted);
+  font-size: 9pt;
+}
+
+calendar.ui-calendar > grid > label.other-month {
+  color: var(--off);
+}
+
+calendar.ui-calendar > grid > label.today {
+  background: var(--hover);
+}
+
+calendar.ui-calendar > grid > label:selected {
+  background: var(--solid);
+  color: #FFFFFF;
+}
+
+calendar.ui-calendar > grid > label:focus {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+/* A slider. */
+scale.ui-slider {
+  padding: 8px 2px;
+  color: var(--muted);
+}
+
+/* The room at both ends is for half of the first and last mark's name, which are centred under the
+   ends of the slider: what doesn't fit is cut. */
+scale.ui-slider.marked {
+  padding: 8px 22px 2px 22px;
+}
+
+scale.ui-slider > trough {
+  min-height: 4px;
+  background: var(--bubble);
+  border: none;
+  border-radius: 2px;
+  outline: none;
+}
+
+scale.ui-slider > trough > highlight {
+  min-height: 4px;
+  margin: 0;
+  background: var(--solid);
+  border: none;
+  border-radius: 2px;
+}
+
+scale.ui-slider > trough > slider {
+  min-width: 14px;
+  min-height: 14px;
+  margin: -6px;
+  background: #FFFFFF;
+  border: 1px solid var(--ring);
+  border-radius: 999px;
+  box-shadow: none;
+  transition: box-shadow 120ms ease-out;
+}
+
+scale.ui-slider > trough > slider:hover,
+scale.ui-slider:focus-visible > trough > slider {
+  box-shadow: 0 0 0 3px var(--ring-glow);
+}
+
+scale.ui-slider > marks mark > indicator {
+  min-width: 1px;
+  min-height: 4px;
+  background: var(--input);
+}
+
+scale.ui-slider > marks mark > label {
+  color: var(--muted);
+  font-size: 8.25pt;
+}
+
+/* Tabs: names (and icons) on a muted track, the one in front a raised pill. */
+.ui-tabs {
+  padding: 3px;
+  border-spacing: 2px;
+  background: var(--bubble);
+  border-radius: 10px;
+}
+
+.ui-tabs > button {
+  margin: 0;
+  min-width: 0;
+  min-height: 28px;
+  padding: 0 12px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  box-shadow: none;
+  outline: none;
+  color: var(--muted);
+  font-size: 9.75pt;
+  font-weight: 500;
+  transition: background-color 150ms ease-out, color 150ms ease-out, box-shadow 150ms ease-out;
+}
+
+.ui-tabs > button:hover {
+  color: var(--ink);
+}
+
+.ui-tabs > button:checked {
+  background: var(--raised);
+  border-color: var(--raised-line);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+  color: var(--ink);
+}
+
+.ui-tabs > button:focus-visible {
+  border-color: var(--ring);
+  box-shadow: 0 0 0 3px var(--ring-glow);
+}
+
+/* Tabs under other tabs, a step quieter: no track, and the one in front only filled. */
+.ui-tabs.quiet {
+  padding: 0;
+  background: transparent;
+}
+
+.ui-tabs.quiet > button {
+  min-height: 26px;
+}
+
+.ui-tabs.quiet > button:checked {
+  background: var(--bubble);
+  border-color: transparent;
+}
+
+.ui-tabs.quiet > button:checked:not(:focus-visible) {
+  box-shadow: none;
+}
+
+/* The pages of a window, down its left side. */
+/* 200 px in all; its names need more when the text is larger. */
+.ui-sidebar {
+  min-width: 137.25pt;
+  padding: 12px 8px;
+  border-right: 1px solid var(--border);
+}
+
+.ui-sidebar.narrow {
+  min-width: 0;
+}
+
+.ui-sidebar > .ui-heading {
+  margin: 10px 8px 4px;
+}
+
+.ui-sidebar > button {
+  min-width: 0;
+  min-height: 32px;
+  margin: 0 0 2px;
+  padding: 0 10px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  box-shadow: none;
+  outline: none;
+  color: var(--muted);
+  font-size: 9.75pt;
+  font-weight: 500;
+  transition: background-color 120ms ease-out, color 120ms ease-out;
+}
+
+.ui-sidebar > button:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.ui-sidebar > button:checked {
+  background: var(--blue-fill);
+  color: var(--ink);
+}
+
+.ui-sidebar > button:checked image {
+  color: var(--blue);
+}
+
+.ui-sidebar > button .dot {
+  min-width: 7px;
+  min-height: 7px;
+  border-radius: 4px;
+  background: var(--blue);
+}
+
+.ui-sidebar > button:focus-visible {
+  border-color: var(--ring);
+  box-shadow: 0 0 0 3px var(--ring-glow);
+}
+
+/* Cards, and lists of rows in one, a line between them. */
+.ui-card,
+.ui-list {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.ui-list > * + * {
+  border-top: 1px solid var(--border);
+}
+
+.ui-row {
+  padding: 10px 12px;
+}
+
+/* A row that opens or does something: the whole row is a button. */
+button.ui-row {
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  outline: none;
+  color: var(--ink);
+  font-weight: normal;
+  transition: background-color 120ms ease-out;
+}
+
+.ui-list > button.ui-row:first-child,
+.ui-list > :first-child > button.ui-row {
+  border-radius: 10px 10px 0 0;
+}
+
+.ui-list > button.ui-row:last-child {
+  border-radius: 0 0 10px 10px;
+}
+
+.ui-list > button.ui-row:only-child {
+  border-radius: 10px;
+}
+
+button.ui-row:hover {
+  background: var(--hover);
+}
+
+button.ui-row:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--ring);
+}
+
+button.ui-row:disabled {
+  opacity: 0.5;
+}
+
+button.ui-row > box > image.chevron {
+  color: var(--muted);
+}
+
+.ui-list > button.ui-row + *,
+.ui-list > * + button.ui-row {
+  border-top: 1px solid var(--border);
+}
+
+/* What was said once and stays: a card with an icon, in the colour of what it means. */
+.ui-notice {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: 9.75pt;
+}
+
+.ui-notice > .said > image {
+  color: var(--muted);
+}
+
+.ui-notice.accent {
+  background: var(--blue-fill);
+  border-color: var(--blue-line);
+}
+
+.ui-notice.accent > .said > image {
+  color: var(--blue);
+}
+
+.ui-notice.good {
+  background: var(--green-fill);
+  border-color: var(--green-line);
+}
+
+.ui-notice.good > .said > image {
+  color: var(--green);
+}
+
+.ui-notice.warning {
+  background: var(--needs-fill);
+  border-color: var(--needs-line);
+}
+
+.ui-notice.warning > .said > image {
+  color: var(--needs-text);
+}
+
+.ui-notice.bad {
+  background: var(--red-fill);
+  border-color: var(--red-line);
+}
+
+.ui-notice.bad > .said > image {
+  color: var(--destructive);
+}
+
+/* Nothing here (yet): an icon and a line in the middle. */
+.ui-nothing {
+  padding: 36px 20px;
+}
+
+.ui-nothing > image {
+  color: var(--muted);
+  -gtk-icon-size: 28px;
+}
+
+/* A badge: a word on its colour. */
+.ui-badge {
+  padding: 2px 10px;
+  background: var(--bubble);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--ink);
+  font-size: 9pt;
+  font-weight: 500;
+}
+
+.ui-badge.accent {
+  background: var(--blue-fill);
+  border-color: var(--blue-line);
+  color: var(--blue);
+}
+
+.ui-badge.good {
+  background: var(--green-fill);
+  border-color: var(--green-line);
+  color: var(--green);
+}
+
+.ui-badge.warning {
+  background: var(--needs-fill);
+  border-color: var(--needs-line);
+  color: var(--needs-text);
+}
+
+.ui-badge.bad {
+  background: var(--red-fill);
+  border-color: var(--red-line);
+  color: var(--destructive);
+}
+
+/* A key's cap. */
+.ui-key {
+  min-width: 18px;
+  padding: 0 5px;
+  border: 1px solid var(--input);
+  border-radius: 4px;
+  color: var(--ink);
+  font-size: 8.25pt;
+}
+
+button.ui-button .ui-key {
+  background: var(--bubble);
+  border-color: transparent;
+}
+
+/* Where keys are pressed to choose them. */
+.ui-press {
+  min-height: 96px;
+  padding: 12px 16px;
+  border: 1px dashed var(--input);
+  border-radius: 10px;
+  outline: none;
+  color: var(--muted);
+}
+
+.ui-press:focus-visible {
+  border-color: var(--ring);
+}
+
+.ui-press .ui-key {
+  padding: 3px 9px;
+  font-size: 12pt;
+}
+
+progressbar.ui-progress > trough {
+  min-width: 40px;
+  min-height: 6px;
+  background: var(--bubble);
+  border: none;
+  border-radius: 3px;
+}
+
+progressbar.ui-progress > trough > progress {
+  min-height: 6px;
+  margin: 0;
+  background: var(--solid);
+  border: none;
+  border-radius: 3px;
+}
+
+progressbar.ui-progress.done > trough > progress {
+  background: var(--green);
+}
+
+/* The pages of something done one after the other: a piece of a line for each. */
+.ui-steps > .line > box {
+  min-height: 4px;
+  background: var(--bubble);
+  border-radius: 2px;
+  transition: background-color 150ms ease-out;
+}
+
+.ui-steps > .line > box.done {
+  background: var(--green);
+}
+
+.ui-steps > .line > box.now {
+  background: var(--solid);
+}
+
+/* How long keys have been held of the time they have to be. */
+.ui-ring {
+  color: var(--solid);
+}
+
+.ui-ring.good {
+  color: var(--green);
+}
+
+.ui-ring.warning {
+  color: var(--needs-dot);
+}
+
+.ui-ring.bad {
+  color: var(--destructive);
+}
+
+/* How loud a microphone is. */
+levelbar.ui-meter > trough {
+  min-height: 6px;
+  padding: 0;
+  background: var(--bubble);
+  border: none;
+  border-radius: 3px;
+}
+
+levelbar.ui-meter > trough > block {
+  min-height: 6px;
+  border: none;
+  border-radius: 3px;
+}
+
+levelbar.ui-meter > trough > block.filled {
+  background: var(--green);
+}
+
+levelbar.ui-meter > trough > block.empty {
+  background: none;
+}
+
+/* The place of what is still loading. Ten steps a second: each frame costs. */
+@keyframes ui-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.ui-skeleton {
+  background: var(--pressed);
+  border-radius: 6px;
+  animation: ui-pulse 1800ms steps(9) infinite;
+}
+
+.ui-skeleton.round {
+  border-radius: 999px;
+}
+
+separator.ui-separator {
+  min-width: 1px;
+  min-height: 1px;
+  background: var(--border);
+}
+
+/* Signing in, or another first step: a logo, a line, why, and the button. */
+.ui-sign-in {
+  padding: 28px 20px 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+/* As high as the spinner over a line of words, so that the card stays as it is. */
+.ui-sign-in > .foot {
+  min-height: 40px;
+  margin-top: 8px;
+}
+
+/* A dialog: a window over its parent. */
+window.ui-dialog {
+  font-family: Inter, sans-serif;
+  font-size: 10.5pt;
+  backdrop-filter: blur(30px);
+  background-color: var(--glass-strong);
+  color: var(--ink);
+}
+
+window.ui-dialog > .sheet {
+  padding: 22px;
+}
+
+/* What came of something, at the window's bottom for a moment. */
+.ui-toast {
+  margin-top: 8px;
+  padding: 8px 8px 8px 14px;
+  backdrop-filter: blur(30px);
+  background-color: var(--glass-strong);
+  color: var(--ink);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  font-size: 9.75pt;
+}
+
+.ui-toast.good > image {
+  color: var(--green);
+}
+
+.ui-toast.bad > image {
+  color: var(--destructive);
+}
+
+.ui-toast.warning > image {
+  color: var(--needs-text);
+}
+
+/* Something folded away and its opener's arrow. */
+button.ui-opener image.chevron {
+  color: var(--muted);
+  transition: -gtk-icon-transform 150ms ease-out;
+}
+
+button.ui-opener.open image.chevron {
+  -gtk-icon-transform: rotate(180deg);
+}
+
+/* Scrollbars, everywhere: a thin handle and nothing behind it. The transparent border is room to
+   take hold of it. */
+scrollbar,
+scrollbar > range > trough {
+  background: none;
+  border: none;
+  box-shadow: none;
+  outline: none;
+}
+
+scrollbar.overlay-indicator {
+  opacity: 1;
+}
+
+scrollbar > range > trough > slider {
+  min-width: 5px;
+  min-height: 5px;
+  margin: 0;
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-color: var(--handle);
+  background-clip: padding-box;
+  box-shadow: none;
+  outline: none;
+  transition: background-color 120ms ease-out;
+}
+
+scrollbar > range > trough > slider:hover,
+scrollbar > range > trough > slider:active,
+scrollbar.dragging > range > trough > slider {
+  background-color: var(--handle-held);
+}
+
+scrollbar.vertical > range > trough > slider {
+  min-height: 32px;
+}
+
+scrollbar.horizontal > range > trough > slider {
+  min-width: 32px;
+}
+
+/* Tooltips: a small dark chip, light in dark mode (their own surfaces, so plain colours). */
+tooltip {
+  background: #171717;
+  color: #FAFAFA;
+  border: none;
+  border-radius: 6px;
+  padding: 4px 8px;
+  box-shadow: none;
+  font-family: Inter, sans-serif;
+  font-size: 9pt;
+  font-weight: 500;
+}
+
+@media (prefers-color-scheme: dark) {
+  tooltip {
+    background: #FAFAFA;
+    color: #171717;
+  }
+}

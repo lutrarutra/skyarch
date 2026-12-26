@@ -1,0 +1,158 @@
+name: Release
+
+# Builds, signs and publishes skyarch's packages, and says so under Releases: docs/release.md. Started by hand only.
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: The commit on main; empty for its last one
+      computers:
+        description: For which computers
+        type: choice
+        options: [Macs, Macs and PCs, PCs]
+      new_list:
+        description: The first release for one of them, so there is no list yet
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency: release
+
+jobs:
+  check:
+    name: Is it ready
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      commit: ${{ steps.commit.outputs.commit }}
+      computers: ${{ steps.commit.outputs.computers }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: A commit on main whose checks have passed
+        id: commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ inputs.commit }}
+          COMPUTERS: ${{ inputs.computers }}
+          ADDRESS: ${{ vars.R2_BUCKET_URL }}
+        run: |
+          stop() { echo "::error::$1"; exit 1; }
+          [[ $GITHUB_REF == refs/heads/main ]] || stop "start it on main"
+          [[ $ADDRESS == https://* ]] || stop "the variable R2_BUCKET_URL isn't set (docs/release.md)"
+          commit=$(git rev-parse --verify --end-of-options "${COMMIT:-HEAD}^{commit}")
+          git merge-base --is-ancestor "$commit" HEAD || stop "$commit isn't on main"
+          # Only a push's: a pull request can bring a ci.yml of its own, from a branch that is named main too.
+          passed=$(gh run list --workflow ci.yml --event push --commit "$commit" --branch main --status success --json databaseId --jq length)
+          ((passed > 0)) || stop "CI hasn't passed for $commit"
+          git checkout --quiet --detach "$commit"
+          [[ -e packaging/arch/skyarch-keyring/skyarch.gpg ]] || stop "there is no key yet: dev/release/make-key.sh"
+          # Once computers are told of an address, it has to be this one.
+          for said in $(sed -n 's/^Server = //p' config/pacman/skyarch.conf) \
+            $(sed -n 's/^pub const ADDRESS: &str = "\(.*\)";/\1/p' crates/skyarchd/src/updates/hold.rs); do
+            [[ $said == "${ADDRESS%/}/"* ]] || stop "$said isn't at the address where this publishes"
+          done
+          case $COMPUTERS in
+            Macs) computers='["aarch64"]' ;;
+            PCs) computers='["x86_64"]' ;;
+            *) computers='["aarch64", "x86_64"]' ;;
+          esac
+          printf 'commit=%s\ncomputers=%s\n' "$commit" "$computers" >>"$GITHUB_OUTPUT"
+          git log -1 --format='%h %s' >>"$GITHUB_STEP_SUMMARY"
+
+      # Before an hour of building: the whole way with made-up keys and packages.
+      - name: Try the publishing
+        run: |
+          cargo build --release --locked -p skyarch-release
+          dev/release/arch-image.sh
+          dev/release/try-entry.sh
+          docker run --rm --volume "$PWD:/source:ro" arch-today bash -euc '
+            source /source/dev/release/container.sh
+            up_to_date python >/dev/null
+            /source/dev/release/try-publish.sh /source/target/release/skyarch-release'
+
+  packages:
+    name: Build
+    needs: check
+    uses: ./.github/workflows/packages.yml
+    with:
+      commit: ${{ needs.check.outputs.commit }}
+      computers: ${{ needs.check.outputs.computers }}
+      published: ${{ vars.R2_BUCKET_URL }}
+
+  # The only job with secrets. It runs what is in this repository, GitHub's own actions and an image of Arch, the last
+  # two named by their sums. Of the packages it reads what they say, and runs nothing.
+  publish:
+    name: Sign and publish
+    needs: [check, packages]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: release
+    # Also not while somebody goes back to an earlier list.
+    concurrency: published
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.check.outputs.commit }}
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: packages-*
+          path: target/packages
+          merge-multiple: true
+
+      - run: cargo build --release --locked -p skyarch-release
+
+      - name: Publish
+        env:
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ vars.R2_BUCKET }}
+          R2_BUCKET_URL: ${{ vars.R2_BUCKET_URL }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          SKYARCH_SIGNING_KEY: ${{ secrets.SKYARCH_SIGNING_KEY }}
+          # The repository's address may be in what is published. A home folder and an address of the owner's may not, nor what
+          # the secret says besides, with spaces between: it needn't be there.
+          SKYARCH_NEVER: /home/${{ github.repository_owner }} ${{ github.repository_owner }}@ ${{ secrets.SKYARCH_NEVER }}
+          NEW_LIST: ${{ inputs.new_list && '--new-list' || '' }}
+        run: dev/release/in-arch.sh publish target/packages ${NEW_LIST:+"$NEW_LIST"}
+
+  # Only GitHub's own: a tag and an entry, by which everybody finds the source of what is published. The packages are out
+  # by now, and a failure here changes nothing of that. "Re-run failed jobs" does this again and nothing else.
+  entry:
+    name: Entry under Releases
+    needs: [check, publish]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # Two at once could both make it.
+    concurrency: entry
+    permissions:
+      contents: write
+    steps:
+      # What main had when this was started, as an older commit may not have the script.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # with all tags
+          persist-credentials: false
+
+      - name: Write it
+        env:
+          COMMIT: ${{ needs.check.outputs.commit }}
+          COMPUTERS: ${{ inputs.computers }}
+        run: |
+          dev/release/entry.sh write "$RUNNER_TEMP/entry" "$COMMIT" "$COMPUTERS"
+          cat "$RUNNER_TEMP/entry/text.md" >>"$GITHUB_STEP_SUMMARY"
+
+      - name: Put it on GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: dev/release/entry.sh put "$RUNNER_TEMP/entry"

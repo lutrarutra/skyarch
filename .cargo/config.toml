@@ -1,0 +1,21 @@
+[alias]
+# `cargo xtask <task>`: project automation written in Rust (see xtask/src/main.rs).
+xtask = "run --quiet --package xtask --"
+
+# whisper.cpp's bindings come ready with whisper-rs-sys: without this it would generate them again,
+# which needs libclang.
+[env]
+WHISPER_DONT_GENERATE_BINDINGS = "1"
+
+# whisper.cpp is built for the kind of processor that `skyarch-voice` looks for before it uses it
+# (whisper.rs, `ready`), not for the one it happens to be built on: x86-64 with AVX2, and ARM with the
+# instructions for 8-bit and 16-bit numbers that every Apple Silicon has and that make it several times faster.
+GGML_NATIVE = "OFF"
+# Said one by one: makepkg sets SOURCE_DATE_EPOCH, with which whisper.cpp would leave them all out.
+GGML_SSE42 = "ON"
+GGML_AVX = "ON"
+GGML_AVX2 = "ON"
+GGML_FMA = "ON"
+GGML_F16C = "ON"
+GGML_BMI2 = "ON"
+GGML_CPU_ARM_ARCH = "armv8.2-a+dotprod+fp16"

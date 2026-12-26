@@ -1,0 +1,251 @@
+{
+ "style": {
+  "notes": "Glass: one colour tile per app, one white glass symbol lying on it. No logos, letters or numbers.\n- The frame draws the tile, its rim, the shadow, the glass and its line. An icon gives: icon, the front shape, filled, without colours of its own; back, one white shape behind it that shows beside it, or nothing; detail, two to six shapes in {ink} on the glass.\n- Size of the symbol, front and back together: round 74-76 across; wide 78 x 58-66; tall 58-64 x 74-76. Middle 64,64. Nothing outside 20-104.\n- Corners of plates 10-13, of small shapes 4.5-6. Lines in {ink} 7-10 wide with round ends, gaps at least 5, small shapes at least 12 x 12.\n- Light comes from above. Nothing is tilted, but a pencil or the like may lie at 45 degrees.\n- Each icon names top, bottom (the tile) and ink. Light: a bright colour, its bottom a third darker. Dark: the top a little calmer, the bottom much deeper. Ink: the darkest shade, the same in both.\n- Taken: slate Settings, indigo browser, grey terminal, blue Files, teal Image Viewer, amber editor, orange Calculator, green Resources, violet Disk Usage, cyan Disks, red video.\n- Free: brown (#b98d66 #82593a, dark #a87c55 #4d3220, ink #4a2f1d), lime (#8fb82a #567a10, dark #82ab20 #33490b, ink #364d0e), pink (#ee5cb0 #b81d78, dark #e045a0 #700f49, ink #7a124f).\n- Two apps never differ by colour alone: their outlines differ too.",
+  "frame": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 128 128\"><defs><linearGradient id=\"t\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0\" stop-color=\"{top}\"/><stop offset=\"1\" stop-color=\"{bottom}\"/></linearGradient><linearGradient id=\"g\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0\" stop-color=\"#ffffff\"/><stop offset=\"1\" stop-color=\"#ffffff\" stop-opacity=\"{glass}\"/></linearGradient></defs><rect x=\"4\" y=\"4\" width=\"120\" height=\"120\" rx=\"28\" fill=\"url(#t)\"/><rect x=\"4.75\" y=\"4.75\" width=\"118.5\" height=\"118.5\" rx=\"27.25\" fill=\"none\" stroke=\"#ffffff\" stroke-opacity=\"{rim}\" stroke-width=\"1.5\"/><g fill=\"#ffffff\" fill-opacity=\"{behind}\">{back}</g><g fill=\"{ink}\" fill-opacity=\"0.16\"><g transform=\"translate(0 3)\">{icon}</g><g transform=\"translate(0 6)\">{icon}</g></g><g fill=\"url(#g)\" stroke=\"#ffffff\" stroke-width=\"1.5\" stroke-linejoin=\"round\">{icon}</g><g fill=\"{ink}\">{detail}</g></svg>",
+  "colors": [
+   {
+    "name": "glass",
+    "light": "0.88",
+    "dark": "0.84"
+   },
+   {
+    "name": "rim",
+    "light": "0.3",
+    "dark": "0.26"
+   },
+   {
+    "name": "behind",
+    "light": "0.54",
+    "dark": "0.46"
+   }
+  ]
+ },
+ "icons": {
+  "ai.skyarch.Settings": {
+   "icon": "<path d=\"M57.46 36.77L58.06 26.47L69.94 26.47L70.54 36.77A28 28 0 0 1 78.63 40.13L86.34 33.26L94.74 41.66L87.87 49.37A28 28 0 0 1 91.23 57.46L101.53 58.06L101.53 69.94L91.23 70.54A28 28 0 0 1 87.87 78.63L94.74 86.34L86.34 94.74L78.63 87.87A28 28 0 0 1 70.54 91.23L69.94 101.53L58.06 101.53L57.46 91.23A28 28 0 0 1 49.37 87.87L41.66 94.74L33.26 86.34L40.13 78.63A28 28 0 0 1 36.77 70.54L26.47 69.94L26.47 58.06L36.77 57.46A28 28 0 0 1 40.13 49.37L33.26 41.66L41.66 33.26L49.37 40.13A28 28 0 0 1 57.46 36.77ZM50 64a14 14 0 1 0 28 0a14 14 0 1 0 -28 0Z\" fill-rule=\"evenodd\"/>",
+   "colors": [
+    {
+     "name": "top",
+     "light": "#8494ad",
+     "dark": "#66758c"
+    },
+    {
+     "name": "bottom",
+     "light": "#56657d",
+     "dark": "#2b3543"
+    },
+    {
+     "name": "ink",
+     "light": "#1e293b"
+    }
+   ]
+  },
+  "firefox": {
+   "icon": "<circle cx=\"64\" cy=\"64\" r=\"37\"/>",
+   "colors": [
+    {
+     "name": "top",
+     "light": "#7476f2",
+     "dark": "#6163ee"
+    },
+    {
+     "name": "bottom",
+     "light": "#4338ca",
+     "dark": "#2b2585"
+    },
+    {
+     "name": "ink",
+     "light": "#2e2a80"
+    }
+   ],
+   "detail": "<ellipse cx=\"64\" cy=\"64\" rx=\"16\" ry=\"33.5\" fill=\"none\" stroke=\"{ink}\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"7\"/><path d=\"M30.5 64H97.5\" fill=\"none\" stroke=\"{ink}\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"7\"/>"
+  },
+  "io.github.celluloid_player.Celluloid": {
+   "icon": "<path d=\"M48 43a6 6 0 0 1 9-5.2L91 58.8a6 6 0 0 1 0 10.4L57 90.2a6 6 0 0 1-9-5.2Z\"/>",
+   "colors": [
+    {
+     "name": "top",
+     "light": "#f4566f",
+     "dark": "#ee3a5c"
+    },
+    {
+     "name": "bottom",
+     "light": "#be123c",
+     "dark": "#7a0f2f"
+    },
+    {
+     "name": "ink",
+     "light": "#881337"
+    },
+    {
+     "name": "behind",
+     "light": "0.3",
+     "dark": "0.24"
+    }
+   ],
+   "back": "<circle cx=\"64\" cy=\"64\" r=\"38\"/>"
+  },
+  "kitty": {
+   "icon": "<rect x=\"25\" y=\"32\" width=\"78\" height=\"64\" rx=\"13\"/>",
+   "colors": [
+    {
+     "name": "top",
+     "light": "#63636e",
+     "dark": "#50505b"
+    },
+    {
+     "name": "bottom",
+     "light": "#3a3a43",
+     "dark": "#222228"
+    },
+    {
+     "name": "ink",
+     "light": "#18181b"
+    }
+   ],
+   "detail": "<path d=\"M42 49L57 64L42 79\" fill=\"none\" stroke=\"{ink}\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"10\"/><path d=\"M68 79H85\" fill=\"none\" stroke=\"{ink}\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"10\"/>"
+  },
+  "org.gnome.Calculator": {
+   "icon": "<rect x=\"32\" y=\"26\" width=\"64\" height=\"76\" rx=\"13\"/>",
+   "colors": [
+    {
+     "name": "top",
+     "light": "#f0702a",
+     "dark": "#e8621a"
+    },
+    {
+     "name": "bottom",
+     "light": "#c2410c",
+     "dark": "#7a2a0e"
+    },
+    {
+     "name": "ink",
+     "light": "#7c2d12"
+    }
+   ],
+   "detail": "<rect x=\"43\" y=\"37\" width=\"42\" height=\"17\" rx=\"4.5\"/><rect x=\"43\" y=\"62\" width=\"17\" height=\"12\" rx=\"4.5\"/><rect x=\"68\" y=\"62\" width=\"17\" height=\"12\" rx=\"4.5\"/><rect x=\"43\" y=\"80\" width=\"17\" height=\"12\" rx=\"4.5\"/><rect x=\"68\" y=\"80\" width=\"17\" height=\"12\" rx=\"4.5\"/>"
+  },
+  "org.gnome.DiskUtility": {
+   "icon": "<rect x=\"25\" y=\"59\" width=\"78\" height=\"38\" rx=\"11\"/>",
+   "colors": [
+    {
+     "name": "top",
+     "light": "#1fb0d4",
+     "dark": "#12a3c4"
+    },
+    {
+     "name": "bottom",
+     "light": "#0e7490",
+     "dark": "#0d4459"
+    },
+    {
+     "name": "ink",
+     "light": "#134556"
+    }
+   ],
+   "back": "<path d=\"M46 32H82a8 8 0 0 1 7.5 5.2L99 66H29L38.5 37.2a8 8 0 0 1 7.5-5.2Z\"/>",
+   "detail": "<circle cx=\"86\" cy=\"78\" r=\"7\"/><path d=\"M41 78H60\" fill=\"none\" stroke=\"{ink}\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"8\"/>"
+  },
+  "org.gnome.Loupe": {
+   "icon": "<rect x=\"24\" y=\"40\" width=\"66\" height=\"58\" rx=\"12\"/>",
+   "colors": [
+    {
+     "name": "top",
+     "light": "#1fb9a6",
+     "dark": "#14a898"
+    },
+    {
+     "name": "bottom",
+     "light": "#0b7d73",
+     "dark": "#0a4a47"
+    },
+    {
+     "name": "ink",
+     "light": "#0f4a46"
+    }
+   ],
+   "back": "<rect x=\"42\" y=\"29\" width=\"62\" height=\"54\" rx=\"12\"/>",
+   "detail": "<circle cx=\"71\" cy=\"57\" r=\"7.5\"/><path d=\"M36 86L52 66L62 78L67 73L78 86Z\" stroke=\"{ink}\" stroke-width=\"5\" stroke-linejoin=\"round\"/>"
+  },
+  "org.gnome.Nautilus": {
+   "icon": "<rect x=\"25\" y=\"53\" width=\"78\" height=\"44\" rx=\"10\"/>",
+   "colors": [
+    {
+     "name": "top",
+     "light": "#4a92f8",
+     "dark": "#3b82f6"
+    },
+    {
+     "name": "bottom",
+     "light": "#1d5fe0",
+     "dark": "#173a94"
+    },
+    {
+     "name": "ink",
+     "light": "#1e3a8a"
+    }
+   ],
+   "back": "<path d=\"M30 41a9 9 0 0 1 9-9h13a9 9 0 0 1 6.5 2.8l5 5.2h25.5a9 9 0 0 1 9 9v20H30Z\"/>"
+  },
+  "org.gnome.Resources": {
+   "icon": "<rect x=\"28\" y=\"64\" width=\"19\" height=\"36\" rx=\"8\"/><rect x=\"54.5\" y=\"46\" width=\"19\" height=\"54\" rx=\"8\"/><rect x=\"81\" y=\"28\" width=\"19\" height=\"72\" rx=\"8\"/>",
+   "colors": [
+    {
+     "name": "top",
+     "light": "#35c065",
+     "dark": "#25b457"
+    },
+    {
+     "name": "bottom",
+     "light": "#15803d",
+     "dark": "#0f4a28"
+    },
+    {
+     "name": "ink",
+     "light": "#14532d"
+    }
+   ],
+   "back": "<rect x=\"28\" y=\"28\" width=\"19\" height=\"72\" rx=\"8\"/><rect x=\"54.5\" y=\"28\" width=\"19\" height=\"72\" rx=\"8\"/>"
+  },
+  "org.gnome.TextEditor": {
+   "icon": "<rect x=\"26\" y=\"27\" width=\"58\" height=\"74\" rx=\"12\"/>",
+   "colors": [
+    {
+     "name": "top",
+     "light": "#f2b61d",
+     "dark": "#e0a010"
+    },
+    {
+     "name": "bottom",
+     "light": "#cf8a04",
+     "dark": "#8a5a06"
+    },
+    {
+     "name": "ink",
+     "light": "#6b3f0c"
+    }
+   ],
+   "detail": "<path d=\"M40 45H68M40 62H53\" fill=\"none\" stroke=\"{ink}\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"8\"/><g transform=\"translate(74 72) rotate(45)\"><path d=\"M-9 -33a5 5 0 0 1 5-5h8a5 5 0 0 1 5 5V18L0 34L-9 18Z\" fill=\"#ffffff\" stroke=\"#ffffff\" stroke-width=\"10\" stroke-linejoin=\"round\"/><path d=\"M-9 -33a5 5 0 0 1 5-5h8a5 5 0 0 1 5 5V18L0 34L-9 18Z\"/></g>"
+  },
+  "org.gnome.baobab": {
+   "icon": "<path d=\"M98 67A37 37 0 1 1 61 30L61 67Z\"/>",
+   "colors": [
+    {
+     "name": "top",
+     "light": "#ae6cf5",
+     "dark": "#a04bf0"
+    },
+    {
+     "name": "bottom",
+     "light": "#7e22ce",
+     "dark": "#4a1580"
+    },
+    {
+     "name": "ink",
+     "light": "#581c87"
+    }
+   ],
+   "back": "<path d=\"M70 24A34 34 0 0 1 104 58L70 58Z\"/>"
+  }
+ }
+}

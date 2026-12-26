@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- What "Set up skyarch" keeps from one login to the next (docs/onboarding.md). What it can read from
+     the system, such as whether there is a model, isn't here. The window stays away, on a computer
+     that is set up some other way, with:
+       gsettings set ai.skyarch.Setup finished 2
+       gsettings set ai.skyarch.Setup agreed 1 -->
+<schemalist>
+  <schema id="ai.skyarch.Setup" path="/ai/skyarch/Setup/">
+    <key name="finished" type="u">
+      <default>0</default>
+      <summary>The setup that was finished</summary>
+      <description>The version of the setup the person went through; 0 until then. The shell opens the window when it starts while this is lower than its own.</description>
+    </key>
+    <key name="skipped" type="as">
+      <default>[]</default>
+      <summary>Pages skipped</summary>
+      <description>The pages of the setup the person skipped, so that it doesn't open on them again before it is finished.</description>
+    </key>
+    <key name="safety-learned" type="b">
+      <default>false</default>
+      <summary>The lesson was done</summary>
+      <description>Whether the person has tried approvals and the kill switch.</description>
+    </key>
+    <key name="when-online" type="as">
+      <default>[]</default>
+      <summary>Pages to offer when online</summary>
+      <description>The pages skipped without a network. The conversation offers them once when there is one, and forgets them then.</description>
+    </key>
+    <key name="agreed" type="u">
+      <default>0</default>
+      <summary>The disclaimer that was agreed to</summary>
+      <description>The version of the disclaimer the person agreed to; 0 until then. The shell opens the window with it when it starts while this is lower than its own.</description>
+    </key>
+    <key name="shortcuts-toured" type="b">
+      <default>false</default>
+      <summary>The tour of the shortcuts was gone through</summary>
+      <description>Whether the person has come to the end of the tour of the basic shortcuts.</description>
+    </key>
+  </schema>
+</schemalist>

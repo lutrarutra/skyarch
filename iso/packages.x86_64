@@ -1,0 +1,30 @@
+# What is on the live medium. mkarchiso reads a file per architecture (packages.$arch).
+
+# The medium itself.
+base
+linux
+mkinitcpio
+mkinitcpio-archiso
+# Shows how far copying the system to memory is, which archiso does when it fits.
+pv
+
+# Computers it may be started on.
+linux-firmware
+linux-firmware-marvell
+sof-firmware
+amd-ucode
+intel-ucode
+wireless-regdb
+
+# The system it installs, so that it can be tried first.
+skyarch-desktop
+gnome-text-editor
+# Does nothing outside a VMware virtual machine.
+skyarch-hw-vmware
+
+# Installing. What archinstall needs for the disks we lay out comes along.
+skyarch-installer
+btrfs-progs
+cryptsetup
+dosfstools
+efibootmgr

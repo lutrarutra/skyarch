@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Date, time & region
+Comment=Clock, time zone, language and formats
+Icon=ai.skyarch.Settings
+Exec=skyarch-settings region
+Categories=Settings;
+Keywords=date;time;clock;time zone;timezone;language;locale;region;formats;
+NoDisplay=true
+StartupWMClass=ai.skyarch.Settings

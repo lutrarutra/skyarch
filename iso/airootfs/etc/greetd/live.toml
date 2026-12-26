@@ -1,0 +1,16 @@
+# The medium's login: straight into the desktop.
+
+[terminal]
+vt = 1
+
+[general]
+service = "skyarch-live"
+
+[initial_session]
+command = "start-hyprland"
+user = "live"
+
+# After logging out.
+[default_session]
+command = "tuigreet --time --asterisks --cmd start-hyprland --greeting 'Log in as live, with any password'"
+user = "greeter"

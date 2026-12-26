@@ -1,0 +1,49 @@
+# Maintainer: the skyarch contributors <https://skyarch.ai>
+#
+# What a skyarch system needs on an Apple Silicon Mac, on top of Arch Linux ARM with asahi-alarm's
+# repository (https://asahi-alarm.org), which has the kernel, the firmware tools and the audio
+# parts. docs/reports/first-mac.md says how it did on the first Mac.
+#
+# It needs skyarch-config, which packaging/arch/skyarch-desktop builds.
+#
+# SKYARCH_GIT builds from another clone and SKYARCH_COMMIT one commit, as in skyarch-git.
+
+pkgname=skyarch-hw-asahi
+pkgver=0.0.1.r0.g0000000
+pkgrel=1
+pkgdesc="What a skyarch system needs on an Apple Silicon Mac"
+arch=(any)
+url="https://skyarch.ai"
+license=(MIT)
+depends=(skyarch-config brightnessctl
+         # The kernel, boot loader, firmware, Touch Bar and boot picker.
+         asahi-meta
+         # The speakers, with the daemon that keeps them from burning out, and the microphones.
+         asahi-audio speakersafetyd triforce-lv2
+         # The GPU, for the desktop and for local models.
+         mesa vulkan-asahi)
+makedepends=(git)
+provides=(skyarch-hw)
+conflicts=(skyarch-hw)  # one kind of hardware at a time: they all bring hardware.lua
+_git=${SKYARCH_GIT:-https://github.com/lutrarutra/skyarch.git}
+[[ $_git == /* ]] && _git=file://$_git
+source=("skyarch::git+$_git${SKYARCH_COMMIT:+#commit=$SKYARCH_COMMIT}")
+sha256sums=(SKIP)
+
+pkgver() {
+  cd skyarch
+  bash packaging/version.sh
+}
+
+package() {
+  cd skyarch/config/asahi
+  install -Dm644 hardware.lua "$pkgdir/usr/share/skyarch/hypr/hardware.lua"
+  install -Dm644 skyarch-keyboard.conf "$pkgdir/usr/lib/modprobe.d/skyarch-keyboard.conf"
+  # systemd's pacman hook rebuilds the hardware database.
+  install -Dm644 61-skyarch-asahi.hwdb "$pkgdir/usr/lib/udev/hwdb.d/61-skyarch-asahi.hwdb"
+  install -Dm644 skyarch-sleep.conf "$pkgdir/usr/lib/systemd/sleep.conf.d/10-skyarch-asahi.conf"
+  install -Dm644 skyarch-wifi-wake.service "$pkgdir/usr/lib/systemd/system/skyarch-wifi-wake.service"
+  install -dm755 "$pkgdir/usr/lib/systemd/system/suspend.target.wants"
+  ln -s ../skyarch-wifi-wake.service "$pkgdir/usr/lib/systemd/system/suspend.target.wants/skyarch-wifi-wake.service"
+  install -Dm644 ../../LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

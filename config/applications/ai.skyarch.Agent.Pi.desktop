@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Pi
+GenericName=Coding agent
+Comment=Earendil's coding agent, in a terminal and a folder of your choice
+Icon=agent-pi
+TryExec=pi
+X-Skyarch-CodingAgent=pi
+Exec=skyarch agent open pi
+Terminal=true
+Categories=Development;
+Keywords=code;coding;programming;agent;terminal;

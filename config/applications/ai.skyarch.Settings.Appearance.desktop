@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Appearance
+Comment=Dark or light, accent, text size, bar and wallpaper
+Icon=ai.skyarch.Settings
+Exec=skyarch-settings appearance
+Categories=Settings;
+Keywords=appearance;theme;dark;light;accent;colour;color;text size;font;animations;bar;dock;wallpaper;background;
+NoDisplay=true
+StartupWMClass=ai.skyarch.Settings

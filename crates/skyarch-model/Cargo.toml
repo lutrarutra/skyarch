@@ -1,0 +1,27 @@
+[package]
+name = "skyarch-model"
+description = "Model interfaces and the OpenAI-compatible chat client"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+homepage.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anthropic = { version = "0.3.0", default-features = false, features = ["rustls"] }
+base64 = "0.23.1"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+tokio = { version = "1.54.2", features = ["rt"] }
+# HTTPS for hosted models and Hugging Face: rustls with its default provider, aws-lc-rs (it has
+# the post-quantum key exchange; ring doesn't), checking certificates against the system's store.
+# aws-lc-rs compiles C, so the aarch64 check needs a cross C compiler (xtask ci).
+ureq = { version = "3.6.0", default-features = false, features = ["json", "rustls", "platform-verifier"] }
+
+[dev-dependencies]
+# The timing spike (examples/timing.rs) reads screenshots and writes scaled ones.
+png = "0.18.1"

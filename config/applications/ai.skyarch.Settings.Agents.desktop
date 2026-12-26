@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Agents
+Comment=Which agent answers, its model, signing in and usage
+Icon=ai.skyarch.Settings
+Exec=skyarch-settings agents
+Categories=Settings;
+Keywords=agents;models;agent;model;sign in;usage;effort;claude;codex;pi;opencode;antigravity;google;
+NoDisplay=true
+StartupWMClass=ai.skyarch.Settings

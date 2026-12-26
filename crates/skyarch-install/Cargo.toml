@@ -1,0 +1,29 @@
+[package]
+name = "skyarch-install"
+description = "skyarch-installd: installs skyarch on a disk, through archinstall (live medium only)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+homepage.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "skyarch-installd"
+path = "src/main.rs"
+
+[dependencies]
+libc = "0.2.191"
+rustix = { version = "1.1.6", features = ["event", "fs", "mount", "process", "thread"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = { version = "1.0.157", features = ["raw_value"] }
+skyarch-wayland = { path = "../skyarch-wayland" }
+zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
+zeroize = { version = "1.9.2", features = ["serde"] }
+
+[dev-dependencies]
+# Tests speak to the interface over a connection of their own, without a bus.
+zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io", "p2p"] }
+
+[lints]
+workspace = true

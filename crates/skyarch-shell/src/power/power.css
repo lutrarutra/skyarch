@@ -1,0 +1,64 @@
+/* The power menu, its question and what it tells (power.rs). */
+window.power-host {
+  background: none;
+}
+
+.power {
+  backdrop-filter: blur(30px);
+  background-color: var(--glass-strong);
+  color: var(--ink);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 6px;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.4);
+  font-family: Inter, sans-serif;
+  font-size: 9.75pt;
+}
+
+.power button.choice {
+  min-height: 22px;
+  padding: 7px 10px;
+  color: var(--ink);
+  font-weight: 500;
+  background: none;
+  border: none;
+  border-radius: 8px;
+  box-shadow: none;
+}
+
+.power button.choice:hover,
+.power button.choice:focus-visible {
+  background-color: var(--hover);
+}
+
+.power button.choice:active {
+  background-color: var(--pressed);
+}
+
+.power button.updates {
+  color: var(--muted);
+}
+
+.power .keys {
+  color: var(--muted);
+  font-size: 9pt;
+  font-weight: 400;
+}
+
+.power.asks {
+  padding: 16px;
+  border-spacing: 12px;
+}
+
+.power .loss {
+  padding: 8px 10px;
+}
+
+.power .loss.danger {
+  color: var(--needs-text);
+  font-weight: 500;
+}
+
+window.bar button.power-button:checked {
+  background-color: var(--pressed);
+}

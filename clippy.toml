@@ -1,0 +1,7 @@
+# A method of the object that is running holds it, so whoever wants one to themselves waits for it, and
+# the bus for them: skyarchd's hung for good that way. What changes in an object is behind a lock of its
+# own, held for a moment (skyarchd's bus.rs).
+disallowed-methods = [
+  { path = "zbus::object_server::InterfaceRef::get_mut", reason = "keep what changes behind a lock of its own, as in skyarchd's bus.rs" },
+  { path = "zbus::blocking::object_server::InterfaceRef::get_mut", reason = "keep what changes behind a lock of its own, as in skyarchd's bus.rs" },
+]

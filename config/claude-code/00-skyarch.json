@@ -1,0 +1,27 @@
+{
+  "parentSettingsBehavior": "merge",
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ ! -x /usr/bin/skyarch ] || /usr/bin/skyarch agent turn over >/dev/null 2>&1 || :",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ ! -x /usr/bin/skyarch ] || /usr/bin/skyarch agent turn on >/dev/null 2>&1 || :",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

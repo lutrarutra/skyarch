@@ -1,0 +1,155 @@
+# Maintainer: the skyarch contributors <https://skyarch.ai>
+# Arch's hyprland package (https://gitlab.archlinux.org/archlinux/packaging/packages/hyprland,
+# 0BSD, by Caleb Maclennan and contributors), with skyarch's patches. Drop a patch when a Hyprland
+# release fixes what it fixes, and this package when none are left. Hyprland takes changes only
+# from vouched contributors and not AI-written ones (its AI usage policy): a fix upstream has to be
+# a person's own.
+#
+#   0001: render_unfocused windows aren't suspended, so the agent's capture of a window on a
+#         hidden workspace keeps up with it.
+#   0002: a popup of a window without the keyboard doesn't grab it, so a menu the agent opens in a
+#         window behind the user's doesn't get what they type.
+#   0003: hl.dsp.send_click clicks in a window without the user's pointer and focus, as send_shortcut
+#         presses a key in one.
+#   0004: what opens for a window the agent works in doesn't take the user's focus, so a question that an
+#         application asks after the agent's click isn't answered by what they type.
+#   0005: hl.dsp.cursor.hand shows the hand over what can be clicked, where the shell says so and the
+#         application asks for the plain arrow.
+#   0006: a box shows where a dragged window would go, drawn by the code that puts it there
+#         (decoration:drop_preview).
+#   0007: dropped at the outer edge of all tiles, a window takes that whole side.
+
+pkgname=hyprland-skyarch
+_pkgname=hyprland
+pkgver=0.57.2
+# SKYARCH_REBUILD numbers one that is built again for new libraries only (dev/release/build.sh).
+pkgrel=13${SKYARCH_REBUILD:+.$SKYARCH_REBUILD}
+pkgdesc='a highly customizable dynamic tiling Wayland compositor (with skyarch patches)'
+arch=(x86_64 aarch64)
+url="https://github.com/hyprwm/Hyprland"
+license=(BSD-3-Clause)
+depends=(cairo # libcairo.so
+         aquamarine
+         libgcc # libgcc_s.so
+         'libstdc++' # libstdc++.so
+         glibc # libc.so libm.so
+         glib2
+         glslang # libglslang-default-resource-limits.so libglslang.so
+         hyprcursor
+         hyprgraphics
+         hyprland-guiutils
+         hyprlang
+         hyprutils
+         hyprwire
+         lcms2
+         libcanberra
+         libdrm # libdrm.so
+         libei
+         libglvnd
+         libinput # libinput.so
+         libx11
+         libxcb # libxcb-dri3.so libxcb-present.so libxcb-render.so libxcb-res.so libxcb-shm.so libxcb.so libxcb-xfixes.so libxcb-xinput.so
+         libxcomposite # libxcb-composite.so
+         libxcursor # libXcursor.so
+         libxfixes
+         libxkbcommon
+         libxrender
+         lua # liblua.so
+         mesa # libgbm.so
+         muparser # libmuparser.so
+         opengl-driver
+         pango
+         pixman
+         re2
+         sdbus-cpp
+         tomlplusplus
+         util-linux-libs
+         wayland
+         wayland-protocols
+         xcb-proto
+         xcb-util
+         xcb-util-errors # libxcb-errors.so
+         xcb-util-image
+         xcb-util-keysyms
+         xcb-util-renderutil # libxcb-render-util.so
+         xcb-util-wm # libxcb-ewmh.so  libxcb-icccm.so
+         xorg-xwayland)
+makedepends=(cmake
+             glaze
+             hyprland-protocols
+             hyprwayland-scanner
+             meson
+             ninja
+             xorgproto)
+optdepends=('hyprpm: build and install plugins'
+            'hyprshutdown: clean logout and shutdown helper'
+            'xdg-desktop-portal-hyprland: xdg-desktop-portal backend for hyprland')
+provides=("$_pkgname=$pkgver" wayland-compositor)
+conflicts=("$_pkgname")
+_archive="Hyprland-$pkgver"
+source=("$_archive.tar.gz::$url/releases/download/v$pkgver/source-v$pkgver.tar.gz"
+        0001-window-don-t-suspend-render_unfocused-windows.patch
+        0002-xdg-shell-a-popup-grabs-only-with-the-keyboard-in-it.patch
+        0003-dispatchers-send_click-clicks-in-a-window.patch
+        0004-windows-what-opens-for-a-window-worked-in-takes-no-focus.patch
+        0005-cursor-the-hand-over-what-another-program-says-is-cli.patch
+        0006-dwindle-a-box-shows-where-a-dragged-window-goes.patch
+        0007-dwindle-a-window-dropped-at-the-edge-takes-the-whole-side.patch)
+sha256sums=('34dbec0738ab88c8228caf89385662688ab1601ea58fbe5c60a6b6ab383db46d'
+            '353761c98a39d5ad496dbe66b6f0549065d8b00081b46d576b40a407f3dedf8c'
+            '00c32105c0fef68343cffa47d566222ad1c0cdc3d7ecbe272966aa59e8dc9d85'
+            'dc47800f7b60d915c539ed394212f0c5bcfd49614da4baf1657de5702552476f'
+            '4cd3f644072c5e29df74678a312301452b1cd992db3afaf6c6481e69c25923d7'
+            '85a76f88c1c1b31acd828ecdf23ffa5c8a27502f563ab7140a55331e73649c90'
+            'e3d6bf769c61e4b27cc86486043984be2d4948523cefc606bea929f5404e34ab'
+            '585efda2a0062a026c2ecd2af7d5af0121e2d4a64a1d558f1ba86faee23828a2')
+
+prepare() {
+	ln -sf hyprland-source "$_archive"
+	cd "$_archive"
+	sed -i -e '/^release:/{n;s/-D/-DCMAKE_SKIP_RPATH=ON -D/}' Makefile
+	sed -i -e '/find_package.glaze/s/7...<8 //' {.,hyprpm,start}/CMakeLists.txt
+	patch -Np1 -i "$srcdir/0001-window-don-t-suspend-render_unfocused-windows.patch"
+	patch -Np1 -i "$srcdir/0002-xdg-shell-a-popup-grabs-only-with-the-keyboard-in-it.patch"
+	patch -Np1 -i "$srcdir/0003-dispatchers-send_click-clicks-in-a-window.patch"
+	patch -Np1 -i "$srcdir/0004-windows-what-opens-for-a-window-worked-in-takes-no-focus.patch"
+	patch -Np1 -i "$srcdir/0005-cursor-the-hand-over-what-another-program-says-is-cli.patch"
+	patch -Np1 -i "$srcdir/0006-dwindle-a-box-shows-where-a-dragged-window-goes.patch"
+	patch -Np1 -i "$srcdir/0007-dwindle-a-window-dropped-at-the-edge-takes-the-whole-side.patch"
+}
+
+build() {
+	cd "$_archive"
+	make release PREFIX=/usr
+}
+
+package() {
+	depends+=(libEGL.so
+	          libGLESv2.so
+	          libaquamarine.so
+	          libcanberra.so
+	          libeis.so
+	          libgio-2.0.so
+	          libgobject-2.0.so
+	          libhyprcursor.so
+	          libhyprgraphics.so
+	          libhyprlang.so
+	          libhyprutils.so
+	          libhyprwire.so
+	          liblcms2.so
+	          libpango-1.0.so
+	          libpangocairo-1.0.so
+	          libpixman-1.so
+	          libre2.so
+	          libreadline.so
+	          libsdbus-c++.so
+	          libtomlplusplus.so
+	          libuuid.so
+	          libwayland-server.so
+	          libxkbcommon.so)
+	cd "$_archive"
+	make DESTDIR="$pkgdir" install
+	rm -fv "$pkgdir/usr/include/hyprland/src/version.h.in"
+	find $pkgdir -name '*hyprpm*' -delete
+	install -Dm0644 -t "$pkgdir/usr/share/licenses/$pkgname/" LICENSE
+}

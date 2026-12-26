@@ -1,0 +1,89 @@
+/* The panel at the agent's card (load/panel.rs): what each model takes. Two lines a row, always as high,
+   and figures of one width, so that nothing moves as they change. The panel is inside the card for the theme, whose dot is another. */
+.load-panel {
+  padding: 6px 8px;
+  font-size: 9.75pt;
+}
+
+popover.app-menu .load-panel .heading {
+  padding: 0;
+}
+
+.load-panel .column {
+  color: var(--muted);
+  font-size: 9pt;
+}
+
+/* The rows have room of their own for the ring, outside of where the words begin. */
+.load-panel list {
+  background: none;
+  margin: 0 -6px;
+}
+
+.load-panel row {
+  padding: 3px 6px;
+  border-radius: 5px;
+  background: none;
+}
+
+.load-panel row.skyarch {
+  margin-top: 7px;
+}
+
+.load-panel row.skyarch > box {
+  border-top: 1px solid var(--border);
+  padding-top: 7px;
+}
+
+/* Itself, and not the button in it. */
+.load-panel row:focus:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--ring-glow);
+}
+
+.load-panel .title {
+  font-weight: 500;
+}
+
+.load-panel .figure {
+  font-feature-settings: "tnum";
+}
+
+.load-panel .detail,
+.load-panel .note {
+  color: var(--muted);
+  font-size: 9pt;
+}
+
+.load-panel .second {
+  min-height: 20px;
+}
+
+.load-panel button.ui-button.link {
+  min-height: 20px;
+  font-size: 9pt;
+}
+
+.load-panel .total .title,
+.load-panel .total .figure {
+  font-weight: 600;
+}
+
+.load-panel .light {
+  min-width: 7px;
+  min-height: 7px;
+  margin: 0 2px;
+  border-radius: 999px;
+}
+
+.load-panel .light.away {
+  box-shadow: inset 0 0 0 1.5px var(--off);
+}
+
+.load-panel .light.ready {
+  background: var(--green);
+}
+
+.load-panel .light.busy {
+  background: var(--work);
+}

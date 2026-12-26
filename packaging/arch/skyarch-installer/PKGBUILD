@@ -1,0 +1,74 @@
+# Maintainer: the skyarch contributors <https://skyarch.ai>
+#
+# For the live medium only: a service that erases a disk and installs skyarch on it, when the
+# person at the computer says so in the shell's installer window. On its own, apart from
+# skyarch-desktop's PKGBUILD, so that building and installing the desktop never brings it along.
+#
+# SKYARCH_GIT builds from another clone and SKYARCH_COMMIT one commit, as in skyarch-git.
+
+pkgname=skyarch-installer
+pkgver=0.0.1.r0.g0000000
+pkgrel=1
+pkgdesc="Installs skyarch on a disk, through archinstall (for the live medium)"
+# The service refuses any other: it needs UEFI and archinstall. Macs install through Asahi's installer.
+arch=(x86_64)
+url="https://skyarch.ai"
+license=(MIT)
+makedepends=(cargo git libxkbcommon)
+options=(!lto !debug)
+_git=${SKYARCH_GIT:-https://github.com/lutrarutra/skyarch.git}
+[[ $_git == /* ]] && _git=file://$_git
+source=("skyarch::git+$_git${SKYARCH_COMMIT:+#commit=$SKYARCH_COMMIT}")
+sha256sums=(SKIP)
+
+pkgver() {
+  cd skyarch
+  bash packaging/version.sh
+}
+
+prepare() {
+  cd skyarch
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+# The same for build() and check(), or cargo would build everything twice.
+_cargo_environment() {
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  # Panic messages name source files: leave out the folders of whoever builds the package.
+  local cargo_home=${CARGO_HOME:-$HOME/.cargo}
+  export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$srcdir=/usr/src/$pkgname --remap-path-prefix=$cargo_home=/usr/src/cargo"
+}
+
+build() {
+  cd skyarch
+  _cargo_environment
+  cargo build --frozen --release --package skyarch-install
+}
+
+check() {
+  cd skyarch
+  _cargo_environment
+  cargo test --frozen --release --package skyarch-install
+}
+
+package() {
+  # Here and not above: building it needs none of them.
+  depends=(archinstall cryptsetup dbus gcc-libs glibc libxcrypt libxkbcommon networkmanager polkit skyarch
+           systemd tzdata util-linux)
+  cd skyarch
+  install -Dm755 target/release/skyarch-installd "$pkgdir/usr/bin/skyarch-installd"
+  cd config/installer
+  install -Dm644 skyarch-installd.service "$pkgdir/usr/lib/systemd/system/skyarch-installd.service"
+  install -Dm644 ai.skyarch.Install1.service \
+    "$pkgdir/usr/share/dbus-1/system-services/ai.skyarch.Install1.service"
+  install -Dm644 ai.skyarch.Install1.conf \
+    "$pkgdir/usr/share/dbus-1/system.d/ai.skyarch.Install1.conf"
+  install -Dm644 ai.skyarch.install.policy \
+    "$pkgdir/usr/share/polkit-1/actions/ai.skyarch.install.policy"
+  install -Dm644 ai.skyarch.Install.desktop \
+    "$pkgdir/usr/share/applications/ai.skyarch.Install.desktop"
+  install -Dm644 ../../LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 ../../packaging/licenses/rust-crates.txt "$pkgdir/usr/share/licenses/$pkgname/rust-crates.txt"
+}

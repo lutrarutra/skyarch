@@ -1,0 +1,2 @@
+# The guest side of VMware (skyarch-hw-vmware). The unit only runs inside VMware.
+enable vmtoolsd.service

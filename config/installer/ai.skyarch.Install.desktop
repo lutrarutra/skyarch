@@ -1,0 +1,9 @@
+# On the live medium only (package skyarch-installer): opens the shell's installer window.
+[Desktop Entry]
+Type=Application
+Name=Install skyarch
+Comment=Put skyarch on a disk of this computer
+Icon=ai.skyarch.Shell
+Exec=skyarch-shell --install
+Categories=System;
+Keywords=setup;installer;disk;

@@ -1,0 +1,33 @@
+[Unit]
+Description=skyarch local model server (llama.cpp in router mode)
+Documentation=https://skyarch.ai
+# Each folder under the models folder is a model, loaded when it is first asked
+# (crates/skyarch-models). With no models there is nothing to serve.
+# llama.cpp is installed only where somebody wants it (Settings, Local model).
+ConditionPathExists=/usr/bin/llama-server
+ConditionDirectoryNotEmpty=%h/.local/share/skyarch/models
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+# Only this machine: skyarchd asks it at http://127.0.0.1:8181 (skyarch_models::LOCAL_URL).
+# One model in memory at a time, unloaded after a quarter of an hour unasked. A screenshot turn
+# needs a few thousand tokens of context, not the hundreds of thousands a model may allow, and the
+# agent wants answers rather than thinking aloud. Beside the model it keeps what it read of earlier prompts, up to
+# 8 GB by default: half a GB is enough to go back to a short one. skyarch-setup's models.rs counts on these numbers.
+ExecStart=/usr/bin/llama-server --host 127.0.0.1 --port 8181 \
+    --models-dir %h/.local/share/skyarch/models --models-max 1 --sleep-idle-seconds 900 \
+    --ctx-size 16384 --parallel 1 --cache-ram 512 --reasoning off \
+    --no-ui --cors-origins localhost --api-key-file %t/skyarch-llama/key
+# Without the last line any web page in the browser could ask the model and read its answers: llama-server
+# allows them all by default. The key is made once a session and kept until logout, in a folder that only
+# this user can read; by its file it is in no list of processes. skyarch_models::key_for reads it.
+RuntimeDirectory=skyarch-llama
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+ExecStartPre=/bin/sh -c 'umask 077; [ -s %t/skyarch-llama/key ] || head -c 32 /dev/urandom | base64 >%t/skyarch-llama/key'
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+# No [Install]: skyarchd starts it when the model it is to ask is a local one, so a machine that
+# only uses hosted models runs no server.

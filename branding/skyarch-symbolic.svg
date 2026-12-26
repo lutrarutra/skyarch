@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="22 22.5 84 84">
+  <path d="M28 61A36 36 0 0 1 100 61Q87.226 51.064 74.451 55.231A21 21 0 1 0 33.518 64.634Q30.759 63.146 28 61Z" fill="#2e3436" class="foreground-fill"/>
+  <path d="M40.985 67.457A15 15 0 1 1 68.83 57.747Q66.415 59.122 64 61Q52.492 69.95 40.985 67.457Z" fill="#2e3436" class="foreground-fill"/>
+  <path d="M28 68Q46 82 64 68Q82 54 100 68A36 36 0 0 1 28 68Z" fill="#2e3436" class="foreground-fill"/>
+</svg>

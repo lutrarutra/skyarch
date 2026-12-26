@@ -1,0 +1,66 @@
+# Maintainer: the skyarch contributors <https://skyarch.ai>
+# Arch's ggml package (https://gitlab.archlinux.org/archlinux/packaging/packages/ggml, by Maxime
+# Gauduin), for aarch64 with the CPU and Vulkan only: Arch Linux ARM has none, as Arch's builds the
+# CUDA, ROCm and oneAPI backends along, which don't exist there. On x86_64 use Arch's own.
+#
+# packaging/arch/llama-cpp is built with it. Keep the two at versions that go together in Arch.
+# Built on an M1 Pro, 2026-12-25: six minutes with two jobs.
+#
+# The build needs the network beyond source=(): the Vulkan backend's CMake downloads the shader
+# compiler's sources (shaderc, glslang, SPIRV-Tools, SPIRV-Headers) from GitHub, four archives at
+# pinned commits, each checked by the SHA-256 in src/ggml-vulkan/cmake/shaderc/sources.json.
+
+pkgbase=ggml
+pkgname=(ggml ggml-vulkan)
+pkgver=1.3.0
+# SKYARCH_REBUILD numbers one that is built again for new libraries only (dev/release/build.sh).
+pkgrel=2${SKYARCH_REBUILD:+.$SKYARCH_REBUILD}
+pkgdesc='Tensor library for machine learning'
+arch=(aarch64)
+url=https://github.com/ggml-org/ggml
+license=(MIT)
+depends=(glibc libgcc libstdc++)
+makedepends=(cmake git ninja shaderc spirv-headers vulkan-headers vulkan-icd-loader)
+options=(!buildflags)
+# The shader compiler is linked into the Vulkan backend. Its licenses are collected in llama.cpp.
+source=("git+https://github.com/ggml-org/ggml.git#tag=v$pkgver"
+        'LICENSE-shaderc::https://raw.githubusercontent.com/ggml-org/llama.cpp/v1.2.0/licenses/LICENSE-shaderc')
+b2sums=('dab9dab16b038bff1c4e0ed1e600cf920a0f09779903482034468526c0a5c3a19e818c3262738477b3156773c7549d0d3f07e931cfb41072d3e9628783847518'
+        '970ea760c2d6080f4e3e6994f7dfd4d9ab8112c9d74ce39e8a7fc2d1d35cc370143d640caae953d2a58941db6a50e2ae567db6caea8d36cfca796b19bca1c6f8')
+
+build() {
+  # Messages name source files: leave out the folders of whoever builds the package.
+  export CFLAGS="${CFLAGS:-} -ffile-prefix-map=$srcdir=/usr/src/$pkgbase"
+  export CXXFLAGS="${CXXFLAGS:-} -ffile-prefix-map=$srcdir=/usr/src/$pkgbase"
+  # A CPU backend for each generation, and the best one the machine can run is loaded. They are taken from
+  # where they are built, so without the paths of that place.
+  cmake -S ggml -B build -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX=/usr \
+    -DCMAKE_SKIP_RPATH=ON \
+    -DGGML_BACKEND_DL=ON \
+    -DGGML_BACKEND_DIR=/usr/lib/ggml \
+    -DGGML_CPU_ALL_VARIANTS=ON \
+    -DGGML_VULKAN=ON
+  cmake --build build
+}
+
+package_ggml() {
+  depends+=(libgomp)
+  optdepends=('ggml-vulkan: Vulkan backend')
+  provides=(ggml-cpu)
+  conflicts=(ggml-cpu)
+
+  DESTDIR="$pkgdir" cmake --install build
+  rm -rf "$pkgdir/usr/lib/ggml"
+  install -Dm755 -t "$pkgdir/usr/lib/ggml" build/bin/libggml-cpu-*.so
+  install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" ggml/LICENSE
+}
+
+package_ggml-vulkan() {
+  license+=(Apache-2.0 BSD-3-Clause)
+  depends+=(ggml vulkan-icd-loader)
+
+  install -Dm755 -t "$pkgdir/usr/lib/ggml" build/bin/libggml-vulkan.so
+  install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" ggml/LICENSE LICENSE-shaderc
+}

@@ -1,0 +1,5 @@
+# The battery of an Apple Silicon Mac (skyarch-hw-asahi): what UPower's charge limit means. UPower's
+# own entry is found by the computer's DMI data, which a Mac needn't have. The kernel
+# driver takes the second number and starts charging again five below it; older firmware knows 80 only.
+battery:macsmc-battery:*
+ CHARGE_LIMIT=75,80

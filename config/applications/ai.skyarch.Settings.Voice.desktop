@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Voice
+Comment=Talk to the agent, and hear its answers
+Icon=ai.skyarch.Settings
+Exec=skyarch-settings voice
+Categories=Settings;
+Keywords=voice;speech;talk;microphone;dictation;listen;speak;read aloud;text to speech;whisper;
+NoDisplay=true
+StartupWMClass=ai.skyarch.Settings

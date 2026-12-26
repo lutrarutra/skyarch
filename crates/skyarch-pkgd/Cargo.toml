@@ -1,0 +1,22 @@
+[package]
+name = "skyarch-pkgd"
+description = "The service that installs Arch's packages and upgrades the system, with libalpm"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+# The alpm crate is under the GPL 3, so what is linked with it is too. The rest of skyarch isn't
+# linked with it.
+license = "GPL-3.0-only"
+homepage.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# Without its default features it needs no pkg-config, and doesn't check libalpm's version while
+# building: the package depends on the libalpm it was made for.
+alpm = { version = "5.0.2", default-features = false }
+rustix = { version = "1.1.6", features = ["process", "stdio"] }
+serde_json = "1.0.157"
+skyarch-packages = { version = "0.0.1", path = "../skyarch-packages" }

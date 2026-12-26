@@ -1,0 +1,26 @@
+[Unit]
+Description=skyarch agent daemon
+Documentation=https://skyarch.ai
+# Runs with the graphical session and stops with it.
+PartOf=graphical-session.target
+After=graphical-session.target
+Requisite=graphical-session.target
+
+[Service]
+# A fixed path: Hyprland's permission rule for screen capture names it.
+ExecStart=/usr/bin/skyarchd
+# A display layout that was only being tried goes back, however the daemon ended. Not the daemon's own
+# work on a signal: the kill switch must end it at once.
+ExecStopPost=-/usr/bin/skyarchd --put-back
+# An own build that fails again and again is left for the official one (docs/own-builds.md).
+ExecStopPost=-/usr/bin/skyarch own ended %n
+# The kill switch stops the service, which is not a failure, so it stays stopped.
+Restart=on-failure
+RestartSec=1
+NoNewPrivileges=yes
+# Its memory can have a key in it, which a core dump would write to the disk. That holds for all it starts.
+# It can't be kept from the user's other programs as well: Hyprland's rule for screen capture reads whose it is.
+LimitCORE=0
+
+[Install]
+WantedBy=graphical-session.target

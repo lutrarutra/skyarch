@@ -1,0 +1,12 @@
+# skyarch's settings. Each page has an entry of its own beside this one, hidden from menus: quick
+# search and the agent find a page by its words.
+[Desktop Entry]
+Type=Application
+Name=Settings
+GenericName=System settings
+Comment=Networks, sound, displays and the rest of this computer
+Icon=ai.skyarch.Settings
+Exec=skyarch-settings
+Categories=Settings;System;
+Keywords=settings;preferences;options;control panel;configuration;
+StartupWMClass=ai.skyarch.Settings

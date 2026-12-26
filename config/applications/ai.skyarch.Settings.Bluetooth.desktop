@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Bluetooth settings
+Comment=Pair and connect headphones, keyboards and other devices
+Icon=ai.skyarch.Settings
+Exec=skyarch-settings bluetooth
+Categories=Settings;
+Keywords=bluetooth;pair;pairing;headset;wireless devices;
+NoDisplay=true
+StartupWMClass=ai.skyarch.Settings

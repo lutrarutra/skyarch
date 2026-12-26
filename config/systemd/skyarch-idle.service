@@ -1,0 +1,21 @@
+[Unit]
+Description=Turns the screens off, locks and suspends when nobody uses the computer
+Documentation=https://skyarch.ai
+# Runs with the graphical session and stops with it. Apart from the agent's daemon: the kill switch
+# ends that one, and the computer still has to lock.
+PartOf=graphical-session.target
+After=graphical-session.target
+Requisite=graphical-session.target
+# Without it nothing locks, so systemd never gives up.
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/bin/skyarch-idle
+Restart=on-failure
+RestartSec=1
+RestartSteps=5
+RestartMaxDelaySec=30s
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=graphical-session.target

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Keyboard & pointer
+Comment=Keyboard layout, key repeat, mouse and touchpad
+Icon=ai.skyarch.Settings
+Exec=skyarch-settings keyboard
+Categories=Settings;
+Keywords=keyboard;layout;language;keys;repeat;mouse;pointer;touchpad;scroll;tap;left-handed;
+NoDisplay=true
+StartupWMClass=ai.skyarch.Settings

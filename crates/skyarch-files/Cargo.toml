@@ -1,0 +1,18 @@
+[package]
+name = "skyarch-files"
+description = "Finding the user's files: by name, kind, age, size and content, newest first"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+homepage.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+globset = "0.4.22"
+grep-regex = "0.1.14"
+grep-searcher = "0.1.17"
+ignore = "0.4.35"

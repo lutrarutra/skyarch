@@ -1,0 +1,646 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: lutrarutra <lutrarutra@pm.me>
+Date: Thu, 24 Dec 2026 23:30:00 +0100
+Subject: [PATCH] dwindle: a box shows where a dragged window goes
+
+While a tiled window is dragged, a see-through box covers what it would take if
+it was dropped now, as in VS Code. decoration:drop_preview is its colour, with
+the alpha of the fill; the default is none, which turns it off. The animation
+dropPreview slides it from one place to the next.
+
+The place comes from the code that does the drop: what dwindle does to split a
+tile is a function of its own, run on nodes that are in no tree, and so is where
+a window is in its tile (gaps, borders, limits). A group that would take the
+window in is shown as a whole. Other layouts can have predictDrop() too; without
+it they show nothing.
+
+It is worked out as the pointer moves and before each frame while it shows. When
+nothing is dragged, nothing runs.
+
+The drop itself changes in two ways. The window goes to the monitor that the
+pointer is on, not to the one with the middle of the dragged window. And it goes
+to the tile that the pointer is in or nearest to, whatever
+dwindle:use_active_for_splits says: also over a gap or a floating window.
+---
+--- a/src/config/shared/animation/AnimationTree.cpp
++++ b/src/config/shared/animation/AnimationTree.cpp
+@@ -26,6 +26,7 @@ void CAnimationTreeController::reset() {
+     m_animationTree.createNode("workspaces", "global");
+     m_animationTree.createNode("zoomFactor", "global");
+     m_animationTree.createNode("monitorAdded", "global");
++    m_animationTree.createNode("dropPreview", "global");
+ 
+     // layer
+     m_animationTree.createNode("layersIn", "layers");
+--- a/src/config/values/ConfigValues.cpp
++++ b/src/config/values/ConfigValues.cpp
+@@ -229,6 +229,7 @@ std::vector<SP<IValue>> Values::getConfigValues() {
+         MS<Float>("decoration:dim_special", "how much to dim the rest of the screen by when a special workspace is open.", 0.2,
+                   {.min = 0, .max = 1, .refresh = Supplementary::REFRESH_WINDOW_STATES}),
+         MS<Float>("decoration:dim_around", "how much the dimaround window rule should dim by.", 0.4, {.min = 0, .max = 1, .refresh = Supplementary::REFRESH_WINDOW_STATES}),
++        MS<Color>("decoration:drop_preview", "color that shows where a tiled window that is dragged would go. Alpha controls the fill, 0 turns it off.", 0x00000000),
+         MS<String>("decoration:screen_shader", "a path to a custom shader to be applied at the end of rendering.", STRVAL_EMPTY, {.refresh = Supplementary::REFRESH_SCREEN_SHADER}),
+         MS<Bool>("decoration:border_part_of_window", "whether the border should be treated as a part of the window.", true),
+ 
+--- a/src/layout/algorithm/TiledAlgorithm.hpp
++++ b/src/layout/algorithm/TiledAlgorithm.hpp
+@@ -25,6 +25,11 @@ namespace Layout {
+             return std::nullopt;
+         }
+ 
++        // optional: the tile a dragged target would get if it was dropped there now. The target isn't in the layout
++        virtual std::optional<CBox> predictDrop(SP<ITarget> target, const Vector2D& at) {
++            return std::nullopt;
++        }
++
+       protected:
+         ITiledAlgorithm() = default;
+ 
+--- a/src/layout/algorithm/tiled/dwindle/DwindleAlgorithm.cpp
++++ b/src/layout/algorithm/tiled/dwindle/DwindleAlgorithm.cpp
+@@ -73,8 +73,7 @@ void CDwindleAlgorithm::addTarget(SP<ITarget> target) {
+     const auto  PMONITOR   = m_parent->space()->workspace()->m_monitor;
+     const auto  PWORKSPACE = m_parent->space()->workspace();
+ 
+-    static auto PUSEACTIVE    = CConfigValue<Config::INTEGER>("dwindle:use_active_for_splits");
+-    static auto PDEFAULTSPLIT = CConfigValue<Config::FLOAT>("dwindle:default_split_ratio");
++    static auto PUSEACTIVE = CConfigValue<Config::INTEGER>("dwindle:use_active_for_splits");
+ 
+     // Populate the node with our window's data
+     PNODE->pTarget = target;
+@@ -85,7 +84,9 @@ void CDwindleAlgorithm::addTarget(SP<ITarget> target) {
+     const auto           MOUSECOORDS = m_overrideFocalPoint.value_or(g_pInputManager->getMouseCoordsInternal());
+     const auto           ACTIVE_MON  = Desktop::focusState()->monitor();
+ 
+-    if ((PWORKSPACE == ACTIVE_MON->m_activeWorkspace || (PWORKSPACE->type() == Workspace::eWorkspaceType::SPECIAL && PMONITOR->m_activeSpecialWorkspace)) && !*PUSEACTIVE) {
++    if (g_layoutManager->dragController()->wasDraggingWindow() && !m_overrideFocalPoint)
++        OPENINGON = getClosestNode(MOUSECOORDS, target);
++    else if ((PWORKSPACE == ACTIVE_MON->m_activeWorkspace || (PWORKSPACE->type() == Workspace::eWorkspaceType::SPECIAL && PMONITOR->m_activeSpecialWorkspace)) && !*PUSEACTIVE) {
+         OPENINGON = getNodeFromWindow(
+             Desktop::viewState()->hitTest().windowAt(MOUSECOORDS, Desktop::View::RESERVED_EXTENTS | Desktop::View::INPUT_EXTENTS | Desktop::View::SKIP_FULLSCREEN_PRIORITY));
+ 
+@@ -107,8 +108,7 @@ void CDwindleAlgorithm::addTarget(SP<ITarget> target) {
+         OPENINGON = getFirstNode();
+ 
+     // first, check if OPENINGON isn't too big.
+-    const auto PREDSIZEMAX = OPENINGON ? Vector2D(OPENINGON->box.w, OPENINGON->box.h) : PMONITOR->m_size;
+-    if (const auto MAXSIZE = target->maxSize().value_or(Math::VECTOR2D_MAX); MAXSIZE.x < PREDSIZEMAX.x || MAXSIZE.y < PREDSIZEMAX.y) {
++    if (!fits(target, OPENINGON)) {
+         // we can't continue. make it floating.
+         std::erase(m_dwindleNodesData, PNODE);
+         m_parent->setFloating(target, true, true);
+@@ -137,6 +137,51 @@ void CDwindleAlgorithm::addTarget(SP<ITarget> target) {
+ 
+     const auto NEWPARENT = m_dwindleNodesData.emplace_back(makeShared<SDwindleNodeData>());
+ 
++    const auto [horizontalOverride, verticalOverride] = split(NEWPARENT, OPENINGON, PNODE, MOUSECOORDS);
++
++    // whether or not the override persists after opening one window
++    static auto PERMANENTDIRECTIONOVERRIDE = CConfigValue<Config::INTEGER>("dwindle:permanent_direction_override");
++    if (*PERMANENTDIRECTIONOVERRIDE == 0)
++        m_overrideDirection = Math::DIRECTION_DEFAULT;
++
++    // and update the previous parent if it exists
++    if (OPENINGON->pParent) {
++        if (OPENINGON->pParent->children[0] == OPENINGON)
++            OPENINGON->pParent->children[0] = NEWPARENT;
++        else
++            OPENINGON->pParent->children[1] = NEWPARENT;
++    }
++
++    // Update the children
++    static auto PWIDTHMULTIPLIER = CConfigValue<Config::FLOAT>("dwindle:split_width_multiplier");
++    if (!verticalOverride && (NEWPARENT->box.w * *PWIDTHMULTIPLIER > NEWPARENT->box.h || horizontalOverride)) {
++        // split left/right -> forced
++        OPENINGON->box = {NEWPARENT->box.pos(), Vector2D(NEWPARENT->box.w / 2.f, NEWPARENT->box.h)};
++        PNODE->box     = {Vector2D(NEWPARENT->box.x + NEWPARENT->box.w / 2.f, NEWPARENT->box.y), Vector2D(NEWPARENT->box.w / 2.f, NEWPARENT->box.h)};
++    } else {
++        // split top/bottom
++        OPENINGON->box = {NEWPARENT->box.pos(), Vector2D(NEWPARENT->box.w, NEWPARENT->box.h / 2.f)};
++        PNODE->box     = {Vector2D(NEWPARENT->box.x, NEWPARENT->box.y + NEWPARENT->box.h / 2.f), Vector2D(NEWPARENT->box.w, NEWPARENT->box.h / 2.f)};
++    }
++
++    OPENINGON->pParent = NEWPARENT;
++    PNODE->pParent     = NEWPARENT;
++
++    NEWPARENT->recalcSizePosRecursive(false, horizontalOverride, verticalOverride);
++
++    calculateWorkspace();
++}
++
++bool CDwindleAlgorithm::fits(SP<ITarget> target, SP<SDwindleNodeData> openingOn) const {
++    const auto PREDSIZEMAX = openingOn ? Vector2D(openingOn->box.w, openingOn->box.h) : m_parent->space()->workspace()->m_monitor->m_size;
++    const auto MAXSIZE     = target->maxSize().value_or(Math::VECTOR2D_MAX);
++    return MAXSIZE.x >= PREDSIZEMAX.x && MAXSIZE.y >= PREDSIZEMAX.y;
++}
++
++CDwindleAlgorithm::SSplitOverrides CDwindleAlgorithm::split(SP<SDwindleNodeData> NEWPARENT, SP<SDwindleNodeData> OPENINGON, SP<SDwindleNodeData> PNODE,
++                                                            const Vector2D& MOUSECOORDS) const {
++    static auto PDEFAULTSPLIT = CConfigValue<Config::FLOAT>("dwindle:default_split_ratio");
++
+     // make the parent have the OPENINGON's stats
+     NEWPARENT->box        = OPENINGON->box;
+     NEWPARENT->pParent    = OPENINGON->pParent;
+@@ -150,7 +195,6 @@ void CDwindleAlgorithm::addTarget(SP<ITarget> target) {
+     NEWPARENT->splitTop   = !SIDEBYSIDE;
+ 
+     static auto PFORCESPLIT                = CConfigValue<Config::INTEGER>("dwindle:force_split");
+-    static auto PERMANENTDIRECTIONOVERRIDE = CConfigValue<Config::INTEGER>("dwindle:permanent_direction_override");
+     static auto PSMARTSPLIT                = CConfigValue<Config::INTEGER>("dwindle:smart_split");
+     static auto PSPLITBIAS                 = CConfigValue<Config::INTEGER>("dwindle:split_bias");
+     static auto PPRECISEMOUSEMOVE          = CConfigValue<Config::INTEGER>("dwindle:precise_mouse_move");
+@@ -176,9 +220,6 @@ void CDwindleAlgorithm::addTarget(SP<ITarget> target) {
+             NEWPARENT->children[1] = PNODE;
+         }
+ 
+-        // whether or not the override persists after opening one window
+-        if (*PERMANENTDIRECTIONOVERRIDE == 0)
+-            m_overrideDirection = Math::DIRECTION_DEFAULT;
+     } else if (*PSMARTSPLIT == 1 || (*PPRECISEMOUSEMOVE == 1 && g_layoutManager->dragController()->wasDraggingWindow())) {
+         const auto PARENT_CENTER      = NEWPARENT->box.pos() + NEWPARENT->box.size() / 2;
+         const auto PARENT_PROPORTIONS = NEWPARENT->box.h / NEWPARENT->box.w;
+@@ -232,31 +273,26 @@ void CDwindleAlgorithm::addTarget(SP<ITarget> target) {
+     if (*PSPLITBIAS && NEWPARENT->children[0] == PNODE)
+         NEWPARENT->splitRatio = 2.f - NEWPARENT->splitRatio;
+ 
+-    // and update the previous parent if it exists
+-    if (OPENINGON->pParent) {
+-        if (OPENINGON->pParent->children[0] == OPENINGON)
+-            OPENINGON->pParent->children[0] = NEWPARENT;
+-        else
+-            OPENINGON->pParent->children[1] = NEWPARENT;
+-    }
++    return {horizontalOverride, verticalOverride};
++}
+ 
+-    // Update the children
+-    if (!verticalOverride && (NEWPARENT->box.w * *PWIDTHMULTIPLIER > NEWPARENT->box.h || horizontalOverride)) {
+-        // split left/right -> forced
+-        OPENINGON->box = {NEWPARENT->box.pos(), Vector2D(NEWPARENT->box.w / 2.f, NEWPARENT->box.h)};
+-        PNODE->box     = {Vector2D(NEWPARENT->box.x + NEWPARENT->box.w / 2.f, NEWPARENT->box.y), Vector2D(NEWPARENT->box.w / 2.f, NEWPARENT->box.h)};
+-    } else {
+-        // split top/bottom
+-        OPENINGON->box = {NEWPARENT->box.pos(), Vector2D(NEWPARENT->box.w, NEWPARENT->box.h / 2.f)};
+-        PNODE->box     = {Vector2D(NEWPARENT->box.x, NEWPARENT->box.y + NEWPARENT->box.h / 2.f), Vector2D(NEWPARENT->box.w, NEWPARENT->box.h / 2.f)};
+-    }
++std::optional<CBox> CDwindleAlgorithm::predictDrop(SP<ITarget> target, const Vector2D& at) {
++    const auto OPENINGON = getClosestNode(at, target);
+ 
+-    OPENINGON->pParent = NEWPARENT;
+-    PNODE->pParent     = NEWPARENT;
++    if (!fits(target, OPENINGON))
++        return std::nullopt;
+ 
+-    NEWPARENT->recalcSizePosRecursive(false, horizontalOverride, verticalOverride);
++    if (!OPENINGON)
++        return m_parent->space()->workArea();
+ 
+-    calculateWorkspace();
++    // what addTarget() does, with nodes that are in no tree and have no window
++    const auto PARENT = makeShared<SDwindleNodeData>(), BESIDE = makeShared<SDwindleNodeData>(), NODE = makeShared<SDwindleNodeData>();
++    BESIDE->box       = OPENINGON->box;
++
++    const auto [horizontalOverride, verticalOverride] = split(PARENT, BESIDE, NODE, at);
++    PARENT->recalcSizePosRecursive(false, horizontalOverride, verticalOverride);
++
++    return NODE->box;
+ }
+ 
+ void CDwindleAlgorithm::movedTarget(SP<ITarget> target, std::optional<Vector2D> focalPoint) {
+--- a/src/layout/algorithm/tiled/dwindle/DwindleAlgorithm.hpp
++++ b/src/layout/algorithm/tiled/dwindle/DwindleAlgorithm.hpp
+@@ -42,6 +42,8 @@ namespace Layout::Tiled {
+         virtual Config::ErrorResult     layoutMsg(const std::string_view& sv);
+         virtual std::optional<Vector2D> predictSizeForNewTarget();
+ 
++        virtual std::optional<CBox>     predictDrop(SP<ITarget> target, const Vector2D& at);
++
+         virtual void                    swapTargets(SP<ITarget> a, SP<ITarget> b);
+         virtual void                    moveTargetInDirection(SP<ITarget> t, Math::eDirection dir, bool silent);
+ 
+@@ -59,7 +61,15 @@ namespace Layout::Tiled {
+ 
+         std::optional<Vector2D> m_overrideFocalPoint; // for onWindowCreatedTiling.
+ 
++        struct SSplitOverrides {
++            bool horizontal = false;
++            bool vertical   = false;
++        };
++
+         void                    addTarget(SP<ITarget> target);
++        bool                    fits(SP<ITarget> target, SP<SDwindleNodeData> openingOn) const;
++        // makes the parent of the two, in the place of the one it's opened on
++        SSplitOverrides         split(SP<SDwindleNodeData> parent, SP<SDwindleNodeData> openingOn, SP<SDwindleNodeData> node, const Vector2D& at) const;
+         void                    calculateWorkspace();
+         SP<SDwindleNodeData>    getNodeFromTarget(SP<ITarget>);
+         int                     getNodes();
+--- a/src/layout/supplementary/DragController.cpp
++++ b/src/layout/supplementary/DragController.cpp
+@@ -6,6 +6,8 @@
+ #include "../LayoutManager.hpp"
+ #include "../space/Space.hpp"
+ #include "../target/WindowTarget.hpp"
++#include "../algorithm/Algorithm.hpp"
++#include "../algorithm/TiledAlgorithm.hpp"
+ 
+ #include "../../Compositor.hpp"
+ #include "../../managers/SeatManager.hpp"
+@@ -16,6 +18,7 @@
+ #include "../../desktop/state/WindowState.hpp"
+ #include "../../desktop/view/Group.hpp"
+ #include "../../render/Renderer.hpp"
++#include "../../render/decorations/DecorationPositioner.hpp"
+ #include "../../state/MonitorState.hpp"
+ 
+ #include <hyprutils/utils/ScopeGuard.hpp>
+@@ -249,7 +252,56 @@ void CDragStateController::dragBegin(SP<ITarget> target, eMouseBindMode mode, st
+     if (isResizeMode(m_dragMode))
+         setClientResizingState(DRAGGINGTARGET, true);
+ }
++std::optional<CBox> CDragStateController::dropBox() {
++    const auto TARGET = m_target.lock();
++    const auto WINDOW = TARGET ? TARGET->window() : nullptr;
++
++    if (m_dragMode != MBIND_MOVE || !m_draggingTiled || !validMapped(WINDOW) || !TARGET->floating())
++        return std::nullopt;
++
++    const auto WORKSPACE = TARGET->workspace();
++    if (!WORKSPACE || !WORKSPACE->visible() || Fullscreen::controller()->hasFullscreen(WORKSPACE))
++        return std::nullopt;
++
++    // everything that is asked here answers as it does in dragEnd()
++    m_wasDraggingWindow = true;
++    Hyprutils::Utils::CScopeGuard notYet([this] { m_wasDraggingWindow = false; });
++
++    const auto                    MOUSECOORDS = g_pInputManager->getMouseCoordsInternal();
++    const auto                    OVER =
++        Desktop::viewState()->hitTest().windowAt(MOUSECOORDS, Desktop::View::RESERVED_EXTENTS | Desktop::View::INPUT_EXTENTS | Desktop::View::ALLOW_FLOATING, WINDOW);
++
++    if (OVER && OVER->grouping().group() && WINDOW->grouping().canBeGroupedInto(OVER->grouping().group())) {
++        static auto PDRAGINTOGROUP         = CConfigValue<Config::INTEGER>("group:drag_into_group");
++        static auto PMERGEGROUPSONGROUPBAR = CConfigValue<Config::INTEGER>("group:merge_groups_on_groupbar");
++
++        const auto  BAR   = OVER->presentation().decoration(DECORATION_GROUPBAR);
++        const bool  ONBAR = BAR && g_pDecorationPositioner->getWindowDecorationBox(BAR.get()).containsPoint(MOUSECOORDS);
++
++        if (*PDRAGINTOGROUP == 1 || (*PDRAGINTOGROUP == 2 && ONBAR && (*PMERGEGROUPSONGROUPBAR || !WINDOW->grouping().group())))
++            return CBox{OVER->position(Desktop::View::IGeometric::GEOMETRIC_GOAL), OVER->size(Desktop::View::IGeometric::GEOMETRIC_GOAL)};
++    }
++
++    const auto TILE = TARGET->space()->algorithm()->tiledAlgo()->predictDrop(TARGET, MOUSECOORDS);
++    if (!TILE)
++        return std::nullopt;
++
++    // rounded as in setPositionGlobal()
++    return WINDOW->windowTarget()->tiledBox({.logicalBox = TILE->copy().round()});
++}
++
++void CDragStateController::updatePreview() {
++    const auto BOX = CDropPreview::on() ? dropBox() : std::nullopt;
++
++    if (BOX)
++        m_preview.show(*BOX, m_target->window(), [this] { updatePreview(); });
++    else
++        m_preview.hide();
++}
++
+ bool CDragStateController::dragEnd() {
++    m_preview.end();
++
+     auto draggingTarget = m_target.lock();
+ 
+     if (!draggingTarget)
+@@ -337,8 +389,10 @@ void CDragStateController::mouseMove(const Vector2D& mousePos) {
+     if (m_target.expired())
+         return;
+ 
+-    const auto  DRAGGINGTARGET = m_target.lock();
+-    static auto PDRAGTHRESHOLD = CConfigValue<Config::INTEGER>("binds:drag_threshold");
++    Hyprutils::Utils::CScopeGuard preview([this] { updatePreview(); });
++
++    const auto                    DRAGGINGTARGET = m_target.lock();
++    static auto                   PDRAGTHRESHOLD = CConfigValue<Config::INTEGER>("binds:drag_threshold");
+ 
+     // Window invalid or drag begin size 0,0 meaning we rejected it.
+     if ((!validMapped(DRAGGINGTARGET->window()) || m_beginDragSizeXY == Vector2D())) {
+@@ -479,8 +533,8 @@ void CDragStateController::mouseMove(const Vector2D& mousePos) {
+     if (TRACKMOTION)
+         MOTIONWINDOW->effects().onPositionUpdate(previousFull, MOTIONWINDOW->getFullWindowBoundingBox(), Desktop::View::WINDOW_UPDATE_MOUSE);
+ 
+-    // get middle point
+-    Vector2D middle = DRAGGINGTARGET->position().middle();
++    // get middle point. What goes back into the tiles goes where the pointer is
++    Vector2D middle = m_draggingTiled ? mousePos : DRAGGINGTARGET->position().middle();
+ 
+     // and check its monitor
+     const auto PMONITOR = State::monitorState()->query().vec(middle).run();
+--- a/src/layout/supplementary/DragController.hpp
++++ b/src/layout/supplementary/DragController.hpp
+@@ -1,6 +1,7 @@
+ #pragma once
+ 
+ #include "../target/Target.hpp"
++#include "DropPreview.hpp"
+ #include "../../managers/input/InputManager.hpp"
+ #include "../../helpers/signal/Signal.hpp"
+ 
+@@ -45,6 +46,12 @@ namespace Layout::Supplementary {
+         } m_events;
+ 
+       private:
++        // the box the window would have if it was dropped now. None where that isn't a tile's
++        std::optional<CBox>                dropBox();
++        void                               updatePreview();
++
++        CDropPreview                       m_preview;
++
+         WP<ITarget>                        m_target;
+ 
+         eMouseBindMode                     m_dragMode             = MBIND_INVALID;
+--- /dev/null
++++ b/src/layout/supplementary/DropPreview.cpp
+@@ -0,0 +1,138 @@
++#include "DropPreview.hpp"
++
++#include "../../animation/AnimationManager.hpp"
++#include "../../config/ConfigValue.hpp"
++#include "../../config/shared/animation/AnimationTree.hpp"
++#include "../../desktop/view/window/Window.hpp"
++#include "../../desktop/view/window/WindowPresentation.hpp"
++#include "../../event/EventBus.hpp"
++#include "../../output/Monitor.hpp"
++#include "../../render/Context.hpp"
++#include "../../render/Renderer.hpp"
++#include "../../render/pass/BorderPassElement.hpp"
++#include "../../render/pass/RectPassElement.hpp"
++
++using namespace Layout::Supplementary;
++
++// layout pixels, inside the box
++static constexpr int   BORDER       = 2;
++static constexpr float BORDER_ALPHA = 0.9F;
++// once more over the dragged window, which may hide all of the box
++static constexpr float OVER_ALPHA = 0.5F;
++// of the dragged window, for the box to be seen through it
++static constexpr float DRAGGED_ALPHA = 0.8F;
++
++static CHyprColor color() {
++    static auto PCOLOR = CConfigValue<Config::INTEGER>("decoration:drop_preview");
++    return CHyprColor{sc<uint64_t>(*PCOLOR)};
++}
++
++bool CDropPreview::on() {
++    return color().a > 0;
++}
++
++void CDropPreview::show(const CBox& box, PHLWINDOW dragged, std::function<void()> onFrame) {
++    if (!m_pos) {
++        const auto CONFIG = Config::animationTree()->getAnimationPropertyConfig("dropPreview");
++        Animation::mgr()->createAnimation(box.pos(), m_pos, CONFIG, AVARDAMAGE_NONE);
++        Animation::mgr()->createAnimation(box.size(), m_size, CONFIG, AVARDAMAGE_NONE);
++        Animation::mgr()->createAnimation(0.F, m_alpha, CONFIG, AVARDAMAGE_NONE);
++
++        m_pos->setUpdateCallback([this](auto) { damage(); });
++        m_size->setUpdateCallback([this](auto) { damage(); });
++        m_alpha->setUpdateCallback([this](auto) { damage(); });
++
++        m_dragged                                                          = dragged;
++        *dragged->presentation().alpha(Desktop::View::WINDOW_ALPHA_LAYOUT) = DRAGGED_ALPHA;
++
++        m_listeners.frame = Event::bus()->m_events.render.pre.listen([this, onFrame](PHLMONITOR) {
++            if (m_pos)
++                onFrame();
++        });
++        m_listeners.stage = Event::bus()->m_events.render.stage.listen([this](const Event::SRenderStageEvent& event) {
++            if ((event.stage == RENDER_PRE_WINDOW || event.stage == RENDER_POST_WINDOW) && event.context && event.context->get().m_data.currentWindow == m_dragged)
++                render(event.context->get(), event.monitor, event.stage == RENDER_POST_WINDOW);
++        });
++
++        *m_alpha = 1.F;
++    } else if (m_pos->goal() == box.pos() && m_size->goal() == box.size())
++        return;
++
++    *m_pos  = box.pos();
++    *m_size = box.size();
++
++    if (!m_pos->enabled()) {
++        m_pos->warp();
++        m_size->warp();
++        m_alpha->warp();
++    }
++
++    damage();
++}
++
++void CDropPreview::hide() {
++    if (!m_pos)
++        return;
++
++    m_pos.reset();
++    m_size.reset();
++    m_alpha.reset();
++    g_pHyprRenderer->damageBox(m_drawn);
++
++    if (const auto WINDOW = m_dragged.lock(); WINDOW)
++        *WINDOW->presentation().alpha(Desktop::View::WINDOW_ALPHA_LAYOUT) = 1.F;
++    m_dragged.reset();
++}
++
++void CDropPreview::end() {
++    hide();
++    m_listeners.frame.reset();
++    m_listeners.stage.reset();
++}
++
++CBox CDropPreview::current() const {
++    return {m_pos->value(), m_size->value()};
++}
++
++void CDropPreview::damage() {
++    if (!m_pos)
++        return;
++
++    g_pHyprRenderer->damageBox(m_drawn);
++    m_drawn = current();
++    g_pHyprRenderer->damageBox(m_drawn);
++}
++
++void CDropPreview::render(Render::CRenderContext& ctx, PHLMONITOR monitor, bool over) const {
++    if (!m_pos || ctx.m_renderingSnapshot)
++        return;
++
++    const auto   DRAGGED  = m_dragged.lock();
++    const double SCALE    = monitor->m_scale;
++    CBox         box      = current().translate(-monitor->m_position).scale(SCALE).round();
++    const int    BORDERPX = std::round(BORDER * SCALE);
++    const int    ROUND    = DRAGGED->presentation().rounding() * SCALE;
++    const float  POWER    = DRAGGED->presentation().roundingPower();
++
++    if (!box.overlaps(CBox{{}, monitor->m_transformedSize}) || box.w <= BORDERPX * 2 || box.h <= BORDERPX * 2)
++        return;
++
++    if (!over) {
++        CRectPassElement::SRectData fill;
++        fill.box           = box;
++        fill.color         = color().modifyA(color().a * m_alpha->value());
++        fill.round         = ROUND;
++        fill.roundingPower = POWER;
++        g_pHyprRenderer->addPassElement(ctx, makeUnique<CRectPassElement>(fill));
++    }
++
++    CBorderPassElement::SBorderData border;
++    border.box           = box.copy().expand(-BORDERPX);
++    border.grad1         = Config::CGradientValueData{color().modifyA(over ? OVER_ALPHA : BORDER_ALPHA)};
++    border.a             = m_alpha->value();
++    border.round         = std::max(ROUND - BORDERPX, 0);
++    border.outerRound    = ROUND;
++    border.roundingPower = POWER;
++    border.borderSize    = BORDER;
++    g_pHyprRenderer->addPassElement(ctx, makeUnique<CBorderPassElement>(border));
++}
+--- /dev/null
++++ b/src/layout/supplementary/DropPreview.hpp
+@@ -0,0 +1,46 @@
++#pragma once
++
++#include "../../desktop/DesktopTypes.hpp"
++#include "../../helpers/AnimatedVariable.hpp"
++#include "../../helpers/math/Math.hpp"
++#include "../../helpers/signal/Signal.hpp"
++
++#include <functional>
++
++namespace Render {
++    class CRenderContext;
++}
++
++namespace Layout::Supplementary {
++    // Shows where the dragged window would go: a see-through box right under it, that slides from one place to the next.
++    // Its outline shows over the window as well.
++    class CDropPreview {
++      public:
++        CDropPreview()  = default;
++        ~CDropPreview() = default;
++
++        static bool on();
++
++        // with onFrame it is asked for again before each frame, as the tiles may change while the pointer stands
++        void show(const CBox& box, PHLWINDOW dragged, std::function<void()> onFrame);
++        void hide();
++        // the drag is over. Not from onFrame
++        void end();
++
++      private:
++        CBox                 current() const;
++        void                 damage();
++        void                 render(Render::CRenderContext& ctx, PHLMONITOR monitor, bool over) const;
++
++        PHLANIMVAR<Vector2D> m_pos, m_size;
++        PHLANIMVAR<float>    m_alpha;
++        // where it was as it was damaged last
++        CBox         m_drawn;
++        PHLWINDOWREF m_dragged;
++
++        struct {
++            CHyprSignalListener frame;
++            CHyprSignalListener stage;
++        } m_listeners;
++    };
++};
+--- a/src/layout/target/WindowTarget.cpp
++++ b/src/layout/target/WindowTarget.cpp
+@@ -64,13 +64,6 @@ void CWindowTarget::updatePos(uint8_t flags) {
+     if (!m_space || !m_space->workspace())
+         return;
+ 
+-    const auto PMONITOR         = m_space->workspace()->m_monitor;
+-    const auto PWORKSPACE       = m_space->workspace();
+-    const auto MONITOR_WORKAREA = m_space->workArea();
+-
+-    // get specific gaps and rules for this workspace,
+-    // if user specified them in config
+-    const auto WORKSPACERULE = Config::workspaceRuleMgr()->getWorkspaceRuleFor(PWORKSPACE);
+ 
+     if (!validMapped(m_window)) {
+         if (m_window)
+@@ -150,24 +143,35 @@ void CWindowTarget::updatePos(uint8_t flags) {
+ 
+     g_pHyprRenderer->damageWindow(window());
+ 
+-    CBox nodeBox = m_box.logicalBox;
++    m_window->setBox(tiledBox(m_box));
++
++    m_window->presentation().updateDecorations();
++    if (CONFIGURECLIENT)
++        sendWindowSize();
++}
++
++CBox CWindowTarget::tiledBox(const STargetBox& box) {
++    const auto MONITOR_WORKAREA = m_space->workArea();
++    const auto WORKSPACERULE    = Config::workspaceRuleMgr()->getWorkspaceRuleFor(m_space->workspace());
++
++    CBox       nodeBox = box.logicalBox;
+     nodeBox.round();
+ 
+-    auto calcPos  = m_box.visualBox.pos();
+-    auto calcSize = m_box.visualBox.size();
++    auto calcPos  = box.visualBox.pos();
++    auto calcSize = box.visualBox.size();
+ 
+-    if (m_box.visualBox.empty()) {
++    if (box.visualBox.empty()) {
+         calcPos  = nodeBox.pos();
+         calcSize = nodeBox.size();
+         // for gaps outer
+-        const bool DISPLAYLEFT   = STICKS(m_box.logicalBox.x, MONITOR_WORKAREA.x);
+-        const bool DISPLAYRIGHT  = STICKS(m_box.logicalBox.x + m_box.logicalBox.w, MONITOR_WORKAREA.x + MONITOR_WORKAREA.w);
+-        const bool DISPLAYTOP    = STICKS(m_box.logicalBox.y, MONITOR_WORKAREA.y);
+-        const bool DISPLAYBOTTOM = STICKS(m_box.logicalBox.y + m_box.logicalBox.h, MONITOR_WORKAREA.y + MONITOR_WORKAREA.h);
++        const bool DISPLAYLEFT   = STICKS(box.logicalBox.x, MONITOR_WORKAREA.x);
++        const bool DISPLAYRIGHT  = STICKS(box.logicalBox.x + box.logicalBox.w, MONITOR_WORKAREA.x + MONITOR_WORKAREA.w);
++        const bool DISPLAYTOP    = STICKS(box.logicalBox.y, MONITOR_WORKAREA.y);
++        const bool DISPLAYBOTTOM = STICKS(box.logicalBox.y + box.logicalBox.h, MONITOR_WORKAREA.y + MONITOR_WORKAREA.h);
+ 
+         // this is used for scrolling, so that the gaps are correct when a window is the full width and has neighbors
+-        const bool        DISPLAYINVERSELEFT  = STICKS(m_box.logicalBox.x, MONITOR_WORKAREA.x + MONITOR_WORKAREA.w);
+-        const bool        DISPLAYINVERSERIGHT = STICKS(m_box.logicalBox.x + m_box.logicalBox.w, MONITOR_WORKAREA.x);
++        const bool        DISPLAYINVERSELEFT  = STICKS(box.logicalBox.x, MONITOR_WORKAREA.x + MONITOR_WORKAREA.w);
++        const bool        DISPLAYINVERSERIGHT = STICKS(box.logicalBox.x + box.logicalBox.w, MONITOR_WORKAREA.x);
+ 
+         static auto       PGAPSINDATA = CConfigValue<Config::IComplexConfigValue>("general:gaps_in");
+         auto* const       PGAPSIN     = sc<Config::CCssGapData*>((PGAPSINDATA.ptr()));
+@@ -178,7 +182,7 @@ void CWindowTarget::updatePos(uint8_t flags) {
+ 
+         Vector2D          ratioPadding;
+ 
+-        if ((*REQUESTEDRATIO).y != 0 && m_space->algorithm()->tiledTargets() <= 1 && m_window) {
++        if ((*REQUESTEDRATIO).y != 0 && m_space->algorithm()->tiledTargets() + (floating() ? 1 : 0) <= 1 && m_window) {
+             const Vector2D originalSize = MONITOR_WORKAREA.size();
+ 
+             const double   requestedRatio = (*REQUESTEDRATIO).x / (*REQUESTEDRATIO).y;
+@@ -250,11 +254,7 @@ void CWindowTarget::updatePos(uint8_t flags) {
+     CBox wb = {calcPos, calcSize};
+     wb.round(); // avoid rounding mess
+ 
+-    m_window->setBox(wb);
+-
+-    m_window->presentation().updateDecorations();
+-    if (CONFIGURECLIENT)
+-        sendWindowSize();
++    return wb;
+ }
+ 
+ void CWindowTarget::assignToSpace(const SP<CSpace>& space, std::optional<Vector2D> focalPoint) {
+--- a/src/layout/target/WindowTarget.hpp
++++ b/src/layout/target/WindowTarget.hpp
+@@ -37,6 +37,8 @@ namespace Layout {
+         bool                                                        clampWindowSize(const std::optional<Vector2D> minSize, const std::optional<Vector2D> maxSize);
+         std::optional<Vector2D>                                     calculateExpression(const Math::SExpressionVec2& expr);
+         void                                                        sendWindowSize(bool force = false);
++        // where the window is in this tile of its space, also while it floats
++        CBox                                                        tiledBox(const STargetBox& box);
+ 
+       private:
+         CWindowTarget(PHLWINDOW w);
+-- 
+2.47.3

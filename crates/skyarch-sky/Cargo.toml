@@ -1,0 +1,12 @@
+[package]
+name = "skyarch-sky"
+description = "The night sky over a place: where the bright stars and the planets are, at a time"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+homepage.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

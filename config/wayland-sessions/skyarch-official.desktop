@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=skyarch, official version
+Comment=Leaves a version of your own and starts the official one
+Exec=/bin/sh -c "/usr/bin/skyarch own off; exec start-hyprland"
+TryExec=start-hyprland
+Type=Application
+DesktopNames=Hyprland

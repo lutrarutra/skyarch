@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+  "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>skyarch</vendor>
+  <vendor_url>https://skyarch.ai</vendor_url>
+  <!-- Fetches the lists of packages and works out a plan. Nothing of the system is changed. -->
+  <action id="ai.skyarch.packages.plan">
+    <description>Find out what installing packages comes to</description>
+    <message>Authentication is required to look for packages</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+  </action>
+  <!-- Not kept (auth_admin_keep): each plan is agreed to by itself. The message that is shown says
+       what is in the plan; the service makes it. -->
+  <action id="ai.skyarch.packages.install">
+    <description>Install packages from Arch's repositories</description>
+    <message>Authentication is required to install packages and upgrade the system</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+  </action>
+  <action id="ai.skyarch.packages.upgrade">
+    <description>Upgrade the system</description>
+    <message>Authentication is required to upgrade the system</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+  </action>
+  <action id="ai.skyarch.packages.remove">
+    <description>Remove packages</description>
+    <message>Authentication is required to remove packages</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+  </action>
+</policyconfig>

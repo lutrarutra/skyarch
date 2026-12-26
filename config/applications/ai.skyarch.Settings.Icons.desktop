@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Icons
+Comment=Sets of app icons, for the light and the dark theme
+Icon=ai.skyarch.Settings
+Exec=skyarch-settings icons
+Categories=Settings;
+Keywords=icons;icon;icon set;icon theme;app icons;glass;logo;symbols;dark;light;
+NoDisplay=true
+StartupWMClass=ai.skyarch.Settings

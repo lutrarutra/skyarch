@@ -1,0 +1,8 @@
+/* Over every other stylesheet of the application: nothing moves for a person who asked for that
+   (the desktop's reduced-motion setting, GTK 4.22+). */
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none;
+    animation: none;
+  }
+}

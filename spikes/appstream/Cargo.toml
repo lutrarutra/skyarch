@@ -1,0 +1,15 @@
+[package]
+name = "appstream-spike"
+description = "M0 spike: one search over Arch's and Flathub's AppStream catalogs, and Flatpak installs, through libappstream and libflatpak"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+# Not part of the skyarch workspace: the bindings link libappstream and libflatpak (C, through
+# pkg-config), which the workspace's aarch64 check can't cross-compile.
+[workspace]
+
+[dependencies]
+libappstream = "0.4.0"
+libflatpak = "0.7.0"

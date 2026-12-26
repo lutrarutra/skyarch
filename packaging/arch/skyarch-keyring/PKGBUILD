@@ -1,0 +1,21 @@
+# Maintainer: the skyarch contributors <https://skyarch.ai>
+#
+# The key that skyarch's packages are signed with, for pacman. dev/release/make-key.sh writes skyarch.gpg (the public
+# key), skyarch-trusted (its fingerprint), skyarch-revoked, and the version and the sums here. Until it was run
+# there is no key, and this can't be built.
+
+pkgname=skyarch-keyring
+pkgver=20261226
+pkgrel=1
+pkgdesc="The key that skyarch's packages are signed with"
+arch=(any)
+url="https://skyarch.ai"
+license=(MIT)
+depends=(pacman)
+install=skyarch-keyring.install
+source=(skyarch.gpg skyarch-trusted skyarch-revoked)
+sha256sums=(66f059ce9d4df35f9f6506365db385dde58788f63f9915cb40b1b0aa146d5149 55705cf4f1b24431e0739dd07cada30c1d8076193bfa15807ce2520844490db1 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855)
+
+package() {
+  install -Dm644 -t "$pkgdir/usr/share/pacman/keyrings" skyarch.gpg skyarch-trusted skyarch-revoked
+}

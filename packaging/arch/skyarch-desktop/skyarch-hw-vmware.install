@@ -1,0 +1,4 @@
+# Applies this package's preset (81-skyarch-vmware.preset) once, at the first install.
+post_install() {
+  systemctl preset vmtoolsd.service
+}

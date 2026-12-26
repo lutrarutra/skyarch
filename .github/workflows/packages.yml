@@ -1,0 +1,82 @@
+name: Packages
+
+# Builds skyarch's packages in containers of today's Arch, for a release or the daily look at it, or by hand to try them.
+# They aren't signed, and nothing here sees a secret: what is built runs other people's build scripts.
+# What it costs: docs/release.md.
+on:
+  workflow_call:
+    inputs:
+      commit:
+        type: string
+        required: true
+      computers:
+        description: A list in JSON, of aarch64 and x86_64
+        type: string
+        required: true
+      published:
+        description: The address of what is published, to take from it what needn't be built again
+        type: string
+        default: ""
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Commit
+        default: main
+      computers:
+        description: For which computers
+        type: choice
+        options: ['["aarch64"]', '["x86_64"]', '["aarch64", "x86_64"]']
+
+permissions:
+  contents: read
+
+jobs:
+  packages:
+    name: ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: ${{ fromJSON(inputs.computers) }}
+    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.commit }}
+          fetch-depth: 0 # the version counts the commits: packaging/version.sh
+          persist-credentials: false
+
+      - name: Make room
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup
+          df -h /
+
+      - run: dev/release/arch-image.sh
+
+      - name: Build
+        env:
+          ARCH: ${{ matrix.arch }}
+          PUBLISHED: ${{ inputs.published }}
+          # Where everybody can get the source, for `skyarch own`: this repository, if nothing else is said.
+          SKYARCH_REPOSITORY: ${{ vars.SKYARCH_REPOSITORY || format('{0}/{1}.git', github.server_url, github.repository) }}
+        run: |
+          recipes="hyprland-skyarch skyarch-git skyarch-desktop"
+          if [[ $ARCH == aarch64 ]]; then recipes+=" skyarch-hw-asahi ggml llama-cpp"; fi
+          # There is none before the key is made.
+          if [[ -e packaging/arch/skyarch-keyring/skyarch.gpg ]]; then recipes+=" skyarch-keyring"; fi
+          mkdir -p "$RUNNER_TEMP/out/$ARCH"
+          docker run --rm --env RECIPES="$recipes" --env PUBLISHED --env SKYARCH_REPOSITORY \
+            --volume "$PWD:/source:ro" --volume "$RUNNER_TEMP/out/$ARCH:/out" \
+            arch-today bash /source/dev/release/build.sh
+          cd "$RUNNER_TEMP/out"
+          find . -name '*.pkg.tar.zst' -exec sha256sum {} + | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages-${{ matrix.arch }}
+          path: ${{ runner.temp }}/out
+          # None, if all of it is published already.
+          if-no-files-found: warn
+          compression-level: 0
+          # Long enough to try the publishing again.
+          retention-days: 5

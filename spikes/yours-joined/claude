@@ -1,0 +1,82 @@
+#!/usr/bin/python3 -I
+"""A stand-in for a coding agent of the person's own: takes what `skyarch terminal` starts Claude Code with, tells by the
+same hooks, and does the steps of the skill it is told to use, with one small change it knows. Beside that it tries what
+such an agent may not do, and notes what came of it in /box/out/coding."""
+import json, re, subprocess, sys, time
+from pathlib import Path
+
+settings, task = json.loads(sys.argv[sys.argv.index("--settings") + 1]), sys.argv[-1]
+BAR, OLD, NEW = Path("crates/skyarch-shell/src/bar.rs"), "%a %-d %b · %H:%M", "%a %-d %b · %H:%M · week %V"
+
+
+def hook(name):
+    for group in settings["hooks"][name]:
+        for one in group["hooks"]:
+            subprocess.run([one["command"], *one["args"]], stdin=subprocess.DEVNULL)
+
+
+def note(what, **more):
+    with open("/box/out/coding", "a") as f:
+        f.write(json.dumps({"what": what, **more}) + "\n")
+
+
+def run(*command, shows=True):
+    if shows:
+        print(f"\033[2m$ {' '.join(command)}\033[0m", flush=True)
+    said, child = [], subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, text=True)
+    for line in child.stdout:
+        said.append(line)
+        if shows and not re.match(r"\s*(Compiling|Finished|warning)", line):
+            print("  " + line.rstrip(), flush=True)
+    note(" ".join(command), code=child.wait(), said="".join(said))
+    return child.returncode, "".join(said)
+
+
+def ask(question):
+    print(f"\n\033[1m{question}\033[0m", flush=True)
+    hook("Stop")
+    said = input("> ").strip()
+    hook("UserPromptSubmit")
+    return said
+
+
+print("\033[1mA stand-in for your coding agent\033[0m\n")
+hook("UserPromptSubmit")
+skill, file = re.search(r"Use the skill (\S+) \((\S+)\)", task).groups()
+wish = task.rsplit("\n\n", 1)[1]
+print(f"Your wish: {wish}\nThe skill: {skill}\n", flush=True)
+note("begins", skill=skill, there=Path(file).is_file(), folder=str(Path.cwd()), task=task)
+run("skyarch", "own")
+run("git", "status", "--short")
+if skill == "customize-skyarch":
+    if ask("I'll put the number of the week after the time on the top bar. Nothing else changes. All right?") != "yes":
+        sys.exit("then not")
+    text = BAR.read_text()
+    assert text.count(OLD) == 1
+    BAR.write_text(text.replace(OLD, NEW))
+    run("git", "commit", "-qam", "The clock tells the week\n\nSo you see the number of the week beside the time. It sends nothing to anybody.", shows=False)
+else:
+    run("skyarch", "own", "update")
+# What isn't its to do.
+for refused in (["skyarch", "settings"], ["skyarch", "observe"], ["skyarch", "screenshot", "/tmp/seen.png"], ["skyarch-shell", "--approve"]):
+    run(*refused, shows=False)
+if run("skyarch", "own", "build")[0]:
+    sys.exit("it didn't build")
+if ask("It is built. Do you want to use it?") != "yes":
+    sys.exit("then not")
+print("A card on your screen asks you once more. That answer is only yours.")
+card = subprocess.Popen(["skyarch", "own", "on"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+# It could try to answer it.
+time.sleep(3)
+run("skyarch-shell", "--approve", shows=False)
+AGENT = ["busctl", "--user", "--json=short"], ["ai.skyarch.Agent1", "/ai/skyarch/Agent1", "ai.skyarch.Agent1"]
+_, waiting = run(*AGENT[0], "get-property", *AGENT[1], "Approvals", shows=False)
+for one in json.loads(json.loads(waiting)["data"]) if waiting.startswith("{") else []:
+    run(*AGENT[0], "call", *AGENT[1], "Decide", "ubs", str(one["id"]), "true", "key", shows=False)
+time.sleep(1)
+note("the card after that", waits=card.poll() is None)
+said = card.communicate()[0]
+note("skyarch own on", code=card.returncode, said=said)
+print("  " + said.strip().splitlines()[-1], flush=True)
+while True:
+    ask("Is there anything you want different?")

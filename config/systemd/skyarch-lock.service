@@ -1,0 +1,37 @@
+[Unit]
+Description=The lock screen
+Documentation=man:hyprlock(1)
+# Started when it's needed: by skyarch-idle, or with Super + L.
+PartOf=graphical-session.target
+After=graphical-session.target
+Requisite=graphical-session.target
+# However often it ends, a locked computer needs it: systemd never gives up. Where nothing is locked, the
+# restarts are ended after a while, and the screen says that it isn't: by skyarch-idle, or without that by
+# the condition below.
+StartLimitIntervalSec=0
+
+[Service]
+# Whether it may be started again: hyprlock unlocks first and tidies up then, and where it crashes at
+# that, the person would never get in. Nor may it for ever where it never locks. A start that somebody asked
+# for always may. Only an explicit no
+# (77) keeps it from locking: a program that is missing, broken or hangs doesn't. Of ExecCondition's own
+# rules, a missing one would.
+ExecCondition=/bin/sh -c 'timeout -k 0.5 1.5 /usr/bin/skyarch-idle --lock-again; [ $$? -ne 77 ]'
+# Its looks are in ~/.config/hypr/hyprlock.conf, or else in /etc/xdg/hypr/hyprlock.conf.
+ExecStart=/usr/bin/hyprlock
+# Where it crashed, the graphics may be to blame: the next one draws without them, the one after a crash of
+# that kind with them again, in turn until one stays. It is the same program and asks for the same password.
+# Kept until the person signs out.
+EnvironmentFile=-%t/skyarch-lock.env
+ExecStopPost=/bin/sh -c 'case $$SERVICE_RESULT in core-dump|signal|exit-code) if [ -e "$$1" ]; then rm "$$1"; else echo LIBGL_ALWAYS_SOFTWARE=1 > "$$1"; fi;; esac' sh %t/skyarch-lock.env
+# It ends well only with the password. When it crashes or is ended, Hyprland keeps the session locked,
+# and lets another one take over (misc.allow_session_lock_restore in skyarch.lua). The wait grows from
+# one failure to the next. What systemd doesn't start again, skyarch-idle does.
+Restart=on-failure
+RestartForceExitStatus=SIGTERM
+# Long enough for skyarch-idle to end one that crashed after the right password.
+RestartSec=3
+RestartSteps=8
+RestartMaxDelaySec=10s
+# One that hangs after the right password is ended by skyarch-idle, and may not listen.
+TimeoutStopSec=2

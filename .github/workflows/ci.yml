@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  ci:
+    name: fmt, clippy, tests (x86_64), clippy (aarch64)
+    runs-on: ubuntu-latest
+    # A test that hangs ends here, and leaves a log.
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # rust-toolchain.toml selects the toolchain and components; add the aarch64 target.
+      - run: rustup target add aarch64-unknown-linux-gnu
+      # The shell's GTK 4 and gtk4-layer-shell development files and the Flatpak worker's
+      # libflatpak, so CI builds and lints them too, and a C compiler for aarch64, for the C in
+      # aws-lc-rs (HTTPS) and the tests' Lua in the aarch64 clippy. dbus: tests with a bus of their own.
+      # cmake and a C++ compiler build whisper.cpp, the daemon's speech recognition.
+      - run: sudo apt-get update && sudo apt-get install -y dbus pkg-config libgtk-4-dev libgtk4-layer-shell-dev libflatpak-dev gcc-aarch64-linux-gnu cmake g++
+      # The same checks as `cargo xtask ci` on a developer machine.
+      - run: cargo xtask ci

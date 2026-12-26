@@ -1,0 +1,12 @@
+Pi's logo, scalable/apps/agent-pi.svg, is pi/logo/on-dark/pi-logo-on-dark.svg of the Pi press kit
+(https://elanor.earendil.com/api/logos/files/press-kits/pi-press-kit.zip, linked from https://pi.dev,
+fetched on 2026-12-22), unchanged. The kit's logo for light backgrounds is the same file.
+
+It is a trademark of Earendil Inc. The kit's BRAND-GUIDELINES.md says:
+
+  Do not use these assets to suggest sponsorship, endorsement, or an affiliation with Earendil or any of
+  its products that does not exist. […] You may use the names and unmodified supplied logos to accurately
+  identify or discuss Pi. […] Do not recolor logos. […] Do not stretch, rotate, crop, add effects to,
+  rearrange, or redraw the artwork.
+
+skyarch uses it only to identify the agent. It is an independent project, not affiliated with Earendil.

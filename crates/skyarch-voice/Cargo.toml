@@ -1,0 +1,43 @@
+[package]
+name = "skyarch-voice"
+description = "Hearing and speaking for the agent: the microphone and outputs, speech to text and back"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+homepage.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# Speech to text with whisper.cpp, built from source and linked in: needs cmake and a C++ compiler.
+# Without it everything else builds, and says that this build has no speech recognition.
+whisper = ["dep:whisper-rs"]
+# Text to speech with Phonon: Rust, nothing to install. Without it, this build can't speak.
+phonon = ["dep:ptts", "dep:rayon", "dep:xn"]
+
+[dependencies]
+async-io = "2"
+futures-lite = "2"
+ptts = { version = "0.10.0", features = ["hf"], optional = true }
+pulseaudio = "0.3.2"
+rayon = { version = "1", optional = true }
+# With OpenMP, as its threads then sleep while they wait for each other: on a busy computer whisper.cpp's own
+# take several times as long.
+whisper-rs = { version = "0.16.0", features = ["openmp"], optional = true }
+# What ptts calculates with: only to say on how many threads.
+xn = { version = "0.2.16", optional = true }
+
+[[example]]
+name = "transcribe"
+required-features = ["whisper"]
+
+[[example]]
+name = "say"
+required-features = ["phonon"]
+
+[[example]]
+name = "measure"
+required-features = ["whisper", "phonon"]

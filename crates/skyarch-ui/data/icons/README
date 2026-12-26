@@ -1,0 +1,10 @@
+The icons built into skyarch-ui (build.rs takes every file here).
+
+scalable/actions/lucide-*: Lucide's (ISC, LICENSE-lucide), rewritten in GTK's symbolic format: each
+shape has class="transparent-fill foreground-stroke" (or foreground-fill) and its stroke attributes,
+so GTK draws it in the text's colour.
+
+scalable/apps/agent-*: the agents' logos, in colour: Claude Code's and Codex's are LobeHub's files (MIT,
+LICENSE-lobehub), Pi's, OpenCode's and Antigravity's
+their makers' own (LICENSE-pi, LICENSE-opencode, LICENSE-antigravity). The logos are
+their owners' trademarks, shown only to say which agent it is.

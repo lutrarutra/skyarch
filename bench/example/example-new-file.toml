@@ -1,0 +1,16 @@
+# A made-up task that shows the format (docs/benchmark.md). It is no part of any suite, so its result says nothing.
+id = "example-new-file"
+request = "make a file ferry.txt in Documents with the line: the ferry leaves at noon"
+kind = "multi_step"
+tags = ["app:texteditor"]
+budget = 240
+
+[[setup]]
+action = "launch"
+query = "text editor"
+settle = true
+
+[[check]]
+check = "file"
+path = "Documents/ferry.txt"
+contains = "the ferry leaves at noon"

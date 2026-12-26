@@ -1,0 +1,24 @@
+[package]
+name = "skyarch-icons"
+description = "Sets of app icons: the pictures in them, checked, and the icon themes made of them"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+homepage.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# Only PNG, and only what the person chose: decoded within limits, and written anew.
+image = { version = "0.25", default-features = false, features = ["png"] }
+quick-xml = { version = "0.41.0", default-features = false }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.10.9"
+skyarch-apps = { version = "0.0.1", path = "../skyarch-apps" }
+
+[dev-dependencies]
+tempfile = "3"

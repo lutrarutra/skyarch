@@ -1,0 +1,274 @@
+From 721377432f24968708f716b8782ea1cd9b14cb03 Mon Sep 17 00:00:00 2001
+From: lutrarutra <lutrarutra@pm.me>
+Date: Tue, 22 Dec 2026 08:27:47 +0100
+Subject: [PATCH] xdg-shell: a popup grabs only with the keyboard in its window
+
+xdg_popup.grab took the keyboard and the pointer for the popup whoever
+had them. A menu opened in a window that isn't in front, as assistive
+technology does over the accessibility bus, got what the user typed into
+the window in front, while the active window stayed that one.
+
+Start a grab only for a popup whose toplevel has the keyboard. Any other
+popup is shown without a grab: the user's keyboard, pointer and grabs
+stay as they are, and its client still gets the keys sent to its window.
+Popups of layer surfaces and nested menus grab as before. With
+input:follow_mouse = 3, where a click doesn't move the keyboard focus, a
+menu of a window without it doesn't take it either.
+
+A grab also outlived a change of the focus without a click. After a
+workspace change, a focus bind or a new window, the active window was
+another one, but the open menu kept the keyboard, as the grab rejects
+every other surface. End the grab then and dismiss its popups, as after a
+click outside, but leave the focus to whoever is setting it: the refocus
+of setGrab(nullptr) may bring back the window that was left. The pointer
+passing over another window still leaves a menu open, and so does what is
+dragged out of it while its workspace is shown. Popups of layer surfaces keep their grab.
+
+When the client destroys the popup itself, the keyboard goes back to the
+popup's window, or to a layer surface that wants it exclusively, instead of
+the window under the pointer. A menu bar closes a
+menu before it opens the next, whose grab was refused otherwise while the
+pointer was over another window. A grab that ended is forgotten at once, so a
+client that is slow to destroy its popup doesn't keep others from grabbing.
+
+hyprctl -j version tells it in "flags", as "popup grabs need focus".
+---
+ src/desktop/state/FocusState.cpp | 10 ++++
+ src/helpers/SystemInfo.cpp       |  3 +
+ src/managers/SeatManager.cpp     |  8 +++
+ src/managers/SeatManager.hpp     |  1 +
+ src/protocols/XDGShell.cpp       | 94 +++++++++++++++++++++++++++++++-
+ src/protocols/XDGShell.hpp       |  4 ++
+ 6 files changed, 119 insertions(+), 1 deletion(-)
+
+diff --git a/src/desktop/state/FocusState.cpp b/src/desktop/state/FocusState.cpp
+index b3a2070..d352eb3 100644
+--- a/src/desktop/state/FocusState.cpp
++++ b/src/desktop/state/FocusState.cpp
+@@ -8,6 +8,7 @@
+ #include "../../ipc/s2/S2.hpp"
+ #include "../../managers/input/InputManager.hpp"
+ #include "../../managers/SeatManager.hpp"
++#include "../../protocols/XDGShell.hpp"
+ #include "animation/WorkspaceAnimationController.hpp"
+ #include "../../managers/fullscreen/FullscreenController.hpp"
+ #include "../../layout/LayoutManager.hpp"
+@@ -141,6 +142,9 @@ void CFocusState::rawWindowFocus(PHLWINDOW pWindow, eFocusReason reason, SP<CWLS
+             g_pXWaylandManager->activateWindow(PLASTWINDOW, false);
+         }
+ 
++        if (PROTO::xdgShell)
++            PROTO::xdgShell->endGrabFor(nullptr);
++
+         g_pSeatManager->setKeyboardFocus(nullptr);
+ 
+         IPC::Socket2::sock()->postEvent({"activewindow", ","});
+@@ -202,6 +206,12 @@ void CFocusState::rawWindowFocus(PHLWINDOW pWindow, eFocusReason reason, SP<CWLS
+     }
+ 
+     const auto PWINDOWSURFACE = surface ? surface : pWindow->wlSurface()->resource();
++
++    // An open menu of the last window would keep the keyboard. While the pointer only passes over
++    // another window, the surface is still the menu's.
++    if (PROTO::xdgShell)
++        PROTO::xdgShell->endGrabFor(PWINDOWSURFACE);
++
+     rawSurfaceFocus(PWINDOWSURFACE, pWindow);
+ 
+     g_pXWaylandManager->activateWindow(pWindow, true); // sets the m_pLastWindow
+diff --git a/src/helpers/SystemInfo.cpp b/src/helpers/SystemInfo.cpp
+index c3d9e91..1fac21d 100644
+--- a/src/helpers/SystemInfo.cpp
++++ b/src/helpers/SystemInfo.cpp
+@@ -136,6 +136,9 @@ std::string SystemInfo::getVersion(eOutputFormat fmt) {
+         result += "\"nix\",";
+ #endif
+ 
++        // For programs that have to know whether a popup of a window behind can take the keyboard.
++        result += "\"popup grabs need focus\",";
++
+         trimTrailingComma(result);
+ 
+         result += "]\n}";
+diff --git a/src/managers/SeatManager.cpp b/src/managers/SeatManager.cpp
+index 8e91638..a3f5ae5 100644
+--- a/src/managers/SeatManager.cpp
++++ b/src/managers/SeatManager.cpp
+@@ -753,6 +753,14 @@ void CSeatManager::setCurrentPrimarySelection(SP<IDataSource> source) {
+     m_events.setPrimarySelection.emit();
+ }
+ 
++void CSeatManager::dropGrab() {
++    const auto GRAB = m_seatGrab;
++    m_seatGrab.reset();
++
++    if (GRAB && GRAB->m_onEnd)
++        GRAB->m_onEnd();
++}
++
+ void CSeatManager::setGrab(SP<CSeatGrab> grab) {
+     // Do not grab when we have a lockscreen - no surface should grab in those cases.
+     if (g_pSessionLockManager->isSessionLocked() && grab)
+diff --git a/src/managers/SeatManager.hpp b/src/managers/SeatManager.hpp
+index b7a9e7e..daca053 100644
+--- a/src/managers/SeatManager.hpp
++++ b/src/managers/SeatManager.hpp
+@@ -158,6 +158,7 @@ class CSeatManager {
+     WP<IKeyboard> m_keyboard;
+ 
+     void          setGrab(SP<CSeatGrab> grab); // nullptr removes
++    void          dropGrab();                  // removes it without a refocus, for who sets the focus next
+     SP<CSeatGrab> m_seatGrab;
+ 
+   private:
+diff --git a/src/protocols/XDGShell.cpp b/src/protocols/XDGShell.cpp
+index 22371d7..5a01b35 100644
+--- a/src/protocols/XDGShell.cpp
++++ b/src/protocols/XDGShell.cpp
+@@ -5,10 +5,14 @@
+ #include "../helpers/string/StringUtils.hpp"
+ #include "../managers/SeatManager.hpp"
+ #include "../managers/eventLoop/EventLoopManager.hpp"
++#include "../managers/input/InputManager.hpp"
+ #include "../output/Monitor.hpp"
+ #include "core/Seat.hpp"
+ #include "core/Compositor.hpp"
++#include "core/DataDevice.hpp"
+ #include "../desktop/DesktopTypes.hpp"
++#include "../desktop/state/FocusState.hpp"
++#include "../desktop/view/LayerSurface.hpp"
+ #include "../desktop/view/window/Window.hpp"
+ #include "../desktop/view/window/WindowStateTracker.hpp"
+ #include "../desktop/view/window/WaylandBackend.hpp"
+@@ -934,6 +938,8 @@ CXDGShellProtocol::CXDGShellProtocol(const wl_interface* iface, const int& ver,
+     m_grab->m_keyboard = true;
+     m_grab->m_pointer  = true;
+     m_grab->setCallback([this]() {
++        // Its client may be slow to destroy it, or hang: the next popup starts a grab of its own.
++        m_grabOwner.reset();
+         for (auto const& g : m_grabbed) {
+             g->done();
+         }
+@@ -975,7 +981,54 @@ void CXDGShellProtocol::destroyResource(CXDGPopupResource* resource) {
+     std::erase_if(m_popups, [&](const auto& other) { return other.get() == resource; });
+ }
+ 
++// The surface of the toplevel a popup was opened from, through the popups in between. None for a popup
++// of a layer surface.
++static SP<CWLSurfaceResource> toplevelOf(SP<CXDGPopupResource> popup) {
++    auto parent = popup ? popup->m_parent.lock() : nullptr;
++    while (parent && parent->m_popup) {
++        parent = parent->m_popup->m_parent.lock();
++    }
++
++    return parent && parent->m_toplevel ? parent->m_surface.lock() : nullptr;
++}
++
++// The window of a toplevel's surface, if it is on a workspace that is shown.
++static PHLWINDOW shownWindowOf(SP<CWLSurfaceResource> toplevel) {
++    const auto SURFACE = toplevel ? Desktop::View::CWLSurface::fromResource(toplevel) : nullptr;
++    const auto WINDOW  = SURFACE ? Desktop::View::CWindow::fromView(SURFACE->view()) : nullptr;
++
++    return validMapped(WINDOW) && WINDOW->m_workspace && WINDOW->m_workspace->isVisibleNotCovered() ? WINDOW : nullptr;
++}
++
++// Whether the keyboard is in the window a popup belongs to. Only then may the popup grab it: a grab
++// takes the keyboard and the pointer from whatever has them.
++static bool windowHasKeyboard(SP<CXDGPopupResource> popup) {
++    // Popups of layer surfaces grab as they always did.
++    const auto OWNER = toplevelOf(popup);
++    if (!OWNER)
++        return true;
++
++    const auto WINDOW = Desktop::focusState()->window();
++    if (!WINDOW || !WINDOW->wlSurface() || WINDOW->wlSurface()->resource() != OWNER)
++        return false;
++
++    // The window stays the focused one while a layer surface (a launcher) has the keyboard.
++    const auto KEYBOARD = g_pSeatManager->m_state.keyboardFocus.lock();
++    return !KEYBOARD || KEYBOARD->client() == OWNER->client();
++}
++
+ void CXDGShellProtocol::addOrStartGrab(SP<CXDGPopupResource> popup) {
++    // A popup of one that has the grab goes with it: the focused window may be another one by now, as
++    // the pointer passed over it.
++    const bool NESTED = g_pSeatManager->m_seatGrab == m_grab && popup->m_parent && m_grab->accepts(popup->m_parent->m_surface.lock());
++
++    // The popup is shown all the same, and its client gets what is sent to its window. It isn't
++    // dismissed, as nobody dismissed it.
++    if (!NESTED && !windowHasKeyboard(popup)) {
++        LOG(Log::DEBUG, "xdg_popup {:x} gets no grab: its window doesn't have the keyboard", (uintptr_t)popup.get());
++        return;
++    }
++
+     if (!m_grabOwner) {
+         m_grabOwner = popup;
+         m_grabbed.clear();
+@@ -996,9 +1049,48 @@ void CXDGShellProtocol::addOrStartGrab(SP<CXDGPopupResource> popup) {
+         m_grab->add(popup->m_parent->m_surface.lock());
+ }
+ 
++void CXDGShellProtocol::endGrabFor(SP<CWLSurfaceResource> surf) {
++    if (g_pSeatManager->m_seatGrab != m_grab || (surf && m_grab->accepts(surf)))
++        return;
++
++    // Popups of layer surfaces keep it, as they aren't of any window.
++    const auto OWNER = toplevelOf(m_grabOwner.lock());
++    if (!OWNER)
++        return;
++
++    // What is dragged out of a popup needs it until it is dropped, unless its workspace went away.
++    if (PROTO::data && PROTO::data->dndActive() && shownWindowOf(OWNER))
++        return;
++
++    LOG(Log::DEBUG, "ending the grab of xdg_popup {:x}: the keyboard goes to another window", (uintptr_t)m_grabOwner.get());
++    g_pSeatManager->dropGrab();
++}
++
+ void CXDGShellProtocol::onPopupDestroy(WP<CXDGPopupResource> popup) {
+     if (popup == m_grabOwner) {
+-        g_pSeatManager->setGrab(nullptr);
++        // The keyboard was in the popup, so it goes back to the popup's window, and not to the one under
++        // the pointer: a menu bar closes a menu before it opens the next, which needs the keyboard there.
++        const auto OWNER = g_pSeatManager->m_seatGrab == m_grab ? toplevelOf(popup.lock()) : nullptr;
++
++        if (const auto WINDOW = shownWindowOf(OWNER)) {
++            g_pSeatManager->dropGrab();
++
++            const auto& LAYERS    = g_pInputManager->m_exclusiveKeyboardLSes;
++            const auto  EXCLUSIVE = LAYERS.empty() ? nullptr : LAYERS.back().lock();
++
++            // A layer that wants the keyboard for itself had it before the popup. Else the focused window
++            // is another one if the pointer passed over that while the popup was open.
++            if (EXCLUSIVE && EXCLUSIVE->wlSurface())
++                Desktop::focusState()->rawSurfaceFocus(EXCLUSIVE->wlSurface()->resource());
++            else if (Desktop::focusState()->window() == WINDOW)
++                Desktop::focusState()->rawSurfaceFocus(OWNER, WINDOW);
++            else
++                Desktop::focusState()->rawWindowFocus(WINDOW, Desktop::FOCUS_REASON_FFM);
++
++            g_pInputManager->refocusPointer();
++        } else
++            g_pSeatManager->setGrab(nullptr);
++
+         for (auto const& g : m_grabbed) {
+             g->done();
+         }
+diff --git a/src/protocols/XDGShell.hpp b/src/protocols/XDGShell.hpp
+index 85a06ef..1c038a1 100644
+--- a/src/protocols/XDGShell.hpp
++++ b/src/protocols/XDGShell.hpp
+@@ -286,6 +286,10 @@ class CXDGShellProtocol : public IWaylandProtocol {
+ 
+     virtual void bindManager(wl_client* client, void* data, uint32_t ver, uint32_t id);
+ 
++    // Ends the grab of a window's popups, and dismisses them, when the keyboard is to go to another
++    // window's surface, or to none (nullptr).
++    void endGrabFor(SP<CWLSurfaceResource> surf);
++
+   private:
+     void destroyResource(CXDGWMBase* resource);
+     void destroyResource(CXDGPositionerResource* resource);
+-- 
+2.47.3
+

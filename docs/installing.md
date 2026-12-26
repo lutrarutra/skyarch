@@ -1,0 +1,313 @@
+# Packages, live image and installer
+
+Status: 2026-12-22. What makes a machine a skyarch one, and how to build it. No image has been built
+or booted from this yet; what that leaves open is under [Not checked yet](#not-checked-yet).
+What the installer and the first login ask is in [onboarding.md](onboarding.md).
+
+skyarch is *based on Arch Linux*. It is never called Arch Linux, and carries no Arch logo
+([milestones.md](milestones.md), The name).
+
+## Packages
+
+Everything that `cargo xtask deploy`, [hello-world.md](hello-world.md) and `dev/install-vm.sh` do by
+hand is in a package, or in the installer. All PKGBUILDs are in `packaging/arch/`.
+
+| Package | From | What it is |
+|---|---|---|
+| `skyarch-git` | `skyarch-git/` | the programs: `skyarchd`, `skyarch`, `skyarch-shell`, their user units, `skyarch.lua` (permission rules, kill switch, look), skills, the shell's entry and icon, the desktop portal's backend for screenshots. Works on any Hyprland system |
+| `hyprland-skyarch` | `hyprland-skyarch/` | Hyprland with our patches |
+| `skyarch-config` | `skyarch-desktop/` | the defaults of a whole system, below. Any architecture |
+| `skyarch-desktop` | `skyarch-desktop/` | the meta-package: installing it on a plain Arch system makes it a skyarch one |
+| `skyarch-hw-vmware` | `skyarch-desktop/` | only for a VMware virtual machine |
+| `skyarch-hw-asahi` | `skyarch-hw-asahi/` | only for an Apple Silicon Mac ([reports/apple-silicon.md](reports/apple-silicon.md)). |
+| `skyarch-keyring` | `skyarch-keyring/` | the key that published packages are signed with ([release.md](release.md)). |
+| `skyarch-installer` | `skyarch-installer/` | only for the live medium: `skyarch-installd`, which erases a disk and installs. A PKGBUILD of its own, so building the desktop never brings it along |
+
+The kitty, Firefox, dark-mode and default-app settings moved from `skyarch-git` to `skyarch-config`: they are
+opinions about the whole system, and someone who tries the agent on their own Hyprland shouldn't get
+them. All packages here build from one commit, so their versions match.
+
+**Upgrade `skyarch-git` and `skyarch-config` together**, in one command: `sudo pacman -U skyarch-git-*.pkg.tar.zst
+skyarch-config-*.pkg.tar.zst` (and `skyarch-desktop`, if it is installed). Files moved from the one to the other, and
+pacman moves them only within one upgrade. `skyarch-config` asks for a `skyarch` of its own version, so alone it stops
+with a message instead of a conflict.
+
+**`skyarch-config`** has:
+
+| What | Where | How it takes effect |
+|---|---|---|
+| Hyprland's configuration | `/etc/xdg/hypr/hyprland.lua` | Hyprland reads it when an account has no `~/.config/hypr/hyprland.lua`. The keyboard layout comes from `/etc/vconsole.conf` (systemd-localed) |
+| Login screen | `/etc/greetd/skyarch.toml`, `/etc/pam.d/skyarch-login`, a drop-in for `greetd.service` | greetd with [skyarch's login screen](login.md), and tuigreet where that can't come up; the login password opens the keyring |
+| Text consoles in UTF-8 | a drop-in for `systemd-vconsole-setup.service` | also when the language is `C`, for the login screen's box |
+| Only critical messages of the kernel on the text consoles | `/usr/lib/sysctl.d/80-skyarch.conf` | the others were written over the login screen; the journal has them all |
+| Services that run | `80-skyarch.preset` | greetd, NetworkManager, bluetooth, power-profiles-daemon; applied once, when the package is first installed. PipeWire and the keyring switch themselves on |
+| Terminal and its zsh, browser, default apps, dark, dead keys in GTK's apps | `/etc/xdg/kitty`, `/usr/share/skyarch/zsh`, `/etc/firefox/policies/policies.json`, `/usr/share` | each program's own system-wide settings; a user's come first |
+| Chromium's and Electron's accessibility flag | `/usr/share/user-tmpfiles.d` | copied into the home folder at login, where there is no such file |
+| The system's name | `/etc/os-release` → `/usr/share/skyarch/os-release` (tmpfiles) | `ID=skyarch`, `ID_LIKE=arch` |
+| Our repository | `/etc/pacman.d/skyarch.conf` | commented out until there is one |
+
+Files under `/etc` are in `backup`, so pacman never overwrites a change made to them.
+
+**Hardware** specifics are packages of their own (architecture.md, Platforms). They all bring
+`/usr/share/skyarch/hypr/hardware.lua`, which `hyprland.lua` loads if it is there, so there is one at a time.
+
+### What the development VM has that no package gives
+
+| In the VM | On an installed system |
+|---|---|
+| Logs in by itself on tty1, `~/.bash_profile` runs `start-hyprland` | the login screen (greetd). Installing `skyarch-desktop` in the VM switches greetd on, which takes tty1 |
+| Its own `~/.config/hypr/hyprland.lua`: the example config, VMware workarounds, a fixed monitor mode | `/etc/xdg/hypr/hyprland.lua` and `skyarch-hw-vmware`. A monitor mode stays the user's own |
+| User, password, locale, time zone, host name, disk layout, boot loader (`dev/install-vm.sh`) | the installer |
+| `@snapshots` subvolume | not there: nothing makes snapshots yet |
+| `sshd` with the developer's key, `rustup`, `base-devel`, `git`, `grim`, `curl`, `jq` | not there: development only |
+| Development builds through user units and files under `~/.local/share` | the packages |
+| `SKYARCH_MODEL_URL`, pointing at the Windows host | `llama-server` on the machine itself |
+| gnome-text-editor | installed by the installer, optional for `skyarch-desktop` |
+| Mirrors picked with `reflector` | the medium's list (HTTPS mirrors) |
+
+### On another architecture
+
+The desktop's packages are for x86_64 and aarch64 alike. What is x86-only today, each in one place:
+
+- `skyarch-desktop`: `depends_x86_64` has the Vulkan drivers for AMD and Intel; `vulkan-asahi` is optional.
+- `iso/packages.x86_64`: mkarchiso reads one list per architecture; microcode and PC firmware are in this one.
+  `cargo xtask iso` stops at the start on any other machine.
+- `skyarch-installer` is packaged for x86_64 only, as it installs through UEFI and `archinstall`. Built by hand elsewhere,
+  the service refuses with the list of disks, before it asks for or touches anything (`--pretend` works everywhere).
+  Macs install through the Asahi installer (architecture.md, Platforms).
+
+What runs local models (`llama-cpp`, `ggml-vulkan`) is optional everywhere: Settings, *Local model*, installs it. Arch Linux
+ARM lacks both, so our repository has to hold `ggml`, `ggml-vulkan` and `llama-cpp` for aarch64. Until then
+`dev/mac/setup.sh models` builds them on a Mac, from `packaging/arch/ggml` and `packaging/arch/llama-cpp`. The whole way on a Mac: [mac.md](mac.md).
+
+## The live medium
+
+`iso/` is a profile for `mkarchiso`, written for skyarch (archiso's own profiles are GPL). It boots into
+the skyarch desktop as the user `live`; the installer is a window there.
+
+- **UEFI only**, because `archinstall` puts systemd-boot on the disk.
+- **The packages:** `skyarch-desktop` with everything it needs, `skyarch-installer`, firmware. skyarch's own
+  packages are also carried as a pacman repository (`/usr/share/skyarch-medium/repo`), from which installs
+  take them. Everything else comes from Arch's mirrors, so installing needs a network.
+- **`/etc/pacman.conf`** is copied to the new system by `archinstall`. It includes `/etc/pacman.d/skyarch*.conf`:
+  on the medium that is the carried repository, on an installed system only `skyarch-config`'s
+  file. So nothing of the medium stays behind, and a public repository later needs no change on installed
+  systems.
+- **The user `live`** has no password, isn't an administrator, and can't become root; root is locked. Nothing
+  locks the screen there, since no password would open it again: `skyarch-idle` and `skyarch-lock` are masked. It
+  may ask for an install (which then takes keys held on a real keyboard), set the keyboard, language and time zone, and add networks (polkit rule). No SSH server.
+- **Nothing private:** pacman's keyring and the machine id are made at each start. `cargo xtask iso` builds
+  from the last commit, never from the working tree, and stops if it finds a file like `.env`, a private key or
+  `authorized_keys`, or the builder's home folder inside a package.
+
+### Building it
+
+On an Arch Linux machine (a virtual machine will do) with about 25 GB free in `/var/tmp`. **Building
+needs no root**: mkarchiso works in user namespaces since archiso 89. Root is needed once, to install
+the tools:
+
+```sh
+sudo pacman -Syu --needed archiso base-devel git rust \
+  hyprland kitty gtk4 gtk4-layer-shell inter-font libxkbcommon \
+  cmake glaze hyprland-protocols hyprwayland-scanner meson ninja xorgproto
+```
+
+The second line is what `skyarch-git` needs to build, the third Hyprland's; with a `hyprland-skyarch` package at hand,
+`--packages <its folder>` saves building it (then leave out the third line); it is taken as it is, whatever its
+patches. Otherwise it is built once, and again when anything in its recipe has changed. When Arch has updated a library
+that Hyprland uses, delete `/var/tmp/skyarch-iso/repo` to have it built again. With `rustup`, leave out `rust`.
+
+```sh
+cargo xtask iso                 # the medium: /var/tmp/skyarch-iso/out/skyarch-<date>-x86_64.iso
+cargo xtask iso --profile-only  # only the packages and the profile, to look at first
+```
+
+`mkarchiso` needs a range of user ids for the builder in `/etc/subuid` and `/etc/subgid`; `useradd` gives
+one to every new account.
+
+### Starting it
+
+In QEMU (`sudo pacman -S --needed qemu-desktop edk2-ovmf`), with an empty 40 GB disk to install on. Without
+root; the disk is a file:
+
+```sh
+cd /var/tmp/skyarch-iso
+qemu-img create -f qcow2 test.qcow2 40G
+cp /usr/share/edk2/x64/OVMF_VARS.4m.fd vars.fd
+qemu-system-x86_64 -machine q35 -enable-kvm -cpu host -smp 4 -m 8G \
+  -drive if=pflash,format=raw,readonly=on,file=/usr/share/edk2/x64/OVMF_CODE.4m.fd \
+  -drive if=pflash,format=raw,file=vars.fd \
+  -drive if=virtio,format=qcow2,file=test.qcow2 \
+  -device virtio-vga-gl -display gtk,gl=on \
+  -device virtio-tablet -nic user,model=virtio-net-pci \
+  -cdrom out/skyarch-*-x86_64.iso
+```
+
+In VMware: a new virtual machine as in [hello-world.md](hello-world.md) (UEFI, no Secure Boot, 3D on, 8 GB
+of memory, an empty 40 GB disk), with the ISO as its CD.
+
+On a USB stick (needs root, and **erases the stick**: check the name twice):
+
+```sh
+lsblk -o NAME,SIZE,MODEL,TRAN
+sudo dd if=/var/tmp/skyarch-iso/out/skyarch-<date>-x86_64.iso of=/dev/disk/by-id/usb-<the stick> \
+  bs=4M conv=fsync oflag=direct status=progress
+```
+
+## Installing
+
+The window, with the disclaimer that comes before the first question, and its answers are in [onboarding.md](onboarding.md); this is what the service behind it does
+(`crates/skyarch-install`):
+
+1. checks the answers: the disk is still the one shown, isn't in use, and its name was typed; UEFI; online. Then
+   it waits for Super+Y to be held for 2 s on a real keyboard (`keys.rs`: `/dev/input/event*` read as root, without
+   devices made by software; what that doesn't stop is in onboarding.md). After 30 s without it, it is back at the start and has touched nothing;
+2. waits for the clock (45 s at most) and pacman's keyring;
+3. makes sure of the disk (`device.rs`). It is opened and compared by the kernel's own number for it, and stays
+   open to the end, since the kernel doesn't give the name of an open disk to another one. **Every other disk is
+   covered** for this install, in mounts of its own, with systemd's node that can't be opened (as
+   `InaccessiblePaths=` does it): `archinstall` mounts every btrfs partition it finds when it starts, for writing,
+   which would damage a system hibernated on another disk. Then the chosen disk's old signatures are cleared;
+4. has `archinstall` lay out the disk (1 GiB boot, the rest btrfs with `@`, `@home`, `@log`, `@pkg`, in LUKS
+   if asked), install the base and `skyarch-desktop`, create the user, and set up systemd-boot, zram and the
+   language;
+5. checks that the new system is there: package, user and password, `fstab`, boot entry, initramfs;
+6. copies the networks and the keyboard layout, names the boot entry, and unmounts and closes the disk. The last also
+   after a failure, once `archinstall` and everything it started has ended. When the service itself is stopped or crashes,
+   the mounts go with it, and `ExecStopPost=` has machined end `archinstall`'s container and closes the encryption, if the disk is still the same one.
+
+It does all this only on the medium: what wipes, installs or unmounts needs proof of being there (`medium.rs`:
+archiso's `/run/archiso`), so neither a test nor a service started by mistake can touch an installed system.
+
+`archinstall` is used as a program with two JSON files, not with a profile of ours: a profile is a Python
+class, and all ours would do is install one package.
+
+Without the window (it is being built), the service can be tried on a session bus with made-up
+disks: `cargo run -p skyarch-install -- --pretend`.
+
+Logs on the medium: `journalctl -u skyarch-installd`, and `/var/log/archinstall`, which is also copied to the
+new system.
+
+## Not checked yet
+
+Written on a machine without pacman, so checked against Arch's package database and the sources of
+archiso 92, archinstall 4.5, greetd, Hyprland 0.57 and pacman, not by running them:
+
+- the PKGBUILDs under real `makepkg`, and the whole of `cargo xtask iso` after its first check;
+- that the image boots, `live` is logged in, and Hyprland takes `/etc/xdg/hypr/hyprland.lua`;
+- the login screen, and that the login password opens the keyring;
+- an install: that `archinstall` accepts the configuration, the stages are recognized in its output, the new
+  system starts, with and without encryption;
+- skyarch in a VMware machine with `skyarch-hw-vmware` instead of the hand-made setup;
+- how large the image is (an estimate: 3 GB; Iosevka alone is 512 MB unpacked).
+
+In the installer, what tests without root and without disks can't show:
+
+- **that no other disk gets the name of the chosen one while it is open.** Read in the source of Linux 7.3: the last
+  one to close a removed disk gives its name back (`disk_release` in `block/genhd.c` calls the driver's `free_disk`,
+  which frees the number: `sd.c`, `virtio_blk.c`; `mmc/core/block.c` and `nvme/host/core.c` count their users the same way);
+- **that a disk covered with `/run/systemd/inaccessible/blk` is left out by `archinstall`.** Read in libparted: a node that
+  can't be opened isn't a disk to it. Tried here with files in place of disks;
+- that `systemd-nspawn`, which `archinstall` uses to set the keymap, works from mounts of its own;
+- Super+Y on a real keyboard, and that nothing on the medium takes the keyboard for itself.
+
+## Trying the installer in a throwaway VM
+
+In QEMU, since disks can be pulled there from its prompt. **Nothing here needs root on the host, and every disk is a
+file.**
+
+### The disks
+
+The images need `btrfs-progs`. The commands with QEMU and btrfs were written without either at hand.
+
+```sh
+mkdir /var/tmp/skyarch-try && cd /var/tmp/skyarch-try
+qemu-img create -f qcow2 target.qcow2 40G           # installed on
+qemu-img create -f qcow2 other.qcow2 40G            # plugged in after target was pulled
+
+# A btrfs partition on another disk, which must not be touched
+truncate -s 2G part.img && mkfs.btrfs -q -L OTHER part.img
+truncate -s 2050M btrfs.img
+printf 'label: gpt\nstart=2048, size=4194304\n' | sfdisk -q btrfs.img
+dd if=part.img of=btrfs.img bs=1M seek=1 conv=notrunc status=none
+
+# One that can't be mounted: half of a pair
+truncate -s 1G half.img missing.img && mkfs.btrfs -q -d raid0 -m raid1 half.img missing.img
+
+# One used whole, without partitions
+truncate -s 30G whole.img && mkfs.ext4 -q -L Photos whole.img
+
+sha256sum btrfs.img half.img whole.img other.qcow2 > before
+```
+
+`half.img` has its btrfs on the whole disk. For a partition with it, put it into an image the way `part.img` is.
+
+```sh
+cp /usr/share/edk2/x64/OVMF_VARS.4m.fd vars.fd
+qemu-system-x86_64 -machine q35 -enable-kvm -cpu host -smp 4 -m 8G -monitor stdio \
+  -drive if=pflash,format=raw,readonly=on,file=/usr/share/edk2/x64/OVMF_CODE.4m.fd \
+  -drive if=pflash,format=raw,file=vars.fd \
+  -device virtio-vga-gl -display gtk,gl=on -device virtio-tablet -device qemu-xhci \
+  -netdev user,id=net -device virtio-net-pci,netdev=net,id=nic \
+  -device virtio-scsi-pci,id=scsi \
+  -drive if=none,id=target,format=qcow2,file=target.qcow2 -device scsi-hd,id=target-disk,drive=target,serial=TARGET \
+  -drive if=none,id=btrfs,format=raw,file=btrfs.img -device scsi-hd,drive=btrfs,serial=BTRFS \
+  -drive if=none,id=half,format=raw,file=half.img -device scsi-hd,drive=half,serial=HALF \
+  -drive if=none,id=whole,format=raw,file=whole.img -device scsi-hd,drive=whole,serial=WHOLE \
+  -drive if=none,id=other,format=qcow2,file=other.qcow2 \
+  -cdrom /var/tmp/skyarch-iso/out/skyarch-*-x86_64.iso
+```
+
+At the boot menu press `e` and add `systemd.debug_shell`: a root shell on tty9, for looking and for the steps that need
+one (`sendkey ctrl-alt-f9` at QEMU's prompt, back with `ctrl-alt-f1`). Only for the test: the medium has none otherwise.
+**The keys** are held from QEMU's prompt with `sendkey meta_l-y 2500`, or by hand with the window in full screen.
+
+### The steps
+
+| # | Do | It should show |
+|---|---|---|
+| 1 | Open the disk page | `whole.img` with "Photos (ext4)", not as empty; the btrfs disks; `target` empty |
+| 2 | Go to the review, type the name, start; press nothing | "Hold Super + Y" with disk, model and size. After 30 s the review again, with "nothing was touched"; the passwords are empty |
+| 3 | Start; `sendkey meta_l-y 1000` | the ring starts and falls back; still waiting |
+| 4 | Still waiting: let the agent press Super+Y | nothing: it isn't a real key |
+| 5 | Still waiting: `device_add usb-kbd,id=late`, then `sendkey meta_l-y 2500` | the new keyboard counts: it goes on. (Watch that a waiting approval isn't answered too) |
+| 6 | **Cancel** at once, while it is checking; with the clock set already that is over in a moment, so also once during the wait for the keys | back at the review, without a failure; `lsblk` on tty9 shows `target` untouched |
+| 7 | **A disk pulled between the check and the wipe.** On tty9: `mv /usr/bin/wipefs /usr/bin/wipefs.real`, and a new `/usr/bin/wipefs` (`chmod +x`) with `#!/bin/sh`, `sleep 60`, `exec wipefs.real "$@"`. Start, hold the keys. When `pgrep wipefs` finds it: `device_del target-disk`, then `device_add scsi-hd,id=other-disk,drive=other,serial=OTHER` | `lsblk -o NAME,SERIAL` shows OTHER under **another name** than TARGET had. After the minute the install fails ("can't be written to"). OTHER has no partitions |
+| 8 | Put `wipefs` back, `device_del other-disk`, `device_add scsi-hd,id=target-disk,drive=target,serial=TARGET`; choose it again | it may have its old name again, but asks to be chosen anew: the old choice is "another disk now" |
+| 9 | **A failure.** Start on `target`, encrypted, hold the keys. At "Installing the desktop": `set_link net off` | once a minute "Nothing new from archinstall for … minutes" if it says nothing; then the failure with its last lines. On tty9: `lsblk` shows no open encryption, `findmnt -R /mnt` nothing |
+| 10 | `set_link net on`, **Try again** | the review, passwords and name empty; the disk can be chosen; the install runs to the end |
+| 11 | On tty9 before restarting: `lsblk`, `findmnt -R /mnt`, `ls /run/skyarch-install`, `journalctl -u skyarch-installd` | the disk closed, no `disk` file, no password in the journal; `archinstall` listed the target only |
+| 12 | Restart without the CD | the boot menu says skyarch; the passphrase, then the login with the chosen password and keyboard layout; Wi-Fi and network as on the medium |
+| 13 | Quit QEMU, `sha256sum -c before` | **every line OK**: no other disk was written to. `other.qcow2` was attached in step 7, so this is its proof too |
+| 14 | Once more with a new `target.qcow2`, encrypted, and with a LUKS or LVM volume open on another disk; in the middle of "Installing the base", on tty9: `systemctl kill -s KILL skyarch-installd` | the window says that the service is gone; `lsblk` shows `target` closed **and the other volume still open**; `target` can be chosen and installed on again |
+| 15 | The same with `systemctl stop skyarch-installd`, while `archinstall` runs its container ("Settings": `machinectl` lists `archinstall`) | the same, and `machinectl` is empty. Once with SIGKILL at that moment too: the container isn't in the service's group, so only machined can end it |
+
+In steps 9 and 14, first mount something of your own at `/mnt` on tty9 (`mount -t tmpfs mine /mnt`): **it is still there
+afterwards**. And after every failure: `systemd-cgls -u skyarch-installd.service` shows `skyarch-installd` alone, or nothing.
+
+**Who can start it:**
+
+| # | Do | It should show |
+|---|---|---|
+| 16 | Close the window. On tty9, `runuser -u live` a program that calls `Start` with valid answers (a pipe is needed, so not `busctl`; the test in `bus.rs` shows how) | the window opens by itself at "Hold Super + Y", with that disk, user and computer name, and says that it didn't ask for this; without the keys nothing happens |
+| 17 | The same while an approval card of the agent is up, and Super+Y is already held for the card | the card goes away unanswered; the hold **doesn't** start the install; keys let go and held again do |
+| 18 | The keyboard layout German, then with two layouts (German and English) | the key labelled Y counts (`sendkey meta_l-z` presses it in QEMU, which names keys as on a US keyboard); with two, the Y of either |
+| 19 | `hyprctl plugin load` with any plugin, as `live`; then `hyprctl eval 'hl.config({ ecosystem = { enforce_permissions = false } })'` and the same again | refused at first. After the `eval` it is **expected to load**: a known limit (onboarding.md), read in the source and not tried. If it is refused, the docs can say so |
+
+**Which disk:**
+
+| # | Do | It should show |
+|---|---|---|
+| 20 | Take another disk out and put it back while `archinstall` starts (`device_del`, `device_add`, a few times) | the install goes on or fails with a message; the checksums stay. A known limit: a disk that appears within that second isn't covered |
+| 21 | A `target` that was used before: with LUKS on a partition, with LVM, with btrfs, each | each is shown for what it is, and installed on without asking or failing |
+| 22 | `target` as an NVMe disk (`-device nvme,drive=target,serial=TARGET`), steps 9, 10 and 12 | the same as with SCSI |
+| 23 | On tty9, `skyarch-installd --release` without an install, with `RUNTIME_DIRECTORY` set to an empty folder | nothing, exit 0 |
+| 24 | On an installed system, `sudo skyarch-installd` and `--release` (copy the program there) | both refuse: it isn't the medium |
+
+**What stays behind:** choose passwords found nowhere else, and after steps 9 and 10 search for both, on the medium
+(`grep -rF <password> /var/log /run`) and in the new system (`/var/log/archinstall` and all of `/etc`): nothing.
+
+**The covering itself**, with real mounts: copy the test program that `cargo test -p skyarch-install --no-run` names into the VM
+and run it there with `covered_nodes_open_for_nobody_inside_and_everybody_outside --nocapture`. It passes, and doesn't say "skipped".
+
+Step 5 also has to work with a Bluetooth keyboard on a real computer, which QEMU can't show.

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Power settings
+Comment=The battery, when the screen turns off, locks and suspends, and speed or battery life
+Icon=ai.skyarch.Settings
+Exec=skyarch-settings power
+Categories=Settings;
+Keywords=power;battery;charge;power saver;performance;energy;idle;lock;suspend;sleep;lid;screen off;keep awake;
+NoDisplay=true
+StartupWMClass=ai.skyarch.Settings

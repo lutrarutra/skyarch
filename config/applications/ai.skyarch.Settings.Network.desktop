@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Network settings
+Comment=Wi-Fi, hidden networks and cables
+Icon=ai.skyarch.Settings
+Exec=skyarch-settings network
+Categories=Settings;
+Keywords=network;wifi;wi-fi;wireless;internet;ethernet;
+NoDisplay=true
+StartupWMClass=ai.skyarch.Settings

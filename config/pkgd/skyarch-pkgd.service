@@ -1,0 +1,32 @@
+[Unit]
+Description=skyarch packages (installs from Arch's repositories, upgrades the system, removes)
+Documentation=https://skyarch.ai
+
+[Service]
+Type=dbus
+BusName=ai.skyarch.Packages1
+ExecStart=/usr/lib/skyarch/skyarch-pkgd
+# The lists of packages it plans with. Readable for pacman's DownloadUser, who fetches them.
+CacheDirectory=skyarch-pkgd
+UMask=0022
+# Started over D-Bus by the agent's daemon, so there is no [Install]. It ends by itself.
+Restart=no
+
+# When it is told to end it gives up what can be given up, and waits for packages that are being
+# changed: a system that is stopped in the middle of that may not start again. The worker isn't
+# killed for its sake.
+KillMode=process
+TimeoutStopSec=30min
+# A hook that runs out of memory is that hook's failure; and rather another program goes than this.
+OOMPolicy=continue
+OOMScoreAdjust=-500
+
+# Packages bring programs, services, kernels and scripts, and their hooks do whatever a package may
+# need. So most of what confines a service would break one of them: no ProtectSystem or ProtectHome
+# (packages own /root and /home too), no PrivateTmp or anything else with mounts of its own (hooks see what is
+# mounted, and sort out /tmp), no NoNewPrivileges, RestrictSUIDSGID, RestrictNamespaces or
+# SystemCallFilter. pacman's own sandbox holds what fetches. What is left is what no package needs:
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK AF_ALG
+CapabilityBoundingSet=~CAP_SYS_BOOT CAP_SYS_TIME CAP_SYS_PACCT CAP_SYSLOG CAP_WAKE_ALARM CAP_BLOCK_SUSPEND CAP_BPF CAP_PERFMON CAP_MAC_ADMIN CAP_MAC_OVERRIDE

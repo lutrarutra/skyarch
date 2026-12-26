@@ -1,0 +1,15 @@
+[Unit]
+Description=Software drawing for apps in a VMware virtual machine
+Documentation=https://skyarch.ai
+# Hyprland refuses the GPU buffers apps make there (docs/hello-world.md). Hyprland itself isn't
+# started by the user manager, so it keeps the GPU.
+ConditionVirtualization=vmware
+Before=graphical-session-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/systemctl --user set-environment LIBGL_ALWAYS_SOFTWARE=1
+
+[Install]
+WantedBy=basic.target

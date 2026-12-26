@@ -1,0 +1,19 @@
+[package]
+name = "lua-sandbox-spike"
+description = "M0 spike: Luau's sandbox vs a hand-restricted Lua 5.5 in mlua"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+# Not part of the skyarch workspace: mlua builds Lua from C and C++ sources, which the workspace's
+# aarch64 check can't cross-compile.
+[workspace]
+
+[features]
+default = []
+luau = ["mlua/luau"]
+lua55 = ["mlua/lua55", "mlua/vendored"]
+
+[dependencies]
+mlua = "0.12.3"

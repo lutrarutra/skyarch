@@ -1,0 +1,24 @@
+[Unit]
+Description=skyarch shell (top bar)
+Documentation=https://skyarch.ai
+# Runs with the graphical session and stops with it.
+PartOf=graphical-session.target
+After=graphical-session.target
+Requisite=graphical-session.target
+
+[Service]
+ExecStart=/usr/bin/skyarch-shell
+# An own build that fails again and again is left for the official one (docs/own-builds.md).
+ExecStopPost=-/usr/bin/skyarch own ended %n
+# Software rendering: the bar redraws rarely, and it uses about a quarter of the memory of GTK's
+# GPU renderer (docs/reports/shell-toolkit.md). In the VMware VM the GL renderer's buffers are
+# also refused by the compositor (invalid wl_surface.attach). To revisit on real hardware.
+Environment=GSK_RENDERER=cairo
+Restart=on-failure
+RestartSec=1
+NoNewPrivileges=yes
+# It asks for the person's password: no picture of its memory is kept when it crashes.
+LimitCORE=0
+
+[Install]
+WantedBy=graphical-session.target

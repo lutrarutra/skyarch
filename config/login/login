@@ -1,0 +1,23 @@
+#!/bin/sh
+# skyarch's login, which greetd runs (/etc/greetd/skyarch.toml): the graphical one, or the text one where that can't be.
+#
+# The text login instead, from now on:   sudo touch /etc/greetd/text-login
+# The graphical one again:               sudo rm /etc/greetd/text-login
+#
+# "login text WHY" is the text login: skyarch-login turns into it when the graphical one fails.
+
+programs=/usr/lib/skyarch
+
+if [ "$1" != text ] && [ ! -e /etc/greetd/text-login ] && "$programs/skyarch-login" --check 2>/dev/null; then
+  exec "$programs/skyarch-login"
+fi
+
+why=
+[ "$1" != text ] || why=$2
+set -- --time --remember --asterisks --cmd start-hyprland
+[ -z "$why" ] || set -- "$@" --greeting "The graphical login didn't come up. $why"
+if command -v tuigreet >/dev/null; then
+  exec tuigreet "$@"
+fi
+# Comes with greetd.
+exec agreety --cmd start-hyprland

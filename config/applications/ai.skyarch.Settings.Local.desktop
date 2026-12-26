@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Local model
+Comment=Models on this computer, and getting more
+Icon=ai.skyarch.Settings
+Exec=skyarch-settings local
+Categories=Settings;
+Keywords=models;model;local;download;hugging face;gguf;llama;qwen;offline;private;
+NoDisplay=true
+StartupWMClass=ai.skyarch.Settings

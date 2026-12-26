@@ -1,0 +1,1272 @@
+//! *Install skyarch*: the window of the live medium. It asks everything before anything is written,
+//! and `skyarch-installd` does the rest (`ai.skyarch.Install1`). What the answers have to be and
+//! which page comes next is `skyarch_setup::install`'s to say.
+//!
+//! The service has the last word before a disk is erased: Super+Y, held on a real keyboard, which
+//! it reads itself. Here that is shown, and can be cancelled; there is no button that stands in for
+//! the keys.
+
+use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
+use std::rc::Rc;
+use std::time::Duration;
+
+use gtk::prelude::*;
+use gtk::{Align, Application, ApplicationWindow, Label, Orientation, glib};
+use skyarch_hypr::{Instance, lua_string};
+use skyarch_settings::network::NetworkList;
+use skyarch_setup::install::{
+    Answers, Disk, InstallPage, STAGES, Way, host_problem, said, stage, suggested, user_problem,
+};
+use skyarch_setup::install1::{Confirm, Install1, State, Status, Told};
+use skyarch_setup::system;
+use skyarch_system::regions::{self, Keyboard, Language, Xkb, Zone};
+use skyarch_ui::{self as ui, Field, RadioCards, Ring, Row, Select, Tone, Variant};
+
+use super::frame::{Act, Frame, keys, page};
+use super::notice;
+use super::passwords::Passwords;
+use crate::later::later;
+
+/// How many of the installer's lines the details keep.
+const LINES: usize = 200;
+
+/// The lists the system has.
+#[derive(Default)]
+pub struct Lists {
+    pub languages: Vec<Language>,
+    pub keyboards: Vec<Keyboard>,
+    pub zones: Vec<Zone>,
+    /// The layout and variant in use.
+    pub running: Option<(String, String)>,
+    /// The time zone in use, if somebody has set one.
+    pub zone: Option<String>,
+}
+
+impl Lists {
+    /// Reads them; not for the main loop, since the medium may be slow.
+    fn read() -> Lists {
+        let running = Instance::find()
+            .and_then(|hyprland| hyprland.keyboard_layout())
+            .ok();
+        let zones = regions::zones();
+        Lists {
+            languages: regions::languages(),
+            keyboards: regions::keyboards(),
+            zone: regions::zone_set(&zones).map(|zone| zone.id.clone()),
+            zones,
+            running: running.map(|now| (now.layout, now.variant)),
+        }
+    }
+}
+
+/// What *Progress* shows, each of them made again only when it changes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Scene {
+    /// None until the service says what the keys are for.
+    Keys(Option<Confirm>),
+    Stage(usize),
+    Failed(usize),
+}
+
+pub struct Install {
+    frame: Rc<Frame>,
+    service: Install1,
+    /// Whether there is a service to install with.
+    here: Cell<bool>,
+    way: RefCell<Way>,
+    /// The page last drawn.
+    drawn: Cell<Option<InstallPage>>,
+    answers: RefCell<Answers>,
+    lists: RefCell<Lists>,
+    status: RefCell<Status>,
+    absent: gtk::Box,
+    /// The box to tick before anything is asked.
+    agreed: gtk::CheckButton,
+    language: Select,
+    keyboard: Select,
+    keyboard_field: Field,
+    /// Where the person tries it. Emptied with the page: some of a password may be in it.
+    attempt: gtk::Entry,
+    /// The person chose a keyboard, or a time zone: a language chosen later doesn't change it.
+    chose_keyboard: Cell<bool>,
+    chose_zone: Cell<bool>,
+    /// Kept for as long as it shows: it follows the system.
+    networks: Rc<NetworkList>,
+    online: Cell<bool>,
+    disks: gtk::Box,
+    look_again: gtk::Button,
+    /// The disk page was just come to, and the keyboard goes to the first disk once they are there.
+    awaits_disks: Cell<bool>,
+    encrypt: gtk::Switch,
+    user: (gtk::Entry, Field),
+    host: (gtk::Entry, Field),
+    passwords: Rc<Passwords>,
+    /// Where the passwords are asked for: with the name, and in the review when one is missing there.
+    with_name: gtk::Box,
+    zone: Select,
+    zone_field: Field,
+    review: gtk::Box,
+    /// The disk's name, typed.
+    erase: gtk::Entry,
+    scene: RefCell<Option<Scene>>,
+    progress: gtk::Box,
+    /// The stage under way, which has the newest line under its name.
+    now: RefCell<Option<Row>>,
+    ring: Ring,
+    /// What to do with the keys, in words, for as long as they aren't or are held.
+    held: Label,
+    details: gtk::Box,
+    lines: RefCell<VecDeque<String>>,
+    lines_label: Label,
+}
+
+impl Install {
+    pub fn new(app: &Application, service: &Install1) -> Rc<Install> {
+        let install = Install::with(app, service);
+        install.read();
+        install
+    }
+
+    /// The window as it is before anything was read.
+    fn with(app: &Application, service: &Install1) -> Rc<Install> {
+        let frame = Frame::new(app, "Install skyarch");
+
+        let welcome = page(
+            "Welcome to skyarch",
+            "A desktop you talk to, based on Arch Linux.",
+        );
+        if service.is_pretended() {
+            welcome.append(&ui::notice(
+                "This is a rehearsal: the disks are made up and nothing is installed.",
+                Tone::Warning,
+            ));
+        }
+        let absent = ui::notice(
+            "Installing works only from skyarch's own USB stick or disc. Start the computer from \
+             it and open this window there.",
+            Tone::Plain,
+        );
+        absent.set_visible(false);
+        welcome.append(&absent);
+        welcome.append(&ui::muted(
+            "Before anything on this computer is changed you see what will happen, and have to \
+             agree to it. You can also try skyarch first: nothing is kept then.",
+        ));
+        frame.add(InstallPage::Welcome, &welcome);
+
+        let (disclaimer, agreed) = notice::disclaimer(false);
+        frame.add(InstallPage::Disclaimer, &disclaimer);
+
+        let locale = page(
+            "Language and keyboard",
+            "How dates and numbers are written, and what your keys type.",
+        );
+        let language = Select::searchable("Language");
+        let keyboard = Select::searchable("Keyboard");
+        let keyboard_field = Field::new("Keyboard", keyboard.root());
+        let form = ui::card();
+        form.append(Field::new("Language", language.root()).root());
+        form.append(keyboard_field.root());
+        let attempt = ui::input("Type here");
+        attempt.set_enable_undo(false);
+        let trying = Field::new("Try the keyboard", &attempt)
+            .with_help("Try the signs you're unsure about, not your whole password.");
+        form.append(trying.root());
+        locale.append(&form);
+        frame.add(InstallPage::Locale, &locale);
+
+        let networks = NetworkList::new(frame.toasts());
+        let network = page(
+            "Network",
+            "skyarch is downloaded while it is installed, so it needs the internet.",
+        );
+        network.append(networks.root());
+        frame.add(InstallPage::Network, &network);
+
+        let disk = page(
+            "Disk",
+            "skyarch takes a whole disk and erases what is on it.",
+        );
+        let disks = gtk::Box::new(Orientation::Vertical, 8);
+        disk.append(&disks);
+        let again =
+            ui::button_with_icon("lucide-refresh-cw-symbolic", "Look again", Variant::Ghost);
+        again.set_halign(Align::Start);
+        disk.append(&again);
+        let encrypt = ui::switch();
+        encrypt.set_active(system::is_portable());
+        let options = ui::list();
+        options.append(
+            Row::new(
+                "Encrypt it",
+                "Nobody can read it without your passphrase, not even with the disk in their \
+                 hands. It is asked for at every start.",
+            )
+            .with_icon("lucide-lock-symbolic")
+            .with(&encrypt)
+            .root(),
+        );
+        disk.append(&options);
+        frame.add(InstallPage::Disk, &disk);
+
+        let you = page("You", "Your name and password, to log in to this computer.");
+        let entry = |placeholder: &str| {
+            let entry = ui::input(placeholder);
+            entry.set_activates_default(true);
+            entry
+        };
+        let name = entry("ada");
+        let user = Field::new("User name", &name).with_help("Small letters, as in ada.");
+        let computer = entry("");
+        computer.set_text(&Answers::default().host);
+        let host = Field::new("Computer's name", &computer)
+            .with_help("What other devices on your network see.");
+        let form = ui::card();
+        form.append(user.root());
+        let passwords = Passwords::new();
+        let with_name = gtk::Box::new(Orientation::Vertical, 0);
+        form.append(&with_name);
+        form.append(host.root());
+        you.append(&form);
+        frame.add(InstallPage::User, &you);
+
+        let timezone = page("Time zone", "Find it by its nearest large city.");
+        let zone = Select::searchable("Time zone");
+        let form = ui::card();
+        let zone_field = Field::new("City", zone.root());
+        form.append(zone_field.root());
+        timezone.append(&form);
+        frame.add(InstallPage::Timezone, &timezone);
+
+        let review = page("Is this right?", "");
+        let review_content = gtk::Box::new(Orientation::Vertical, 14);
+        review.append(&review_content);
+        frame.add(InstallPage::Review, &review);
+
+        let progress = ui::column();
+        let scene = gtk::Box::new(Orientation::Vertical, 14);
+        progress.append(&scene);
+        let (details, lines_label) = details();
+        progress.append(&details);
+        frame.add(InstallPage::Progress, &progress);
+
+        frame.add(
+            InstallPage::Done,
+            &page(
+                "skyarch is installed",
+                "Restart the computer, and take the USB stick or disc out when the screen goes \
+                 dark. After you log in, a second window sets up your agents, a model and speech.",
+            ),
+        );
+
+        let held = ui::muted("");
+        held.set_xalign(0.5);
+        held.set_justify(gtk::Justification::Center);
+        let erase = ui::input("");
+        erase.set_activates_default(true);
+        let install = Rc::new(Install {
+            frame,
+            service: service.clone(),
+            here: Cell::default(),
+            way: RefCell::default(),
+            drawn: Cell::default(),
+            answers: RefCell::new(Answers {
+                encrypt: encrypt.is_active(),
+                ..Answers::default()
+            }),
+            lists: RefCell::default(),
+            status: RefCell::default(),
+            absent,
+            agreed,
+            language,
+            keyboard,
+            keyboard_field,
+            attempt,
+            chose_keyboard: Cell::default(),
+            chose_zone: Cell::default(),
+            networks,
+            online: Cell::default(),
+            disks,
+            look_again: again,
+            awaits_disks: Cell::default(),
+            encrypt,
+            user: (name, user),
+            host: (computer, host),
+            passwords,
+            with_name,
+            zone,
+            zone_field,
+            review: review_content,
+            erase,
+            scene: RefCell::default(),
+            progress: scene,
+            now: RefCell::default(),
+            ring: Ring::new("lucide-hard-drive-symbolic", Tone::Bad),
+            held,
+            details,
+            lines: RefCell::default(),
+            lines_label,
+        });
+        install.connect();
+        install.show();
+        install
+    }
+
+    fn connect(self: &Rc<Self>) {
+        // Calls a method while the window is there.
+        fn on<A: 'static>(
+            install: &Rc<Install>,
+            act: impl Fn(&Rc<Install>, A) + 'static,
+        ) -> impl Fn(A) + 'static {
+            let install = Rc::downgrade(install);
+            move |heard| {
+                if let Some(install) = install.upgrade() {
+                    act(&install, heard);
+                }
+            }
+        }
+        let back = on(self, |this, ()| {
+            this.way.borrow_mut().back();
+            this.show();
+        });
+        self.frame.connect_back(move || back(()));
+        // Closed, the window can't show what the keys would do: then they do nothing.
+        let closed = on(self, |this, ()| {
+            this.passwords.clear();
+            if this.status.borrow().state == State::Confirm {
+                let service = this.service.clone();
+                later(
+                    move || service.cancel(),
+                    |cancelled| {
+                        if let Err(e) = cancelled {
+                            eprintln!("skyarch-shell: cancelling the install: {e}");
+                        }
+                    },
+                );
+            }
+        });
+        self.window().connect_close_request(move |_| {
+            closed(());
+            glib::Propagation::Proceed
+        });
+        let skip = on(self, |this, ()| this.window().close());
+        self.frame.connect_skip(move || skip(()));
+        let next = on(self, |this, ()| this.next());
+        self.frame.connect_next(move || next(()));
+        self.connect_cancel();
+
+        let chosen = on(self, |this, id: String| this.choose_language(&id));
+        self.language
+            .connect_chosen(move |id| chosen(id.to_owned()));
+        let chosen = on(self, |this, id: String| {
+            this.chose_keyboard.set(true);
+            this.choose_keyboard(&id, true);
+        });
+        self.keyboard
+            .connect_chosen(move |id| chosen(id.to_owned()));
+        let chosen = on(self, |this, id: String| {
+            this.chose_zone.set(true);
+            this.answers.borrow_mut().timezone = id;
+            this.show();
+        });
+        self.zone.connect_chosen(move |id| chosen(id.to_owned()));
+        let online = on(self, |this, online| {
+            this.online.set(online);
+            this.show();
+        });
+        self.networks.connect_changed(online);
+        let look = on(self, |this, ()| {
+            this.frame.fail(None);
+            this.look_for_disks();
+        });
+        self.look_again.connect_clicked(move |_| look(()));
+        let encrypt = on(self, |this, encrypts| {
+            this.answers.borrow_mut().encrypt = encrypts;
+            this.passwords.set_encrypts(encrypts);
+        });
+        self.passwords.set_encrypts(self.encrypt.is_active());
+        self.encrypt
+            .connect_active_notify(move |switch| encrypt(switch.is_active()));
+
+        let named = on(self, |this, name: String| {
+            let problem = user_problem(&name).filter(|_| !name.is_empty());
+            this.user.1.set_error(problem.as_deref());
+            this.answers.borrow_mut().user = name;
+            this.show();
+        });
+        self.user
+            .0
+            .connect_changed(move |entry| named(entry.text().into()));
+        let named = on(self, |this, name: String| {
+            this.host.1.set_error(host_problem(&name).as_deref());
+            this.answers.borrow_mut().host = name;
+            this.show();
+        });
+        self.host
+            .0
+            .connect_changed(move |entry| named(entry.text().into()));
+        let typed = on(self, |this, ()| this.show());
+        self.passwords.connect_changed(move || typed(()));
+        let ticked = on(self, |this, ()| this.show());
+        self.agreed.connect_active_notify(move |_| ticked(()));
+        let typed = on(self, |this, ()| this.show());
+        self.erase.connect_changed(move |_| typed(()));
+    }
+
+    /// Asks the system for its lists and whether it can install.
+    fn read(self: &Rc<Self>) {
+        let this = Rc::downgrade(self);
+        later(
+            || Ok(Lists::read()),
+            move |lists| {
+                if let (Some(this), Ok(lists)) = (this.upgrade(), lists) {
+                    this.show_lists(lists);
+                }
+            },
+        );
+        let service = self.service.clone();
+        let this = Rc::downgrade(self);
+        later(
+            move || Ok(service.is_here()),
+            move |here| {
+                if let Some(this) = this.upgrade() {
+                    this.show_here(here.unwrap_or(false));
+                }
+            },
+        );
+    }
+
+    pub fn window(&self) -> &ApplicationWindow {
+        self.frame.window()
+    }
+
+    pub fn present(&self) {
+        self.frame.window().present();
+    }
+
+    fn show_here(self: &Rc<Self>, here: bool) {
+        self.here.set(here);
+        self.absent.set_visible(!here);
+        self.show();
+    }
+
+    // Language, keyboard, time zone.
+
+    fn show_lists(self: &Rc<Self>, lists: Lists) {
+        let pairs: Vec<(&str, &str)> = lists
+            .languages
+            .iter()
+            .map(|l| (l.id.as_str(), l.name.as_str()))
+            .collect();
+        self.language.set_choices(&pairs);
+        let pairs: Vec<(String, &str)> = lists
+            .keyboards
+            .iter()
+            .map(|k| (k.id(), k.name.as_str()))
+            .collect();
+        self.keyboard.set_choices(&pairs);
+        let pairs: Vec<(&str, &str)> = lists
+            .zones
+            .iter()
+            .map(|z| (z.id.as_str(), z.name.as_str()))
+            .collect();
+        self.zone.set_choices(&pairs);
+
+        let known = |id: &str| lists.languages.iter().any(|l| l.id == id);
+        let language = std::env::var("LANG").ok().filter(|id| known(id));
+        let language = language.unwrap_or_else(|| "en_US.UTF-8".into());
+        // The keys as they are now were chosen by somebody, or typed well enough to come here.
+        let running = lists.running.as_ref().and_then(|(layout, variant)| {
+            lists
+                .keyboards
+                .iter()
+                .find(|k| k.layout == *layout && k.variant == *variant)
+                .map(Keyboard::id)
+        });
+        *self.lists.borrow_mut() = lists;
+        self.language.choose(Some(&language));
+        self.answers.borrow_mut().locale = self.language.chosen().unwrap_or_default();
+        // Otherwise the keys have to become what the page says they are.
+        let set = running.is_none();
+        self.suggest(running, set);
+        self.show();
+    }
+
+    fn choose_language(self: &Rc<Self>, id: &str) {
+        self.answers.borrow_mut().locale = id.to_owned();
+        self.suggest(None, true);
+        self.show();
+    }
+
+    /// Suggests the keyboard and time zone people with the language chosen have, where the person
+    /// hasn't chosen their own; `keyboard` instead, if given. `set` it for this session too. A time
+    /// zone the system has been set to comes before the language's.
+    fn suggest(self: &Rc<Self>, keyboard: Option<String>, set: bool) {
+        let locale = self.answers.borrow().locale.clone();
+        let (keyboard, zone) = {
+            let lists = self.lists.borrow();
+            let theirs = regions::keyboard_for(&locale, &lists.keyboards).map(Keyboard::id);
+            let theirs_too = regions::zone_for(&locale, &lists.zones).map(|zone| zone.id.clone());
+            let zone = lists.zone.clone().or(theirs_too);
+            (keyboard.or(theirs), zone)
+        };
+        if let Some(keyboard) = keyboard.filter(|_| !self.chose_keyboard.get()) {
+            self.keyboard.choose(Some(&keyboard));
+            self.choose_keyboard(&keyboard, set);
+        }
+        // The review has one already, and can't do with none.
+        let needed = zone.is_none() && self.way.borrow().is_changing();
+        if !self.chose_zone.get() && !needed {
+            self.zone.choose(zone.as_deref());
+            self.answers.borrow_mut().timezone = zone.unwrap_or_default();
+        }
+    }
+
+    fn choose_keyboard(self: &Rc<Self>, id: &str, set: bool) {
+        let xkb = {
+            let lists = self.lists.borrow();
+            let keyboard = lists.keyboards.iter().find(|k| k.id() == id);
+            keyboard.map(Keyboard::xkb)
+        };
+        let Some(xkb) = xkb else { return };
+        self.keyboard_field.set_help(if xkb.options.is_empty() {
+            ""
+        } else {
+            "It comes with the US one, for names and commands: Alt + Shift switches between them."
+        });
+        let changed = self.answers.borrow().keyboard.as_ref() != Some(&xkb);
+        self.answers.borrow_mut().keyboard = Some(xkb.clone());
+        // A rehearsal changes nothing of this computer.
+        if set && changed && !self.service.is_pretended() {
+            let toasts = self.frame.toasts().clone();
+            later(
+                move || use_keyboard(&xkb),
+                move |used| {
+                    if let Err(e) = used {
+                        toasts.show(&format!("The keyboard stays as it was: {e}"), Tone::Bad);
+                    }
+                },
+            );
+        }
+        self.show();
+    }
+
+    // The disks.
+
+    fn look_for_disks(self: &Rc<Self>) {
+        if self.disks.first_child().is_none() {
+            self.disks.append(&ui::skeleton(-1, 56));
+            self.disks.append(&ui::skeleton(-1, 56));
+        }
+        let service = self.service.clone();
+        let this = Rc::downgrade(self);
+        later(
+            move || service.disks(),
+            move |disks| {
+                let Some(this) = this.upgrade() else { return };
+                match disks {
+                    Ok(disks) => this.show_disks(&disks),
+                    Err(e) => {
+                        ui::clear(&this.disks);
+                        this.set_disk(None);
+                        if this.way.borrow().page() == InstallPage::Disk {
+                            let again = Rc::downgrade(&this);
+                            let again: Act = Rc::new(move || {
+                                if let Some(this) = again.upgrade() {
+                                    this.look_for_disks();
+                                }
+                            });
+                            this.frame.fail(Some((&e, Some(again))));
+                        }
+                        this.show();
+                    }
+                }
+            },
+        );
+    }
+
+    fn show_disks(self: &Rc<Self>, disks: &[Disk]) {
+        // The keyboard begins at the disks, which weren't there when the page was, and stays at them
+        // when they are made anew; not when it has gone on to something else.
+        let focus = GtkWindowExt::focus(self.window());
+        let entered = self.awaits_disks.take();
+        let at_disks = match &focus {
+            Some(focus) => {
+                focus.is_ancestor(&self.disks)
+                    || entered && focus == self.look_again.upcast_ref::<gtk::Widget>()
+            }
+            None => entered,
+        };
+        ui::clear(&self.disks);
+        if disks.is_empty() {
+            self.disks.append(&ui::nothing(
+                "lucide-hard-drive-symbolic",
+                "No disk was found.",
+            ));
+        }
+        // The one chosen, if it is still the same one.
+        let chosen = self.answers.borrow().disk.clone();
+        let chosen = disks
+            .iter()
+            .find(|disk| disk.usable && chosen.as_ref().is_some_and(|c| c.id == disk.id))
+            .or_else(|| suggested(disks))
+            .cloned();
+        let cards = RadioCards::new("Disk", Orientation::Vertical);
+        for disk in disks {
+            cards
+                .add(
+                    &disk.id,
+                    disk.title(),
+                    &disk.detail(),
+                    "lucide-hard-drive-symbolic",
+                )
+                .set_sensitive(disk.usable);
+        }
+        cards.choose(chosen.as_ref().map(|disk| disk.id.as_str()));
+        self.set_disk(chosen);
+        let this = Rc::downgrade(self);
+        let all = disks.to_vec();
+        cards.connect_chosen(move |id| {
+            if let Some(this) = this.upgrade() {
+                this.set_disk(all.iter().find(|disk| disk.id == id).cloned());
+                this.show();
+            }
+        });
+        self.disks.append(cards.root());
+        if at_disks && self.way.borrow().page() == InstallPage::Disk {
+            cards.root().child_focus(gtk::DirectionType::TabForward);
+        }
+        self.show();
+    }
+
+    /// The review never shows another disk than the one that is erased: the list may come when the
+    /// person is there already. What they typed was for the one before.
+    fn set_disk(self: &Rc<Self>, disk: Option<Disk>) {
+        let changed = self.answers.borrow().disk != disk;
+        self.answers.borrow_mut().disk = disk;
+        if changed && self.drawn.get() == Some(InstallPage::Review) {
+            self.draw_review();
+        }
+    }
+
+    // The way through.
+
+    fn next(self: &Rc<Self>) {
+        let page = self.way.borrow().page();
+        match page {
+            InstallPage::Review => self.start(),
+            InstallPage::Progress => {}
+            InstallPage::Done => self.restart(),
+            _ => {
+                self.way.borrow_mut().next(self.online.get());
+                self.show();
+            }
+        }
+    }
+
+    /// Whether the page is filled in.
+    fn is_ready(&self, page: InstallPage) -> bool {
+        let answers = self.answers.borrow();
+        let filled = answers.problem(page).is_none();
+        match page {
+            InstallPage::Welcome => self.here.get(),
+            InstallPage::Disclaimer => self.agreed.is_active(),
+            InstallPage::Network => self.online.get(),
+            InstallPage::User => filled && self.passwords.are_ready(),
+            InstallPage::Review => {
+                let typed = self.erase.text();
+                let disk = answers.disk.as_ref();
+                answers.unanswered().is_none()
+                    && self.passwords.are_ready()
+                    && disk.is_some_and(|disk| disk.name == typed.trim())
+            }
+            _ => filled,
+        }
+    }
+
+    /// Shows where the person is, and what can be done there.
+    fn show(self: &Rc<Self>) {
+        let page = {
+            let way = self.way.borrow();
+            self.frame.show(way.flow(), |page| way.is_done(page));
+            way.page()
+        };
+        let (changing, has_back) = {
+            let way = self.way.borrow();
+            (way.is_changing(), way.has_back())
+        };
+        let before = self.drawn.replace(Some(page));
+        if before != Some(page) {
+            if before == Some(InstallPage::Locale) {
+                self.attempt.set_text("");
+            }
+            self.enter(page);
+        }
+        self.frame.set_destructive(page == InstallPage::Review);
+        self.frame
+            .set_skip((page == InstallPage::Welcome).then_some("Try it first"));
+        let words = match page {
+            InstallPage::Welcome => "Install",
+            InstallPage::Review => "Erase and install",
+            InstallPage::Done => "Restart",
+            _ if changing => "Done",
+            _ => "Next",
+        };
+        self.frame.set_next(words, self.is_ready(page));
+        if !has_back {
+            self.frame.hide_back();
+        }
+        if page == InstallPage::Timezone {
+            let missing = self.answers.borrow().problem(page);
+            self.zone_field.set_help(&missing.unwrap_or_default());
+        }
+        let cancels = self.cancels().filter(|_| page == InstallPage::Progress);
+        self.frame.set_cancel(cancels);
+        self.frame
+            .show_foot(page != InstallPage::Progress || cancels.is_some());
+    }
+
+    /// Whether what the service does can still be stopped, and how *Cancel* looks: it comes first
+    /// when another program asked.
+    fn cancels(&self) -> Option<Variant> {
+        let status = self.status.borrow();
+        let anothers = status.state == State::Confirm && !self.is_ours(status.confirm.as_ref());
+        status.can_cancel().then_some(if anothers {
+            Variant::Solid
+        } else {
+            Variant::Outline
+        })
+    }
+
+    /// Whether this window asked for what the keys are waited for; also while that isn't known yet.
+    fn is_ours(&self, confirm: Option<&Confirm>) -> bool {
+        confirm.is_none_or(|confirm| self.service.is_ours(confirm))
+    }
+
+    /// Makes a page that depends on what came before it.
+    fn enter(self: &Rc<Self>, page: InstallPage) {
+        match page {
+            InstallPage::Disk => {
+                self.awaits_disks.set(true);
+                self.look_for_disks();
+            }
+            InstallPage::User => self.ask_passwords_in(&self.with_name),
+            InstallPage::Review => self.draw_review(),
+            InstallPage::Progress => self.draw_progress(),
+            _ => {}
+        }
+    }
+
+    fn ask_passwords_in(&self, place: &gtk::Box) {
+        let root = self.passwords.root();
+        if root.parent().as_ref() != Some(place.upcast_ref()) {
+            take_out(root);
+            place.append(root);
+        }
+    }
+
+    // The review.
+
+    fn draw_review(self: &Rc<Self>) {
+        // The field is used again, and what is typed in it isn't: each time it is meant anew.
+        take_out(&self.erase);
+        self.erase.set_text("");
+        ui::clear(&self.review);
+        let answers = self.answers.borrow().clone();
+        let list = ui::list();
+        let encrypted = if answers.encrypt {
+            "encrypted"
+        } else {
+            "not encrypted"
+        };
+        for (name, value, icon, page) in [
+            (
+                "Disk",
+                match &answers.disk {
+                    Some(disk) => format!("{}, {encrypted}", disk.title()),
+                    None => answers.problem(InstallPage::Disk).unwrap_or_default(),
+                },
+                "lucide-hard-drive-symbolic",
+                InstallPage::Disk,
+            ),
+            (
+                "Language and keyboard",
+                self.languages_words(),
+                "lucide-languages-symbolic",
+                InstallPage::Locale,
+            ),
+            (
+                "You",
+                format!("{} on {}", answers.user, answers.host),
+                "lucide-user-symbolic",
+                InstallPage::User,
+            ),
+            (
+                "Time zone",
+                self.zone_words(),
+                "lucide-clock-symbolic",
+                InstallPage::Timezone,
+            ),
+        ] {
+            let this = Rc::downgrade(self);
+            let row = Row::new(name, &value)
+                .with_icon(icon)
+                .into_button(move |_| {
+                    if let Some(this) = this.upgrade() {
+                        this.way.borrow_mut().go(page);
+                        this.show();
+                    }
+                });
+            row.set_tooltip_text(Some("Change it"));
+            list.append(&row);
+        }
+        self.review.append(&list);
+
+        if !self.passwords.are_ready() {
+            let card = ui::card();
+            card.append(&ui::title("Your password"));
+            card.append(&ui::muted("Something is still missing here."));
+            let place = gtk::Box::new(Orientation::Vertical, 0);
+            card.append(&place);
+            self.ask_passwords_in(&place);
+            self.review.append(&card);
+        }
+
+        let Some(disk) = &answers.disk else { return };
+        self.review.append(&ui::notice(
+            &format!(
+                "Everything on this disk will be erased: {}, {} ({}). {}",
+                disk.title(),
+                skyarch_setup::install::size(disk.size),
+                disk.name,
+                disk.holds()
+            ),
+            Tone::Bad,
+        ));
+        let card = ui::card();
+        card.append(
+            Field::new(
+                &format!("Type {} to erase it and install skyarch", disk.name),
+                &self.erase,
+            )
+            .root(),
+        );
+        self.review.append(&card);
+    }
+
+    fn languages_words(&self) -> String {
+        let (lists, answers) = (self.lists.borrow(), self.answers.borrow());
+        let language = lists.languages.iter().find(|l| l.id == answers.locale);
+        let keyboard = self.keyboard.chosen();
+        let keyboard = lists.keyboards.iter().find(|k| Some(k.id()) == keyboard);
+        [language.map(|l| &l.name), keyboard.map(|k| &k.name)]
+            .into_iter()
+            .flatten()
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(" · ")
+    }
+
+    fn zone_words(&self) -> String {
+        let (lists, answers) = (self.lists.borrow(), self.answers.borrow());
+        let zone = lists.zones.iter().find(|z| z.id == answers.timezone);
+        zone.map_or_else(String::new, |zone| zone.name.clone())
+    }
+
+    /// Hands it over to the service, which asks for the keys.
+    fn start(self: &Rc<Self>) {
+        if !self.is_ready(InstallPage::Review) {
+            return;
+        }
+        let Some(answers) = self.answers.borrow().json(self.erase.text().trim()) else {
+            return;
+        };
+        // Whatever comes of it: the name is typed anew for each try, and the passwords stay for one
+        // but aren't to be looked at any more.
+        self.erase.set_text("");
+        self.passwords.hide();
+        let secrets = match self.passwords.secrets() {
+            Ok(secrets) => secrets,
+            Err(e) => {
+                self.frame.fail(Some((
+                    &format!("The passwords can't be handed over: {e}"),
+                    None,
+                )));
+                return;
+            }
+        };
+        self.frame.fail(None);
+        self.frame.set_busy(true);
+        let service = self.service.clone();
+        let this = Rc::downgrade(self);
+        later(
+            move || Ok(service.start(&answers, secrets)),
+            move |begun| {
+                let Some(this) = this.upgrade() else { return };
+                this.frame.set_busy(false);
+                match begun {
+                    Ok(Ok(())) => {}
+                    Ok(Err(refused)) => {
+                        if let Some(page) = refused.page {
+                            this.way.borrow_mut().go(page);
+                        }
+                        this.show();
+                        this.frame.fail(Some((&refused.words, None)));
+                    }
+                    Err(e) => this.frame.fail(Some((&e, None))),
+                }
+                this.show();
+                // Lost while nothing on the page could be used.
+                if this.way.borrow().page() == InstallPage::Review {
+                    this.erase.grab_focus();
+                }
+            },
+        );
+    }
+
+    // What the service does.
+
+    pub fn told(self: &Rc<Self>, told: &Told) {
+        match told {
+            // Can't be asked just now: what was known stays.
+            Told::Status(None) => {}
+            Told::Status(Some(status)) => self.show_status(status),
+            Told::Line(line) => {
+                {
+                    let mut lines = self.lines.borrow_mut();
+                    if lines.len() == LINES {
+                        lines.pop_front();
+                    }
+                    lines.push_back(line.clone());
+                }
+                if let Some(row) = self.now.borrow().as_ref()
+                    && let Some(words) = said(line)
+                {
+                    row.set_detail(&short(&words));
+                }
+                self.draw_lines();
+            }
+        }
+    }
+
+    fn show_status(self: &Rc<Self>, status: &Status) {
+        let before = self.status.replace(status.clone());
+        if status.state == State::Confirm && before.state != State::Confirm {
+            // The lines are those of the last try, and the disk's name is typed for each.
+            self.erase.set_text("");
+            self.lines.borrow_mut().clear();
+            self.draw_lines();
+        }
+        if status.state == State::Done {
+            self.passwords.clear();
+        }
+        let ended = status.ended(&before);
+        let answers = self.answers.borrow().clone();
+        self.way.borrow_mut().told(status.state, &answers);
+        self.show();
+        let page = self.way.borrow().page();
+        if page == InstallPage::Progress {
+            self.draw_progress();
+        } else if let Some(why) = ended {
+            self.frame.fail(Some((&why, None)));
+        } else if before.state == State::Confirm
+            && status.state == State::Ready
+            && !status.message.is_empty()
+        {
+            self.frame.fail(Some((&status.message, None)));
+        }
+        if status.state == State::Confirm && status.holding {
+            if !before.holding {
+                let hold = status.confirm.as_ref().map_or(2, |confirm| confirm.hold);
+                self.ring.fill_in(Duration::from_secs(hold));
+                self.held.set_text("Keep holding…");
+            }
+        } else {
+            self.ring.empty();
+            self.held.set_text(&waiting_words(status.confirm.as_ref()));
+        }
+    }
+
+    fn draw_progress(self: &Rc<Self>) {
+        let status = self.status.borrow().clone();
+        let scene = match status.state {
+            State::Confirm => Scene::Keys(status.confirm.clone()),
+            State::Failed => Scene::Failed(stage(&status.stage)),
+            _ => Scene::Stage(stage(&status.stage)),
+        };
+        if self.scene.borrow().as_ref() != Some(&scene) {
+            // These two are used again.
+            take_out(self.ring.root());
+            take_out(&self.held);
+            ui::clear(&self.progress);
+            self.now.take();
+            self.details.set_visible(!matches!(scene, Scene::Keys(_)));
+            match &scene {
+                Scene::Keys(confirm) => self.draw_keys(confirm.as_ref()),
+                Scene::Stage(at) => self.draw_stages(*at, false),
+                Scene::Failed(at) => self.draw_stages(*at, true),
+            }
+            *self.scene.borrow_mut() = Some(scene);
+        }
+        if status.state == State::Failed {
+            let this = Rc::downgrade(self);
+            let retry: Act = Rc::new(move || {
+                if let Some(this) = this.upgrade() {
+                    let answers = this.answers.borrow().clone();
+                    this.way.borrow_mut().retry(&answers);
+                    this.show();
+                }
+            });
+            self.frame.fail(Some((&status.message, Some(retry))));
+        }
+    }
+
+    /// What the service waits for. Nothing here says yes for the person.
+    fn draw_keys(self: &Rc<Self>, confirm: Option<&Confirm>) {
+        let ours = self.is_ours(confirm);
+        self.progress.append(&ui::page_title(if ours {
+            "Hold the keys to erase the disk"
+        } else {
+            "Another program wants to install"
+        }));
+        if !ours {
+            self.progress.append(&ui::notice(
+                "This window didn't ask for this: another program did, and it chose the password. \
+                 Unless you know which and why, cancel, and don't hold the keys.",
+                Tone::Bad,
+            ));
+        }
+        let card = ui::card();
+        card.add_css_class("asked");
+        card.set_accessible_role(gtk::AccessibleRole::Alert);
+        self.progress.append(&card);
+        let Some(confirm) = confirm else {
+            card.append(&ui::spinner());
+            return;
+        };
+        card.append(&ui::title(&confirm.disk()));
+        card.append(&ui::muted(
+            "Everything on it will be erased, and skyarch installed. This can't be undone.",
+        ));
+        // The window may be small, and the ring has to be in view.
+        let account = format!("For {} on {}", confirm.user, confirm.host);
+        let encrypted = if confirm.encrypted {
+            "The disk will be encrypted"
+        } else {
+            "The disk won't be encrypted"
+        };
+        card.append(
+            Row::new(&account, encrypted)
+                .with_icon("lucide-user-symbolic")
+                .root(),
+        );
+        if !confirm.warning.is_empty() {
+            card.append(&ui::notice(&confirm.warning, Tone::Warning));
+        }
+        let names: Vec<&str> = confirm.keys.split('+').collect();
+        let caps = keys(&names);
+        caps.set_halign(Align::Center);
+        card.append(self.ring.root());
+        card.append(&caps);
+        card.append(&self.held);
+        self.held.set_text(&waiting_words(Some(confirm)));
+        card.update_property(&[gtk::accessible::Property::Label(&format!(
+            "Hold {} to erase {} and install skyarch for {} on {}. {encrypted}.",
+            confirm.keys,
+            confirm.disk(),
+            confirm.user,
+            confirm.host,
+        ))]);
+    }
+
+    fn draw_stages(self: &Rc<Self>, at: usize, failed: bool) {
+        self.progress.append(&ui::page_title(if failed {
+            "It didn't work"
+        } else {
+            "Installing skyarch"
+        }));
+        if !failed {
+            self.progress.append(&ui::muted(
+                "This takes a while and needs nothing from you. Leave the computer on.",
+            ));
+        }
+        let list = ui::list();
+        for (index, (_, name)) in STAGES.iter().enumerate() {
+            let row = Row::new(name, "");
+            let row = if index == at && !failed {
+                row.with(&ui::spinner())
+            } else {
+                row
+            };
+            let row = row.with_icon(if index < at {
+                "lucide-circle-check-symbolic"
+            } else if index == at && failed {
+                "lucide-circle-alert-symbolic"
+            } else {
+                "lucide-circle-small-symbolic"
+            });
+            row.set_sensitive(index <= at);
+            list.append(row.root());
+            if index == at && !failed {
+                *self.now.borrow_mut() = Some(row);
+            }
+        }
+        self.progress.append(&list);
+    }
+
+    fn connect_cancel(&self) {
+        let service = self.service.clone();
+        let toasts = self.frame.toasts().clone();
+        self.frame.connect_cancel(move |cancel| {
+            ui::set_busy(cancel, true);
+            let (service, toasts, cancel) = (service.clone(), toasts.clone(), cancel.clone());
+            later(
+                move || service.cancel(),
+                move |cancelled| {
+                    ui::set_busy(&cancel, false);
+                    if let Err(e) = cancelled {
+                        toasts.show(&e, Tone::Bad);
+                    }
+                },
+            );
+        });
+    }
+
+    fn draw_lines(&self) {
+        let lines = self.lines.borrow();
+        let text: Vec<&str> = lines.iter().map(String::as_str).collect();
+        self.lines_label.set_text(&text.join("\n"));
+    }
+
+    fn restart(self: &Rc<Self>) {
+        if self.service.is_pretended() {
+            self.frame
+                .toasts()
+                .show("A rehearsal: the computer stays on.", Tone::Plain);
+            return;
+        }
+        self.frame.set_busy(true);
+        let this = Rc::downgrade(self);
+        later(system::restart, move |restarted| {
+            let Some(this) = this.upgrade() else { return };
+            this.frame.set_busy(false);
+            this.show();
+            if let Err(e) = restarted {
+                let words = format!("Restarting didn't work: {e}");
+                this.frame.fail(Some((&words, None)));
+            }
+        });
+    }
+}
+
+#[cfg(test)]
+impl Install {
+    /// The window, filled in, on one of its pages or on what `status` says, for the gallery. It asks
+    /// no service.
+    pub fn pictured(
+        app: &Application,
+        page: InstallPage,
+        status: &Status,
+        disks: &[Disk],
+    ) -> Rc<Install> {
+        let service = Install1::new();
+        service.count_ours("the window");
+        let install = Install::with(app, &service);
+        install.show_here(true);
+        // What comes after the first frame may not be drawn.
+        install.online.set(true);
+        install.show_lists(Lists {
+            running: Some(("us".into(), String::new())),
+            ..Lists::read()
+        });
+        install.encrypt.set_active(true);
+        install.show_disks(disks);
+        install.user.0.set_text("ada");
+        if page != InstallPage::Review {
+            install.passwords.fill("not a password");
+        }
+        // Of several the person chooses, on that page.
+        if page != InstallPage::Disk {
+            install.answers.borrow_mut().disk = disks.first().cloned();
+        }
+        if install.answers.borrow().timezone.is_empty() {
+            install.zone.choose(Some("Europe/London"));
+            install.answers.borrow_mut().timezone = "Europe/London".into();
+        }
+        // Its disks are these, not the computer's.
+        if page == InstallPage::Disk {
+            install.drawn.set(Some(page));
+        }
+        install.way.borrow_mut().go(page);
+        install.show();
+        install.show_status(status);
+        for line in [
+            "Installing packages: ['skyarch-desktop', 'gnome-text-editor']",
+            "downloading firefox...",
+        ] {
+            install.told(&Told::Line(line.into()));
+        }
+        install
+    }
+}
+
+/// Takes a widget out of the box it is in, to be put into another.
+fn take_out(widget: &impl IsA<gtk::Widget>) {
+    if let Some(place) = widget.parent().and_downcast::<gtk::Box>() {
+        place.remove(widget);
+    }
+}
+
+/// What to do, while the keys aren't held.
+fn waiting_words(confirm: Option<&Confirm>) -> String {
+    confirm.map_or_else(String::new, |confirm| {
+        format!(
+            "Hold them for {} seconds. If the ring doesn't fill, let go and press them again. If you \
+             don't within {} seconds, nothing happens.",
+            confirm.hold, confirm.seconds
+        )
+    })
+}
+
+/// What a line of the installer means, as much of it as fits under a stage's name.
+fn short(line: &str) -> String {
+    const MOST: usize = 70;
+    if line.chars().count() <= MOST {
+        return line.to_owned();
+    }
+    let cut: String = line.chars().take(MOST).collect();
+    format!("{}…", cut.trim_end())
+}
+
+/// Sets the keyboard of this session, so that the passwords are typed as they will be at the login.
+/// The installed system gets it from the service.
+fn use_keyboard(keyboard: &Xkb) -> Result<(), String> {
+    let set = format!(
+        "hl.config({{ input = {{ kb_layout = {}, kb_variant = {}, kb_options = {} }} }})",
+        lua_string(&keyboard.layout),
+        lua_string(&keyboard.variant),
+        lua_string(keyboard.options)
+    );
+    Instance::find()
+        .and_then(|hyprland| hyprland.eval(&set))
+        .map_err(|e| e.to_string())
+}
+
+/// What the installer says, folded away: *Details*, and the label its lines go on.
+fn details() -> (gtk::Box, Label) {
+    let root = gtk::Box::new(Orientation::Vertical, 8);
+    let button = Row::new("Details", "").into_button(|_| {});
+    let lines = ui::code("");
+    lines.set_valign(Align::Start);
+    let scrolled = ui::scrolled(&lines);
+    scrolled.set_min_content_height(180);
+    scrolled.set_max_content_height(180);
+    // The newest line stays in view.
+    let end = scrolled.vadjustment();
+    end.connect_upper_notify(|end| end.set_value(end.upper() - end.page_size()));
+    let revealer = ui::opener(&button, &scrolled);
+    root.append(&button);
+    root.append(&revealer);
+    (root, lines)
+}

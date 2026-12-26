@@ -1,0 +1,20 @@
+[Unit]
+Description=skyarch installer (erases a disk when told to)
+Documentation=https://skyarch.ai
+
+[Service]
+Type=dbus
+BusName=ai.skyarch.Install1
+ExecStart=/usr/bin/skyarch-installd
+# If it is stopped, or crashes, in the middle of an install: close the disk's encryption. Its mounts
+# are the install's own and go with it.
+ExecStopPost=/usr/bin/skyarch-installd --release
+# archinstall's configuration, which has no passwords in it.
+RuntimeDirectory=skyarch-install
+RuntimeDirectoryMode=0700
+UMask=0022
+# Passwords pass through the memory of this service and of archinstall.
+LimitCORE=0
+# Started over D-Bus by the window, so there is no [Install]. An install that ended isn't begun
+# again by itself.
+Restart=no

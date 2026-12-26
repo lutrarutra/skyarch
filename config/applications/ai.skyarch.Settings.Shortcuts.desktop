@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Shortcuts
+Comment=Keyboard shortcuts: which keys do what, and shortcuts of your own
+Icon=ai.skyarch.Settings
+Exec=skyarch-settings shortcuts
+Categories=Settings;
+Keywords=shortcuts;shortcut;hotkey;keybinding;keys;keyboard;combination;super;screenshot;
+NoDisplay=true
+StartupWMClass=ai.skyarch.Settings

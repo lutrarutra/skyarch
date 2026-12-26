@@ -1,0 +1,7 @@
+NAME="skyarch"
+PRETTY_NAME="skyarch (based on Arch Linux)"
+ID=skyarch
+ID_LIKE=arch
+BUILD_ID=rolling
+HOME_URL="https://skyarch.ai/"
+DOCUMENTATION_URL="https://skyarch.ai/"

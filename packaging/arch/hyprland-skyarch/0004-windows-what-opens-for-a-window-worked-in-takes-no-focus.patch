@@ -1,0 +1,816 @@
+From a969d23ad7e0bbbb463da85377d7752454d47e5a Mon Sep 17 00:00:00 2001
+From: lutrarutra <lutrarutra@pm.me>
+Date: Tue, 22 Dec 2026 16:39:26 +0100
+Subject: [PATCH] windows: what opens for a window worked in without the user
+ takes no focus
+
+send_shortcut, send_click and accessibility let a program work in a window
+that isn't in front. When that window's application opens another one for
+it, a question whether to replace a file most of all, the new window got
+the focus as every new one does, and what the user typed into the window
+in front answered it. no_initial_focus helps only where the program starts
+the application itself.
+
+hl.dsp.open_behind({ seconds = 600, process_seconds = 30, window =
+"address:..." }) says that a program works in the window. For as long, what
+the window's application opens gets no focus: a window that belongs to that
+one, or to one opened so, however late it comes, and one that belongs to
+none but is of the same process or of one that started, for process_seconds.
+That is as long as seconds unless given, and nothing where the window belongs
+to one of another process, as a portal's dialog does. With several windows of
+a process it is the one named last. The new window opens on the workspace of
+the one it is for, which isn't shown for that.
+
+by = 3 is a number of the caller's, for one of several that work at a time, and
+pid = 1234 a process: it ends when that is gone, however it went. seconds = 0
+ends it for the windows named with that by, or for all without one, and for what
+opened for them as well.
+
+What the user causes gets the focus as before: a window that belongs to
+the one they are in, or one of the application they are in. It ends when
+they press a key or a button in the window, not when the pointer passes
+over it, and for the rest of the application when they do in another window
+of that. A window that a client of theirs activates as it opens, with a
+serial of theirs, gets it as well, such as a link opened in a browser. If that
+comes only once it is open, it moves to the workspace they are on.
+
+So does what a key binding starts. An application that runs already opens the
+window itself then, in a process that is worked in. A command run by a binding
+now has an activation token in its environment, which such an application hands
+on. One run over IPC has none. A token counts for this for a minute, as a
+program that doesn't use its own leaves it to what it starts later.
+
+hyprctl -j clients tells the window that one opened behind for, as
+"openedBehind", and hyprctl -j version tells of this in "flags", as "opens
+behind".
+---
+ .../lua/bindings/LuaBindingsDispatchers.cpp   |  62 ++++++
+ src/config/shared/actions/ConfigActions.cpp   |  17 ++
+ src/config/shared/actions/ConfigActions.hpp   |   3 +
+ .../supplementary/executor/Executor.cpp       |  10 +
+ src/desktop/state/OpenBehindState.cpp         | 205 ++++++++++++++++++
+ src/desktop/state/OpenBehindState.hpp         |  76 +++++++
+ src/desktop/view/window/Window.cpp            |  13 ++
+ src/helpers/SystemInfo.cpp                    |   2 +
+ src/ipc/s1/Commands.cpp                       |   7 +-
+ src/managers/input/InputManager.cpp           |  15 ++
+ src/managers/input/InputManager.hpp           |   2 +
+ src/protocols/XDGActivation.cpp               |  32 ++-
+ src/protocols/XDGActivation.hpp               |  14 +-
+ tests/config/lua/LuaBindingsInternal.cpp      |  15 ++
+ 14 files changed, 464 insertions(+), 9 deletions(-)
+ create mode 100644 src/desktop/state/OpenBehindState.cpp
+ create mode 100644 src/desktop/state/OpenBehindState.hpp
+
+diff --git a/src/config/lua/bindings/LuaBindingsDispatchers.cpp b/src/config/lua/bindings/LuaBindingsDispatchers.cpp
+index c967aa3..f9e31f0 100644
+--- a/src/config/lua/bindings/LuaBindingsDispatchers.cpp
++++ b/src/config/lua/bindings/LuaBindingsDispatchers.cpp
+@@ -504,6 +504,67 @@ static int hlSendClick(lua_State* L) {
+     return 1;
+ }
+ 
++static int dsp_openBehind(lua_State* L) {
++    const std::chrono::seconds TIME{sc<int64_t>(lua_tonumber(L, lua_upvalueindex(1)))};
++    const std::chrono::seconds PROCESSTIME{sc<int64_t>(lua_tonumber(L, lua_upvalueindex(3)))};
++    const auto                 BY  = lua_isnil(L, lua_upvalueindex(4)) ? std::nullopt : std::optional<uint32_t>{sc<uint32_t>(lua_tonumber(L, lua_upvalueindex(4)))};
++    const auto                 PID = sc<pid_t>(lua_tonumber(L, lua_upvalueindex(5)));
++
++    PHLWINDOW                  window = nullptr;
++    if (!lua_isnil(L, lua_upvalueindex(2))) {
++        window = Desktop::viewState()->query().selector(lua_tostring(L, lua_upvalueindex(2))).runWindow();
++        if (!window)
++            return Internal::dispatcherError(L, "open_behind: window not found", WARN, C_NOTFOUND);
++    }
++
++    return Internal::checkResult(L, CA::openBehind(TIME, PROCESSTIME, BY, PID, window ? std::optional<PHLWINDOW>{window} : std::nullopt));
++}
++
++static int hlOpenBehind(lua_State* L) {
++    if (!lua_istable(L, 1))
++        return Internal::configError(L, "open_behind: expected a table { seconds, process_seconds?, window?, by?, pid? }");
++
++    const auto HAS = [L](const char* field) {
++        lua_getfield(L, 1, field);
++        const bool THERE = !lua_isnil(L, -1);
++        lua_pop(L, 1);
++        return THERE;
++    };
++
++    // one of the wrong type is an error, and not as if it weren't there. NaN is in no range
++    for (const auto& [field, max] : {std::pair{"seconds", 86400.0}, std::pair{"process_seconds", 86400.0}, std::pair{"by", 4294967295.0}, std::pair{"pid", 2147483647.0}}) {
++        const auto VALUE = Internal::tableOptNum(L, 1, field);
++        if (!VALUE && !HAS(field) && std::string_view{field} != "seconds")
++            continue;
++        if (!VALUE || !(*VALUE >= 0 && *VALUE <= max))
++            return Internal::configError(L, "open_behind: '{}' must be a number from 0 to {:.0f}", field, max);
++    }
++
++    const auto seconds = *Internal::tableOptNum(L, 1, "seconds");
++    const auto by      = Internal::tableOptNum(L, 1, "by");
++    const auto window  = Internal::tableOptWindowSelector(L, 1, "window", "hl.open_behind");
++
++    // without one it would be the active window, which is the user's
++    if (!window && HAS("window"))
++        return Internal::configError(L, "open_behind: 'window' must be a window or a selector");
++    if (window && seconds < 1)
++        return Internal::configError(L, "open_behind: no 'seconds' end it for all windows, or for those of 'by', and not for one 'window'");
++
++    lua_pushnumber(L, seconds);
++    if (window)
++        lua_pushstring(L, window->c_str());
++    else
++        lua_pushnil(L);
++    lua_pushnumber(L, Internal::tableOptNum(L, 1, "process_seconds").value_or(seconds));
++    if (by)
++        lua_pushnumber(L, *by);
++    else
++        lua_pushnil(L);
++    lua_pushnumber(L, Internal::tableOptNum(L, 1, "pid").value_or(0));
++    lua_pushcclosure(L, dsp_openBehind, 5);
++    return 1;
++}
++
+ static int dsp_moveToWorkspace(lua_State* L) {
+     std::string ws     = lua_tostring(L, lua_upvalueindex(1));
+     bool        silent = lua_toboolean(L, lua_upvalueindex(2));
+@@ -1417,6 +1478,7 @@ void Internal::registerDispatcherBindings(lua_State* L) {
+         Internal::setDispatcherFn(L, "send_shortcut", hlSendShortcut, 1);
+         Internal::setDispatcherFn(L, "send_key_state", hlSendKeyState, 1);
+         Internal::setDispatcherFn(L, "send_click", hlSendClick, 1);
++        Internal::setDispatcherFn(L, "open_behind", hlOpenBehind, 1);
+         Internal::setDispatcherFn(L, "layout", hlLayout, 1);
+         Internal::setDispatcherFn(L, "dpms", hlDpms, 1);
+         Internal::setDispatcherFn(L, "event", hlEvent, 1);
+diff --git a/src/config/shared/actions/ConfigActions.cpp b/src/config/shared/actions/ConfigActions.cpp
+index 0cd1948..144bb09 100644
+--- a/src/config/shared/actions/ConfigActions.cpp
++++ b/src/config/shared/actions/ConfigActions.cpp
+@@ -29,6 +29,7 @@
+ #include "../../../config/shared/monitor/MonitorRuleManager.hpp"
+ #include "../../../protocols/IdleNotify.hpp"
+ #include "../../../protocols/core/DataDevice.hpp"
++#include "../../../desktop/state/OpenBehindState.hpp"
+ #include "../../../protocols/GlobalShortcuts.hpp"
+ #include "../../../protocols/InputCapture.hpp"
+ #include "../../../event/EventBus.hpp"
+@@ -1722,6 +1723,22 @@ ActionResult Actions::sendClick(std::optional<uint32_t> button, const Vector2D&
+     return {};
+ }
+ 
++ActionResult Actions::openBehind(std::chrono::seconds time, std::chrono::seconds processTime, std::optional<uint32_t> by, pid_t pid, std::optional<PHLWINDOW> w) {
++    if (time <= std::chrono::seconds(0)) {
++        Desktop::openBehindState()->end(by);
++        return {};
++    }
++
++    const auto window = xtract(w);
++
++    if (!validMapped(window))
++        return actionError("Window not found", eActionErrorLevel::WARNING, eActionErrorCode::NOT_FOUND);
++
++    Desktop::openBehindState()->mark(window, time, processTime, {.id = by.value_or(0), .pid = pid});
++
++    return {};
++}
++
+ ActionResult Actions::global(const std::string& action) {
+     const auto COLONPOS = action.find_first_of(':');
+     if (COLONPOS == std::string::npos)
+diff --git a/src/config/shared/actions/ConfigActions.hpp b/src/config/shared/actions/ConfigActions.hpp
+index c45934f..6366b3c 100644
+--- a/src/config/shared/actions/ConfigActions.hpp
++++ b/src/config/shared/actions/ConfigActions.hpp
+@@ -1,5 +1,6 @@
+ #pragma once
+ 
++#include <chrono>
+ #include <expected>
+ #include <string>
+ #include <optional>
+@@ -65,6 +66,8 @@ namespace Config::Actions {
+     ActionResult pass(Input::ModifierMask modMask, uint32_t key, std::optional<PHLWINDOW> window = std::nullopt /* Active */);
+     ActionResult sendKeyState(Input::ModifierMask modMask, uint32_t key, uint32_t state, std::optional<PHLWINDOW> window = std::nullopt /* Active */);
+     ActionResult sendClick(std::optional<uint32_t> button /* none only asks */, const Vector2D& at, bool grabbed = false, std::optional<PHLWINDOW> window = std::nullopt /* Active */);
++    ActionResult openBehind(std::chrono::seconds time /* 0 ends it, of by or all */, std::chrono::seconds processTime, std::optional<uint32_t> by, pid_t pid /* it ends with */,
++                            std::optional<PHLWINDOW> window = std::nullopt /* Active */);
+     ActionResult swapNext(const bool next, std::optional<PHLWINDOW> window = std::nullopt /* Active */);
+     ActionResult alterZOrder(const std::string& mode, std::optional<PHLWINDOW> window = std::nullopt /* Active */);
+     ActionResult setProp(const std::string& prop, const std::string& val, std::optional<PHLWINDOW> window = std::nullopt /* Active */);
+diff --git a/src/config/supplementary/executor/Executor.cpp b/src/config/supplementary/executor/Executor.cpp
+index f545014..d554ca2 100644
+--- a/src/config/supplementary/executor/Executor.cpp
++++ b/src/config/supplementary/executor/Executor.cpp
+@@ -6,6 +6,8 @@
+ #include "../../../desktop/rule/windowRule/WindowRule.hpp"
+ #include "../../../desktop/rule/Engine.hpp"
+ #include "../../../desktop/state/FocusState.hpp"
++#include "../../../config/shared/actions/ConfigActions.hpp"
++#include "../../../protocols/XDGActivation.hpp"
+ #include "../../../managers/TokenManager.hpp"
+ #include "../../../output/Monitor.hpp"
+ 
+@@ -175,6 +177,9 @@ std::optional<uint64_t> CExecutor::spawnRawProc(const std::string& args, PHLWORK
+ 
+     const auto HLENV = getHyprlandLaunchEnv(pInitialWorkspace);
+ 
++    // what a binding starts is the user's: an application that runs already opens its window for them
++    const auto ACTIVATION = Config::Actions::state()->m_bindInvocationDepth > 0 && PROTO::activation ? PROTO::activation->tokenForUser() : std::string{};
++
+     pid_t      child = fork();
+     if (child < 0) {
+         LOG(Log::DEBUG, "Fail to fork");
+@@ -191,6 +196,11 @@ std::optional<uint64_t> CExecutor::spawnRawProc(const std::string& args, PHLWORK
+         for (auto const& e : HLENV) {
+             setenv(e.first.c_str(), e.second.c_str(), 1);
+         }
++        if (!ACTIVATION.empty()) {
++            setenv("XDG_ACTIVATION_TOKEN", ACTIVATION.c_str(), 1);
++            // GTK 3 knows it by this name only
++            setenv("DESKTOP_STARTUP_ID", ACTIVATION.c_str(), 1);
++        }
+         setenv("WAYLAND_DISPLAY", g_pCompositor->m_wlDisplaySocket.c_str(), 1);
+         if (!execRuleToken.empty())
+             setenv(Desktop::Rule::EXEC_RULE_ENV_NAME, execRuleToken.c_str(), true);
+diff --git a/src/desktop/state/OpenBehindState.cpp b/src/desktop/state/OpenBehindState.cpp
+new file mode 100644
+index 0000000..4b3aa76
+--- /dev/null
++++ b/src/desktop/state/OpenBehindState.cpp
+@@ -0,0 +1,205 @@
++#include "OpenBehindState.hpp"
++#include "FocusState.hpp"
++#include "GlobalWindowController.hpp"
++#include "../view/window/Window.hpp"
++#include "../view/window/WindowBackend.hpp"
++#include "../../helpers/MiscFunctions.hpp"
++#include "../../debug/log/Logger.hpp"
++#include "../../output/Monitor.hpp"
++
++#include <algorithm>
++#include <cerrno>
++#include <csignal>
++#include <iterator>
++
++using namespace Desktop;
++
++static constexpr const size_t MAX_MARKS   = 64;
++static constexpr const size_t MAX_PARENTS = 16;
++
++// a client activates its window right as that opens, if it does it for the user
++static constexpr const auto ACTIVATES_WITHIN = std::chrono::seconds(2);
++
++static bool                 isOf(pid_t pid, pid_t of) {
++    if (of <= 1)
++        return false;
++
++    int64_t current = pid;
++    for (size_t i = 0; i < 25 && current > 1; ++i) {
++        if (current == of)
++            return true;
++        current = getPPIDof(current);
++    }
++
++    return false;
++}
++
++static bool isGone(pid_t pid) {
++    return pid > 0 && kill(pid, 0) != 0 && errno == ESRCH;
++}
++
++void COpenBehindState::cleanup() {
++    const auto NOW = Time::steadyNow();
++    // one whose window is gone is still there for what its process opens
++    std::erase_if(m_marks, [&](const auto& mark) { return mark.until <= NOW || (!mark.window && mark.processUntil <= NOW) || isGone(mark.by.pid); });
++    std::erase_if(m_opened, [](const auto& opened) { return !opened.window; });
++    std::erase_if(m_activated, [](const auto& window) { return !window; });
++}
++
++void COpenBehindState::end(std::optional<uint32_t> id) {
++    std::erase_if(m_marks, [&](const auto& mark) { return !id || mark.by.id == *id; });
++}
++
++void COpenBehindState::mark(PHLWINDOW w, std::chrono::seconds time, std::chrono::seconds processTime, SOpenBehindBy by) {
++    if (!w)
++        return;
++
++    cleanup();
++
++    const auto NOW          = Time::steadyNow();
++    auto       until        = NOW + time;
++    auto       processUntil = NOW + std::min(time, processTime);
++
++    // a dialog may be of a process that shows them for all applications, whether it opened behind or not
++    const auto PID    = w->backend().pid();
++    const auto PARENT = w->backend().parent();
++    const auto OPENED = std::ranges::find_if(m_opened, [&](const auto& opened) { return opened.window == w; });
++    if ((PARENT && !isOf(PID, PARENT->backend().pid())) || (OPENED != m_opened.end() && !isOf(PID, OPENED->pid)))
++        processUntil = NOW;
++
++    const auto SAME = [&](const auto& mark) { return mark.window == w && mark.by.id == by.id; };
++
++    // a shorter time doesn't end a longer one
++    for (const auto& mark : m_marks) {
++        if (!SAME(mark))
++            continue;
++        until = std::max(until, mark.until);
++        if (processUntil > NOW)
++            processUntil = std::max(processUntil, mark.processUntil);
++    }
++    std::erase_if(m_marks, SAME);
++
++    if (m_marks.size() >= MAX_MARKS)
++        m_marks.erase(m_marks.begin());
++
++    // the last one is where it was worked last
++    m_marks.emplace_back(SMark{.window = w, .address = rc<uintptr_t>(w.get()), .pid = PID, .until = until, .processUntil = processUntil, .by = by});
++}
++
++void COpenBehindState::usedByUser(PHLWINDOW w) {
++    if (!w || m_marks.empty())
++        return;
++
++    const auto PID = w->backend().pid();
++
++    // what opens from here on may be theirs
++    for (auto& mark : m_marks) {
++        if (mark.pid == PID)
++            mark.processUntil = {};
++    }
++
++    size_t depth = 0;
++    for (auto window = w; window && depth < MAX_PARENTS; window = window->backend().parent(), ++depth) {
++        std::erase_if(m_marks, [&](const auto& mark) { return mark.window == window; });
++    }
++
++    cleanup();
++}
++
++void COpenBehindState::activated(PHLWINDOW w, pid_t by) {
++    if (!w)
++        return;
++
++    cleanup();
++
++    // what is done there gives it a serial too
++    if (by > 0 && std::ranges::any_of(m_marks, [&](const auto& mark) { return mark.pid == by; }))
++        return;
++
++    if (!w->mapped()) {
++        m_activated.emplace_back(w);
++        return;
++    }
++
++    const auto OPENED = std::ranges::find_if(m_opened, [&](const auto& opened) { return opened.window == w; });
++    if (OPENED == m_opened.end() || Time::steadyNow() - OPENED->at > ACTIVATES_WITHIN)
++        return;
++
++    const auto MONITOR = focusState()->monitor();
++    if (!MONITOR)
++        return;
++
++    m_opened.erase(OPENED);
++    std::erase_if(m_marks, [&](const auto& mark) { return mark.window == w; });
++
++    // it opened where the program works: the user stays where they are, and it comes there
++    globalWindowController()->moveWindowToWorkspace(w, MONITOR->m_activeSpecialWorkspace ? MONITOR->m_activeSpecialWorkspace : MONITOR->m_activeWorkspace);
++
++    focusState()->fullWindowFocus(w, FOCUS_REASON_NEW_WINDOW);
++}
++
++bool COpenBehindState::opensBehind(PHLWINDOW w, PHLWINDOW& from) {
++    cleanup();
++
++    // unmapped and mapped again it is as a new one
++    std::erase_if(m_opened, [&](const auto& opened) { return opened.window == w; });
++
++    if (std::erase_if(m_activated, [&](const auto& window) { return window == w; }) > 0 || m_marks.empty())
++        return false;
++
++    const auto FRONT = focusState()->window();
++    const auto PID   = w->backend().pid();
++    auto       found = m_marks.end();
++
++    size_t     depth = 0;
++    for (auto parent = w->backend().parent(); parent && depth < MAX_PARENTS; parent = parent->backend().parent(), ++depth) {
++        // of the window the user is in
++        if (parent == FRONT)
++            return false;
++
++        found = std::ranges::find_if(m_marks, [&](const auto& mark) { return mark.window == parent; });
++        if (found != m_marks.end())
++            break;
++    }
++
++    // one that belongs to no other window may be the user's when they are in the same application
++    if (found == m_marks.end() && (!FRONT || FRONT->backend().pid() != PID)) {
++        const auto NOW  = Time::steadyNow();
++        const auto LAST = std::find_if(m_marks.rbegin(), m_marks.rend(),
++                                       [&](const auto& mark) { return mark.processUntil > NOW && (!FRONT || FRONT->backend().pid() != mark.pid) && isOf(PID, mark.pid); });
++        // of several windows of the application the one it was worked in last
++        if (LAST != m_marks.rend())
++            found = std::prev(LAST.base());
++    }
++
++    if (found == m_marks.end())
++        return false;
++
++    const auto MARK = *found;
++    from            = MARK.window.lock();
++
++    // each that works in that window works in what opens for it
++    std::vector<SMark> marks;
++    for (const auto& mark : m_marks) {
++        if (from ? mark.window == from : &mark == &*found)
++            marks.emplace_back(SMark{.window = w, .address = rc<uintptr_t>(w.get()), .pid = PID, .until = mark.until, .processUntil = {}, .by = mark.by});
++    }
++
++    LOG(Log::DEBUG, "{} opens without the focus, as its application is worked in without the user", w);
++
++    m_opened.emplace_back(SOpened{.window = w, .from = MARK.address, .pid = MARK.pid, .at = Time::steadyNow()});
++    // so does what belongs to it
++    m_marks.insert(m_marks.end(), marks.begin(), marks.end());
++
++    return true;
++}
++
++uintptr_t COpenBehindState::openedFor(PHLWINDOW w) const {
++    const auto OPENED = std::ranges::find_if(m_opened, [&](const auto& opened) { return opened.window == w; });
++    return OPENED == m_opened.end() ? 0 : OPENED->from;
++}
++
++UP<COpenBehindState>& Desktop::openBehindState() {
++    static UP<COpenBehindState> p = makeUnique<COpenBehindState>();
++    return p;
++}
+diff --git a/src/desktop/state/OpenBehindState.hpp b/src/desktop/state/OpenBehindState.hpp
+new file mode 100644
+index 0000000..94c31c8
+--- /dev/null
++++ b/src/desktop/state/OpenBehindState.hpp
+@@ -0,0 +1,76 @@
++#pragma once
++
++#include "../DesktopTypes.hpp"
++#include "../../helpers/time/Time.hpp"
++
++#include <sys/types.h>
++#include <chrono>
++#include <cstdint>
++#include <optional>
++#include <vector>
++
++namespace Desktop {
++    // on whose behalf a window is worked in
++    struct SOpenBehindBy {
++        // the caller's own number for it: what one marks, another doesn't end
++        uint32_t id = 0;
++        // it ends with this process, if there is one
++        pid_t pid = 0;
++    };
++
++    // Windows that a program works in without the user, as assistive technology does. What such a window's
++    // application opens for that must not take the keyboard from the window the user is in.
++    class COpenBehindState {
++      public:
++        COpenBehindState()  = default;
++        ~COpenBehindState() = default;
++
++        // new windows of this one open without the focus for as long, and for processTime those of its process that
++        // belong to none
++        void mark(PHLWINDOW w, std::chrono::seconds time, std::chrono::seconds processTime, SOpenBehindBy by = {});
++
++        // ends what was marked by id, or all of it, for what opened for those windows as well
++        void end(std::optional<uint32_t> id = std::nullopt);
++
++        // the user, and no virtual device, pressed a key or a button in w
++        void usedByUser(PHLWINDOW w);
++
++        // a client, of the process by, may activate w: for the user, unless that client is worked in. by is 0
++        // for what a binding of theirs started
++        void activated(PHLWINDOW w, pid_t by);
++
++        // whether w, which is mapped now, is to open without the focus. from is the window it is of, if that
++        // is still there
++        bool opensBehind(PHLWINDOW w, PHLWINDOW& from);
++
++        // the address of the marked window that w opened without the focus for, or 0
++        uintptr_t openedFor(PHLWINDOW w) const;
++
++      private:
++        struct SMark {
++            PHLWINDOWREF    window;
++            uintptr_t       address = 0;
++            pid_t           pid     = 0;
++            Time::steady_tp until;
++            // it is for all windows of the process until then, not only for those that belong to this one
++            Time::steady_tp processUntil;
++            SOpenBehindBy   by;
++        };
++
++        struct SOpened {
++            PHLWINDOWREF    window;
++            uintptr_t       from = 0;
++            // the process of that one
++            pid_t           pid = 0;
++            Time::steady_tp at;
++        };
++
++        void                      cleanup();
++
++        std::vector<SMark>        m_marks;
++        std::vector<SOpened>      m_opened;
++        std::vector<PHLWINDOWREF> m_activated;
++    };
++
++    UP<COpenBehindState>& openBehindState();
++}
+diff --git a/src/desktop/view/window/Window.cpp b/src/desktop/view/window/Window.cpp
+index e7ce296..27de47a 100644
+--- a/src/desktop/view/window/Window.cpp
++++ b/src/desktop/view/window/Window.cpp
+@@ -30,6 +30,7 @@
+ #include "../../state/FloatState.hpp"
+ #include "../../state/FadingOutState.hpp"
+ #include "../../state/GlobalWindowController.hpp"
++#include "../../state/OpenBehindState.hpp"
+ #include "../../state/WindowFadeout.hpp"
+ #include "../../state/WindowState.hpp"
+ #include "../../history/WindowHistoryTracker.hpp"
+@@ -1359,6 +1360,18 @@ void CWindow::mapWindow() {
+         setStaticProps();
+     }
+ 
++    // what a program does in a window without the user opened it: it goes there, and leaves the focus alone
++    if (PHLWINDOW from; Desktop::openBehindState()->opensBehind(m_self.lock(), from)) {
++        m_state |= WINDOW_STATE_NO_INITIAL_FOCUS;
++
++        const auto WS = from ? from->m_workspace : nullptr;
++        if (WS && WS != m_workspace && !requestedWorkspaceTarget && requestedWorkspace.empty()) {
++            requestedWorkspaceTarget = State::Workspace::STarget{.id = WS->id(), .address = WS->addressableName(), .displayName = WS->displayName(), .type = WS->type()};
++            // others aren't shown for a window without the focus
++            workspaceSilent = WS->type() == Workspace::eWorkspaceType::SPECIAL;
++        }
++    }
++
+     // make it uncloseable if it's a Hyprland dialog
+     // TODO: make some closeable?
+     if (CAsyncDialogBox::isAsyncDialogBox(m_backend->pid()))
+diff --git a/src/helpers/SystemInfo.cpp b/src/helpers/SystemInfo.cpp
+index 617cb66..789a4ed 100644
+--- a/src/helpers/SystemInfo.cpp
++++ b/src/helpers/SystemInfo.cpp
+@@ -140,6 +140,8 @@ std::string SystemInfo::getVersion(eOutputFormat fmt) {
+         result += "\"popup grabs need focus\",";
+         // For programs that click in a window without the user's pointer, with hl.dsp.send_click.
+         result += "\"clicks in windows\",";
++        // For programs that work in a window without the user, with hl.dsp.open_behind.
++        result += "\"opens behind\",";
+ 
+         trimTrailingComma(result);
+ 
+diff --git a/src/ipc/s1/Commands.cpp b/src/ipc/s1/Commands.cpp
+index fb12ee2..0fe61d5 100644
+--- a/src/ipc/s1/Commands.cpp
++++ b/src/ipc/s1/Commands.cpp
+@@ -58,6 +58,7 @@ using namespace Hyprutils::String;
+ #include "../../desktop/rule/Engine.hpp"
+ #include "../../desktop/history/WindowHistoryTracker.hpp"
+ #include "../../desktop/state/FocusState.hpp"
++#include "../../desktop/state/OpenBehindState.hpp"
+ #include "../../state/MonitorState.hpp"
+ #include "../../state/WorkspacePlacementController.hpp"
+ #include "../../state/WorkspaceState.hpp"
+@@ -490,7 +491,8 @@ std::string CCommandFormatter::getWindowData(PHLWINDOW w, eHyprCtlOutputFormat f
+     "xdgDescription": "{}",
+     "contentType": "{}",
+     "tearingHint": {},
+-    "stableId": "{:x}"
++    "stableId": "{:x}",
++    "openedBehind": "0x{:x}"
+ }},)#",
+             rc<uintptr_t>(w.get()), (w->mapped() ? "true" : "false"), (w->isHidden() ? "true" : "false"), (VISIBLE ? "true" : "false"), (w->acceptsInput() ? "true" : "false"),
+             sc<int>(w->position(Desktop::View::IGeometric::GEOMETRIC_GOAL).x),
+@@ -517,7 +519,8 @@ std::string CCommandFormatter::getWindowData(PHLWINDOW w, eHyprCtlOutputFormat f
+             escapeJSONStrings(METADATA.tag.value_or("")),
+             escapeJSONStrings(METADATA.description.value_or("")),
+             escapeJSONStrings(NContentType::toString(w->getContentType())), ((w->m_hints & Desktop::View::WINDOW_HINT_TEAR) ? "true" : "false"),
+-            w->metadata().stableID());
++            w->metadata().stableID(),
++            Desktop::openBehindState()->openedFor(w));
+     } else {
+         return std::format(
+             "Window {:x} -> {}:\n\tmapped: {}\n\thidden: {}\n\tvisible: {}\n\tacceptsInput: {}\n\tat: {},{}\n\tsize: {},{}\n\tworkspace: {} ({})\n\tfloating: {}\n\tmonitor: "
+diff --git a/src/managers/input/InputManager.cpp b/src/managers/input/InputManager.cpp
+index b39f439..78720ab 100644
+--- a/src/managers/input/InputManager.cpp
++++ b/src/managers/input/InputManager.cpp
+@@ -12,6 +12,7 @@
+ 
+ #include "../../desktop/view/WLSurface.hpp"
+ #include "../../desktop/state/FocusState.hpp"
++#include "../../desktop/state/OpenBehindState.hpp"
+ #include "../../desktop/state/WindowState.hpp"
+ #include "../../protocols/CursorShape.hpp"
+ #include "../../protocols/IdleInhibit.hpp"
+@@ -759,6 +760,10 @@ void CInputManager::onMouseButton(IPointer::SButtonEvent e, SP<IPointer> mouse)
+         default: break;
+     }
+ 
++    // after the focus followed the click
++    if (e.state == WL_POINTER_BUTTON_STATE_PRESSED && mouse && !mouse->isVirtual())
++        usedByUser();
++
+     if (m_focusHeldByButtons && m_currentlyHeldButtons.empty() && e.state == WL_POINTER_BUTTON_STATE_RELEASED) {
+         if (m_refocusHeldByButtons)
+             refocus();
+@@ -772,6 +777,13 @@ void CInputManager::onMouseButton(IPointer::SButtonEvent e, SP<IPointer> mouse)
+     g_pSeatManager->sendPointerFrame();
+ }
+ 
++void CInputManager::usedByUser() {
++    // a layer may have the keyboard, over the window that was in front
++    const auto SURFACE = Desktop::focusState()->surface();
++    if (SURFACE)
++        Desktop::openBehindState()->usedByUser(Desktop::viewState()->query().type(Desktop::View::VIEW_TYPE_WINDOW).surface(SURFACE).runWindow());
++}
++
+ void CInputManager::processMouseRequest(const CSeatManager::SSetCursorEvent& event) {
+     LOG(Log::DEBUG, "cursorImage request: surface {:x}", rc<uintptr_t>(event.surf.get()));
+ 
+@@ -1731,6 +1743,9 @@ void CInputManager::onKeyboardKey(const IKeyboard::SKeyEvent& event, SP<IKeyboar
+     auto state   = event.state;
+     auto pressed = state == WL_KEYBOARD_KEY_STATE_PRESSED;
+ 
++    if (pressed && !pKeyboard->isVirtual())
++        usedByUser();
++
+     // use merged keys states when sending to ime or when sending to seat with no ime
+     // if passing from ime, send keys directly without merging
+     if (USEIME || !HASIME) {
+diff --git a/src/managers/input/InputManager.hpp b/src/managers/input/InputManager.hpp
+index 225e286..c03fff0 100644
+--- a/src/managers/input/InputManager.hpp
++++ b/src/managers/input/InputManager.hpp
+@@ -263,6 +263,8 @@ class CInputManager {
+     void               setupMouse(SP<IPointer> mauz);
+ 
+     void               processMouseDownNormal(const IPointer::SButtonEvent& e, SP<IPointer>);
++    // the user pressed something for the window with the focus
++    void               usedByUser();
+     void               processMouseDownKill(const IPointer::SButtonEvent& e);
+ 
+     bool               cursorImageUnlocked();
+diff --git a/src/protocols/XDGActivation.cpp b/src/protocols/XDGActivation.cpp
+index 550f847..fdaf573 100644
+--- a/src/protocols/XDGActivation.cpp
++++ b/src/protocols/XDGActivation.cpp
+@@ -3,14 +3,19 @@
+ #include "../Compositor.hpp"
+ #include "../managers/SeatManager.hpp"
+ #include "core/Compositor.hpp"
++#include "../desktop/state/OpenBehindState.hpp"
+ #include <algorithm>
+ 
+ static constexpr const size_t MAX_TOKENS_IN_CACHE   = 1024;
+ static constexpr const size_t MAX_TOKENS_PER_CLIENT = 16;
+ 
++// an application may take a while to start. One that doesn't use its token hands it on to what it starts later
++static constexpr const auto FRESH_FOR = std::chrono::seconds(60);
++
+ CHyprlandActivationToken::CHyprlandActivationToken(wl_client* client, bool canActivate) :
+     m_token(g_pTokenManager->registerNewToken({}, std::chrono::months{12})), m_canActivate(canActivate), m_client(client) {
+-    ;
++    if (client)
++        wl_client_get_credentials(client, &m_pid, nullptr, nullptr);
+ }
+ 
+ CHyprlandActivationToken::~CHyprlandActivationToken() {
+@@ -29,6 +34,14 @@ wl_client* CHyprlandActivationToken::client() const {
+     return m_client;
+ }
+ 
++pid_t CHyprlandActivationToken::pid() const {
++    return m_pid;
++}
++
++bool CHyprlandActivationToken::fresh() const {
++    return Time::steadyNow() - m_created <= FRESH_FOR;
++}
++
+ CXDGActivationToken::CXDGActivationToken(SP<CXdgActivationTokenV1> resource_) : m_resource(resource_) {
+     if UNLIKELY (!resource_->resource())
+         return;
+@@ -93,7 +106,9 @@ void CXDGActivationProtocol::bindManager(wl_client* client, void* data, uint32_t
+             return;
+         }
+ 
+-        const bool CAN_ACTIVATE = (*TOKEN)->canActivate();
++        const bool  CAN_ACTIVATE = (*TOKEN)->canActivate();
++        const bool  FRESH        = (*TOKEN)->fresh();
++        const pid_t PID          = (*TOKEN)->pid();
+ 
+         // remove token. It's been now spent.
+         m_sentTokens.erase(TOKEN);
+@@ -106,13 +121,22 @@ void CXDGActivationProtocol::bindManager(wl_client* client, void* data, uint32_t
+             return;
+         }
+ 
+-        if (CAN_ACTIVATE)
++        if (CAN_ACTIVATE) {
++            if (FRESH)
++                Desktop::openBehindState()->activated(PWINDOW, PID);
+             PWINDOW->activate();
+-        else
++        } else
+             PWINDOW->markUrgent();
+     });
+ }
+ 
++std::string CXDGActivationProtocol::tokenForUser() {
++    const auto TOKEN  = m_sentTokens.emplace_back(makeUnique<CHyprlandActivationToken>(nullptr, true)).get();
++    const auto STRING = TOKEN->token();
++    cleanupTokens();
++    return STRING;
++}
++
+ void CXDGActivationProtocol::cleanupTokens() {
+     if (m_sentTokens.empty())
+         return;
+diff --git a/src/protocols/XDGActivation.hpp b/src/protocols/XDGActivation.hpp
+index 870bbc2..d5c0b79 100644
+--- a/src/protocols/XDGActivation.hpp
++++ b/src/protocols/XDGActivation.hpp
+@@ -6,6 +6,7 @@
+ #include "WaylandProtocol.hpp"
+ #include "xdg-activation-v1.hpp"
+ #include "../macros/Class.hpp"
++#include "../helpers/time/Time.hpp"
+ 
+ class CHyprlandActivationToken {
+   public:
+@@ -17,11 +18,15 @@ class CHyprlandActivationToken {
+     bool               canActivate() const;
+     const std::string& token() const;
+     wl_client*         client() const;
++    pid_t              pid() const; // 0: of no client, but of Hyprland's own
++    bool               fresh() const;
+ 
+   private:
+-    std::string m_token;
+-    bool        m_canActivate = false;
+-    wl_client*  m_client      = nullptr; // READ-ONLY: can be dead
++    std::string     m_token;
++    bool            m_canActivate = false;
++    wl_client*      m_client      = nullptr; // READ-ONLY: can be dead
++    pid_t           m_pid         = 0;
++    Time::steady_tp m_created     = Time::steadyNow();
+ };
+ 
+ class CXDGActivationToken {
+@@ -46,6 +51,9 @@ class CXDGActivationProtocol : public IWaylandProtocol {
+ 
+     virtual void bindManager(wl_client* client, void* data, uint32_t ver, uint32_t id);
+ 
++    // a token for what the user starts through Hyprland, which has no client
++    std::string tokenForUser();
++
+   private:
+     void onManagerResourceDestroy(wl_resource* res);
+     void destroyToken(CXDGActivationToken* pointer);
+diff --git a/tests/config/lua/LuaBindingsInternal.cpp b/tests/config/lua/LuaBindingsInternal.cpp
+index 48a1c88..92d5c4b 100644
+--- a/tests/config/lua/LuaBindingsInternal.cpp
++++ b/tests/config/lua/LuaBindingsInternal.cpp
+@@ -354,6 +354,11 @@ TEST_F(CConfigLuaDispatchers, enforcesFactoryArgumentLimits) {
+         {"send_key_state", "{ mods = 'SUPER', key = 'Q', state = 'down' }"},
+         {"send_click", "{ button = 272, x = 10, y = 20 }"},
+         {"send_click", "{ x = 10, y = 20 }"},
++        {"open_behind", "{ seconds = 60 }"},
++        {"open_behind", "{ seconds = 60, process_seconds = 0 }"},
++        {"open_behind", "{ seconds = 60, window = 'address:0x10', by = 3, pid = 100 }"},
++        {"open_behind", "{ seconds = 0, by = 3 }"},
++        {"open_behind", "{ seconds = 0 }"},
+         {"layout", "'test'"},
+         {"dpms", "{}"},
+         {"event", "'test'"},
+@@ -383,6 +388,16 @@ TEST_F(CConfigLuaDispatchers, enforcesFactoryArgumentLimits) {
+     }
+ }
+ 
++TEST_F(CConfigLuaDispatchers, openBehindRefusesWrongFields) {
++    for (const auto* args : {"{}", "{ seconds = 0 / 0 }", "{ seconds = -1 }", "{ seconds = {} }", "{ seconds = 60, process_seconds = {} }",
++                             "{ seconds = 60, process_seconds = 0 / 0 }", "{ seconds = 60, window = {} }", "{ seconds = 60, by = 'x' }", "{ seconds = 60, pid = -2 }", "{ seconds = 0, window = 'address:0x10' }"}) {
++        SCOPED_TRACE(args);
++        const auto result = m_manager->eval(std::format("assert(type(hl.dsp.open_behind({})) == 'userdata')", args));
++        EXPECT_TRUE(result.has_value());
++        EXPECT_EQ(lua_gettop(m_lua), 0);
++    }
++}
++
+ TEST_F(CConfigLuaDispatchers, preservesOptionalFactoryArguments) {
+     const auto result = m_manager->eval(R"(
+         local factories = {
+-- 
+2.47.3
+

@@ -1,0 +1,587 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: lutrarutra <lutrarutra@pm.me>
+Date: Thu, 24 Dec 2026 14:00:00 +0100
+Subject: [PATCH] cursor: the hand over what another program says is clicked
+
+Most applications ask for the plain arrow over their buttons. A program that
+reads the accessibility tree knows what is there, but can't change the shape:
+it is the client's.
+
+With hl.dsp.cursor.hand({ on = true }) such a program says that it answers.
+Where the client under the pointer asks for the default shape, the event
+underpointer>>window,serial,popup,x,y then asks what is there, in the window's
+coordinates, and what the client drew anew around the pointer since that came
+follows as further boxes: a control that shows that the pointer is in it. That is
+where it is for certain, which not every toolkit's tree tells.
+hl.dsp.cursor.hand({ serial = 7, x = 10, y = 20, w = 30, h = 40 }) answers with the
+control's place, and without one that there is none; rest = true, that this
+surface has nothing to tell for the next 10 seconds.
+
+It is asked once the pointer slows down or stands, 30 ms apart at least, and not
+while a button is held, something is dragged, a client has the pointer locked
+or the session is locked. While the pointer stands it is asked again when
+something is drawn in the control, a few times and ever less often, and after
+scrolling. Without answers it stops asking.
+
+The hand is an override of the lowest priority. It ends here, without waiting for
+anyone, as soon as the pointer leaves the place or the surface, the client asks
+for any other shape, or something scrolls. A click by send_click leaves it alone.
+
+hyprctl -j version tells of it in "flags", as "hand on request".
+---
+--- a/src/config/lua/bindings/LuaBindingsDispatchers.cpp
++++ b/src/config/lua/bindings/LuaBindingsDispatchers.cpp
+@@ -15,6 +15,7 @@
+ #include "../../../workspace/WorkspaceUtils.hpp"
+ #include "../../../desktop/rule/windowRule/WindowRule.hpp"
+ #include "../../../keybinds/Resolver.hpp"
++#include "../../../pointer/cursor/HandHint.hpp"
+ 
+ using namespace Config;
+ using namespace Config::Lua;
+@@ -97,6 +98,46 @@
+     return 1;
+ }
+ 
++static int dsp_cursorHand(lua_State* L) {
++    const auto& HINT = Pointer::Cursor::handHint();
++
++    if (lua_isboolean(L, lua_upvalueindex(1))) {
++        HINT->setOn(lua_toboolean(L, lua_upvalueindex(1)));
++        return Internal::checkResult(L, {});
++    }
++
++    std::optional<CBox> box;
++    if (!lua_isnil(L, lua_upvalueindex(3)))
++        box = CBox{lua_tonumber(L, lua_upvalueindex(3)), lua_tonumber(L, lua_upvalueindex(4)), lua_tonumber(L, lua_upvalueindex(5)), lua_tonumber(L, lua_upvalueindex(6))};
++
++    if (!HINT->answer(sc<uint32_t>(lua_tonumber(L, lua_upvalueindex(1))), box, lua_toboolean(L, lua_upvalueindex(2))))
++        return Internal::dispatcherError(L, "cursor.hand: not asked for", WARN, C_NOTFOUND);
++
++    return Internal::checkResult(L, {});
++}
++
++static int hlCursorHand(lua_State* L) {
++    if (!lua_istable(L, 1))
++        return Internal::configError(L, "hl.cursor.hand: expected a table { on } or { serial, x?, y?, w?, h?, rest? }");
++
++    if (const auto on = Internal::tableOptBool(L, 1, "on"); on) {
++        lua_pushboolean(L, *on);
++        lua_pushcclosure(L, dsp_cursorHand, 1);
++        return 1;
++    }
++
++    lua_pushnumber(L, Internal::requireTableFieldNum(L, 1, "serial", "hl.cursor.hand"));
++    lua_pushboolean(L, Internal::tableOptBool(L, 1, "rest").value_or(false));
++    for (const auto* field : {"x", "y", "w", "h"}) {
++        if (Internal::tableOptNum(L, 1, "w"))
++            lua_pushnumber(L, Internal::requireTableFieldNum(L, 1, field, "hl.cursor.hand"));
++        else
++            lua_pushnil(L);
++    }
++    lua_pushcclosure(L, dsp_cursorHand, 6);
++    return 1;
++}
++
+ static int hlGroupToggle(lua_State* L) {
+     Internal::pushWindowUpval(L, 1);
+     lua_pushcclosure(L, dsp_toggleGroup, 1);
+@@ -1425,6 +1466,7 @@
+         lua_newtable(L);
+         Internal::setDispatcherFn(L, "move_to_corner", hlCursorMoveToCorner, 1);
+         Internal::setDispatcherFn(L, "move", hlCursorMove, 1);
++        Internal::setDispatcherFn(L, "hand", hlCursorHand, 1);
+         lua_setfield(L, -2, "cursor");
+ 
+         lua_newtable(L);
+--- a/src/helpers/SystemInfo.cpp
++++ b/src/helpers/SystemInfo.cpp
+@@ -140,6 +140,8 @@
+         result += "\"popup grabs need focus\",";
+         // For programs that click in a window without the user's pointer, with hl.dsp.send_click.
+         result += "\"clicks in windows\",";
++        // For a program that tells what can be clicked under the pointer, with hl.dsp.cursor.hand.
++        result += "\"hand on request\",";
+         // For programs that work in a window without the user, with hl.dsp.open_behind.
+         result += "\"opens behind\",";
+ 
+--- a/src/managers/SeatManager.cpp
++++ b/src/managers/SeatManager.cpp
+@@ -12,6 +12,7 @@
+ #include "../devices/IKeyboard.hpp"
+ #include "../desktop/view/LayerSurface.hpp"
+ #include "../managers/input/InputManager.hpp"
++#include "../pointer/cursor/HandHint.hpp"
+ #include "../state/MonitorState.hpp"
+ #include "../helpers/time/Time.hpp"
+ #include "devices/IHID.hpp"
+@@ -438,6 +439,7 @@
+     }
+ 
+     m_lastLocalCoords = local;
++    Pointer::Cursor::handHint()->onMotion(local);
+ }
+ 
+ void CSeatManager::sendPointerButton(uint32_t timeMs, uint32_t key, wl_pointer_button_state state_) {
+@@ -462,6 +464,9 @@
+     const auto LASTLOCAL = m_lastLocalCoords;
+     const auto TIME      = sc<uint32_t>(Time::millis(Time::steadyNow()));
+ 
++    // the user's pointer stays where it is, and what it looks like
++    Pointer::Cursor::handHint()->m_lent = true;
++
+     setPointerFocus(surf, local);
+ 
+     const bool CLICKS = surf && m_state.pointerFocus == surf && m_state.pointerFocusResource;
+@@ -484,6 +489,8 @@
+     sendPointerFrame();
+     m_lastLocalCoords = LASTLOCAL;
+ 
++    Pointer::Cursor::handHint()->m_lent = false;
++
+     return CLICKS;
+ }
+ 
+--- a/src/managers/input/InputManager.cpp
++++ b/src/managers/input/InputManager.cpp
+@@ -59,6 +59,7 @@
+ #include "../../render/Renderer.hpp"
+ #include "trackpad/TrackpadGestures.hpp"
+ #include "../../pointer/cursor/CursorShapeOverrideController.hpp"
++#include "../../pointer/cursor/HandHint.hpp"
+ 
+ #include <aquamarine/input/Input.hpp>
+ #include <hyprutils/string/VarList.hpp>
+@@ -81,6 +82,8 @@
+         m_cursorSurfaceInfo.name     = event.shapeName;
+         m_cursorSurfaceInfo.hidden   = false;
+ 
++        Pointer::Cursor::handHint()->onClientShape(m_cursorSurfaceInfo.name);
++
+         if (!cursorImageUnlocked())
+             return;
+ 
+@@ -754,6 +757,8 @@
+         std::erase_if(m_currentlyHeldButtons, [&](const auto& held) { return held.button == e.button && held.pointer.lock() == mouse; });
+     }
+ 
++    Pointer::Cursor::handHint()->onButton(e.state == WL_POINTER_BUTTON_STATE_PRESSED);
++
+     switch (m_clickBehavior) {
+         case CLICKMODE_DEFAULT: processMouseDownNormal(e, mouse); break;
+         case CLICKMODE_KILL: processMouseDownKill(e); break;
+@@ -804,6 +809,8 @@
+ 
+     m_cursorSurfaceInfo.name = "";
+ 
++    Pointer::Cursor::handHint()->onClientShape("");
++
+     if (!cursorImageUnlocked())
+         return;
+ 
+--- /dev/null
++++ b/src/pointer/cursor/HandHint.cpp
+@@ -0,0 +1,275 @@
++#include "HandHint.hpp"
++#include "CursorShapeOverrideController.hpp"
++
++#include "../../desktop/state/ViewState.hpp"
++#include "../../desktop/view/window/Window.hpp"
++#include "../../event/EventBus.hpp"
++#include "../../ipc/s2/S2.hpp"
++#include "../../managers/SeatManager.hpp"
++#include "../../managers/eventLoop/EventLoopManager.hpp"
++#include "../../managers/eventLoop/EventLoopTimer.hpp"
++#include "../../managers/input/InputManager.hpp"
++#include "../../protocols/core/Compositor.hpp"
++#include "../../protocols/core/DataDevice.hpp"
++
++#include <algorithm>
++#include <cmath>
++#include <format>
++
++using namespace Pointer::Cursor;
++using namespace std::chrono_literals;
++
++// not more often than this
++static constexpr auto ASK_EVERY = 30ms;
++// how long the pointer has to stand still where it was too fast to be asked about
++static constexpr auto STANDS = 20ms;
++// layout pixels a millisecond
++static constexpr double SLOW = 0.8;
++// what a hover draws in the control itself takes about that long
++static constexpr auto HOVER_DRAWS = 350ms;
++static constexpr auto SCROLLED    = 120ms;
++// how often it is asked while the pointer stands still. The time between grows, so that is about 6 s
++static constexpr int MOST_STILL = 6;
++// nobody answers
++static constexpr uint32_t MOST_UNANSWERED = 40;
++static constexpr size_t   MOST_DRAWN      = 4;
++// a surface whose program tells nothing
++static constexpr auto RESTS = 10s;
++
++UP<CHandHint>& Pointer::Cursor::handHint() {
++    static auto HINT = makeUnique<CHandHint>();
++    return HINT;
++}
++
++CHandHint::CHandHint() {
++    m_timer = makeShared<CEventLoopTimer>(std::nullopt, [this](SP<CEventLoopTimer> self, void* data) { ask(); }, nullptr);
++    g_pEventLoopManager->addTimer(m_timer);
++
++    m_listeners.focus = g_pSeatManager->m_events.pointerFocusChange.listen([this] { onFocus(); });
++    m_listeners.axis  = Event::bus()->m_events.input.mouse.axis.listen([this](const auto& e, Event::SCallbackInfo& info) { onAxis(); });
++}
++
++void CHandHint::setOn(bool on) {
++    m_on       = on;
++    m_restsUntil = {};
++    m_answered = m_serial;
++    m_stale    = m_serial;
++
++    if (!on) {
++        drop();
++        m_timer->updateTimeout(std::nullopt);
++        return;
++    }
++
++    onFocus();
++    askIn(STANDS);
++}
++
++bool CHandHint::askable() const {
++    return m_on && Time::steadyNow() >= m_restsUntil && m_surface && g_pSeatManager->m_state.pointerFocus == m_surface && (m_shape == "default" || m_shape == "left_ptr") &&
++        !g_pInputManager->hasHeldButtons() && !g_pInputManager->pointerConstraints().nativeActive() && !g_pInputManager->isLocked() && !(PROTO::data && PROTO::data->dndActive());
++}
++
++PHLWINDOW CHandHint::windowUnder() const {
++    // it lies over the windows, and one of its client's may be below
++    if (Desktop::viewState()->query().type(Desktop::View::VIEW_TYPE_LAYER_SURFACE).surface(m_surface.lock()).runLayer())
++        return nullptr;
++
++    const auto WINDOW = Desktop::viewState()->hitTest().windowAt(g_pInputManager->getMouseCoordsInternal(),
++                                                                 Desktop::View::RESERVED_EXTENTS | Desktop::View::INPUT_EXTENTS | Desktop::View::ALLOW_FLOATING);
++
++    if (!WINDOW || WINDOW->backend().isX11() || !WINDOW->wlSurface()->resource() || WINDOW->wlSurface()->resource()->client() != m_surface->client())
++        return nullptr;
++
++    return WINDOW;
++}
++
++void CHandHint::ask() {
++    if (!askable())
++        return;
++
++    if (++m_stillAsked > MOST_STILL) {
++        // what is drawn there keeps changing, and where the control is now isn't known
++        drop();
++        return;
++    }
++
++    if (m_serial - m_answered >= MOST_UNANSWERED) {
++        setOn(false);
++        return;
++    }
++
++    const auto WINDOW = windowUnder();
++    if (!WINDOW) {
++        drop();
++        return;
++    }
++
++    const auto AT = g_pInputManager->getMouseCoordsInternal() - WINDOW->position(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
++
++    m_offset  = m_local - AT;
++    m_askedAt = Time::steadyNow();
++
++    const bool  POPUP = WINDOW->hasPopupAt(g_pInputManager->getMouseCoordsInternal());
++    std::string data  = std::format("{:x},{},{},{:.0f},{:.0f}", rc<uintptr_t>(WINDOW.get()), ++m_serial, POPUP ? 1 : 0, std::floor(AT.x), std::floor(AT.y));
++
++    for (const auto& b : m_drawn)
++        data += std::format(",{:.0f},{:.0f},{:.0f},{:.0f}", b.x - m_offset.x, b.y - m_offset.y, b.w, b.h);
++
++    IPC::Socket2::sock()->postEvent({.event = "underpointer", .data = data});
++}
++
++bool CHandHint::answer(uint32_t serial, const std::optional<CBox>& box, bool rest) {
++    // they may wrap around
++    if (!m_on || serial - m_stale - 1 >= m_serial - m_stale)
++        return false;
++
++    const bool NEWEST = serial == m_serial;
++    m_answered        = serial;
++
++    if (rest && NEWEST)
++        m_restsUntil = Time::steadyNow() + RESTS;
++
++    if (box && askable()) {
++        const auto HAND = box->copy().translate(m_offset);
++        if (HAND.containsPoint(m_local)) {
++            // asked again, it is there still
++            if (!m_hand)
++                m_handAt = Time::steadyNow();
++            m_hand = HAND;
++            overrideController->setOverride("pointer", CURSOR_OVERRIDE_UNKNOWN);
++            return true;
++        }
++    }
++
++    if (NEWEST)
++        drop();
++
++    return true;
++}
++
++void CHandHint::drop() {
++    m_hand.reset();
++    overrideController->unsetOverride(CURSOR_OVERRIDE_UNKNOWN);
++}
++
++void CHandHint::forget() {
++    drop();
++    m_drawn.clear();
++    m_stale      = m_serial;
++    m_stillAsked = 0;
++}
++
++void CHandHint::askIn(Time::steady_dur in) {
++    m_timer->updateTimeout(std::max(in, std::chrono::duration_cast<Time::steady_dur>(m_askedAt + ASK_EVERY - Time::steadyNow())));
++}
++
++void CHandHint::onFocus() {
++    if (m_lent || m_surface == g_pSeatManager->m_state.pointerFocus)
++        return;
++
++    forget();
++    m_surface = g_pSeatManager->m_state.pointerFocus;
++    m_local   = {-1, -1};
++    m_restsUntil = {};
++}
++
++void CHandHint::onMotion(const Vector2D& local) {
++    if (!m_on || m_lent || local == m_local)
++        return;
++
++    m_local      = local;
++    m_stillAsked = 0;
++    std::erase_if(m_drawn, [&](const auto& b) { return !b.containsPoint(local); });
++
++    if (m_hand && !m_hand->containsPoint(local))
++        drop();
++
++    const auto   NOW   = Time::steadyNow();
++    const auto   MOUSE = g_pInputManager->getMouseCoordsInternal();
++    const double MS    = std::chrono::duration<double, std::milli>(NOW - m_sampleAt).count();
++    if (MS >= 8) {
++        m_speed    = MOUSE.distance(m_sample) / MS;
++        m_sampleAt = NOW;
++        m_sample   = MOUSE;
++    }
++
++    if (m_hand || !askable())
++        return;
++
++    if (m_speed > SLOW)
++        askIn(STANDS);
++    else if (NOW - m_askedAt >= ASK_EVERY) {
++        m_timer->updateTimeout(std::nullopt);
++        ask();
++    } else
++        askIn(0ms);
++}
++
++void CHandHint::onClientShape(const std::string& name) {
++    if (m_lent)
++        return;
++
++    m_shape = name;
++
++    if (!m_on)
++        return;
++
++    if (name != "default" && name != "left_ptr")
++        drop();
++    else if (!m_hand)
++        askIn(STANDS);
++}
++
++void CHandHint::onDamage(CWLSurfaceResource* surface, const CBox& damage, bool inBuffer) {
++    if (!m_on || surface != m_surface.get() || !askable())
++        return;
++
++    CBox        box  = damage;
++    const auto& SIZE = surface->m_current.size;
++    if (inBuffer) {
++        const auto& BUFFER = surface->m_current.bufferSize;
++        if (surface->m_current.transform != WL_OUTPUT_TRANSFORM_NORMAL || BUFFER.x <= 0 || BUFFER.y <= 0)
++            return;
++        box.scale(SIZE / BUFFER);
++    }
++
++    const auto NOW = Time::steadyNow();
++
++    // the pointer came into something that shows it
++    const bool SHOWS = box.containsPoint(m_local) && box.w * box.h * 2 <= SIZE.x * SIZE.y && std::ranges::find(m_drawn, box) == m_drawn.end();
++    if (SHOWS) {
++        m_drawn.emplace_back(box);
++        std::ranges::sort(m_drawn, [](const auto& a, const auto& b) { return a.w * a.h < b.w * b.h; });
++        if (m_drawn.size() > MOST_DRAWN)
++            m_drawn.pop_back();
++    }
++
++    if (m_hand && m_hand->overlaps(box)) {
++        // it may be gone, or somewhere else. Asked in growing times while that goes on
++        if (!m_timer->armed()) {
++            const auto DRAWS = m_handAt + HOVER_DRAWS - NOW;
++            askIn(DRAWS > 0ms ? DRAWS : std::chrono::duration_cast<Time::steady_dur>(100ms * (1 << m_stillAsked)));
++        }
++        return;
++    }
++
++    if (SHOWS && (m_speed <= SLOW || NOW - m_sampleAt > STANDS))
++        askIn(0ms);
++}
++
++void CHandHint::onButton(bool pressed) {
++    if (!m_on || pressed)
++        return;
++
++    m_stillAsked = 0;
++    askIn(ASK_EVERY * 2);
++}
++
++void CHandHint::onAxis() {
++    if (!m_on)
++        return;
++
++    forget();
++    askIn(SCROLLED);
++}
+--- /dev/null
++++ b/src/pointer/cursor/HandHint.hpp
+@@ -0,0 +1,82 @@
++#pragma once
++
++#include "../../desktop/DesktopTypes.hpp"
++#include "../../helpers/math/Math.hpp"
++#include "../../helpers/memory/Memory.hpp"
++#include "../../helpers/signal/Signal.hpp"
++#include "../../helpers/time/Time.hpp"
++
++#include <optional>
++#include <string>
++#include <vector>
++
++class CEventLoopTimer;
++class CWLSurfaceResource;
++
++namespace Pointer::Cursor {
++    // The hand over what can be clicked, where a client asks for the plain arrow. Another program knows what is there
++    // (from the accessibility tree): it is asked with an event once the pointer slows down, and answers with the place
++    // of the control. All that ends the hand is done here, without waiting for anyone.
++    class CHandHint {
++      public:
++        CHandHint();
++        ~CHandHint() = default;
++
++        // whether somebody answers. It ends by itself when nobody does
++        void setOn(bool on);
++        // what is under the pointer, in the window's coordinates: a control, or nothing. With rest this surface isn't asked about for a while
++        bool answer(uint32_t serial, const std::optional<CBox>& box, bool rest);
++
++        // the pointer is there in the surface that has it
++        void onMotion(const Vector2D& local);
++        // the client asked for this shape, or, if empty, for a picture of its own or none
++        void onClientShape(const std::string& name);
++        // what a client says it drew anew
++        void onDamage(CWLSurfaceResource* surface, const CBox& box, bool inBuffer);
++        void onButton(bool pressed);
++
++        // while the pointer is lent to another surface for a click
++        bool m_lent = false;
++
++      private:
++        bool      askable() const;
++        PHLWINDOW windowUnder() const;
++        void      onFocus();
++        void      onAxis();
++        void      ask();
++        void      drop();
++        void      askIn(Time::steady_dur in);
++        void      forget();
++
++        bool                   m_on = false;
++        std::string            m_shape;
++        WP<CWLSurfaceResource> m_surface;
++
++        // in the surface
++        Vector2D m_local;
++        // in the surface, those with the pointer in them that were drawn anew since it came
++        std::vector<CBox>   m_drawn;
++        std::optional<CBox> m_hand;
++
++        uint32_t        m_serial = 0;
++        // answers up to this one are of what is gone
++        uint32_t        m_stale      = 0;
++        uint32_t        m_answered   = 0;
++        int             m_stillAsked = 0;
++        // from the window's coordinates to the surface's, as it was last asked
++        Vector2D        m_offset;
++
++        Time::steady_tp m_askedAt, m_handAt, m_sampleAt, m_restsUntil;
++        Vector2D        m_sample;
++        double          m_speed = 0;
++
++        SP<CEventLoopTimer> m_timer;
++
++        struct {
++            CHyprSignalListener focus;
++            CHyprSignalListener axis;
++        } m_listeners;
++    };
++
++    UP<CHandHint>& handHint();
++};
+--- a/src/protocols/core/Compositor.cpp
++++ b/src/protocols/core/Compositor.cpp
+@@ -17,6 +17,7 @@
+ #include "../../managers/eventLoop/EventLoopManager.hpp"
+ #include "../../state/MonitorState.hpp"
+ #include "protocols/types/SurfaceRole.hpp"
++#include "pointer/cursor/HandHint.hpp"
+ #include "render/Texture.hpp"
+ #include <cstring>
+ 
+@@ -220,12 +221,16 @@
+     });
+ 
+     m_resource->setDamage([this](CWlSurface* r, int32_t x, int32_t y, int32_t w, int32_t h) {
+-        if (addSafeDamage(m_pending.damage, x, y, w, h))
++        if (addSafeDamage(m_pending.damage, x, y, w, h)) {
+             m_pending.updated.bits.damage = true;
++            Pointer::Cursor::handHint()->onDamage(this, CBox{x, y, w, h}, false);
++        }
+     });
+     m_resource->setDamageBuffer([this](CWlSurface* r, int32_t x, int32_t y, int32_t w, int32_t h) {
+-        if (addSafeDamage(m_pending.bufferDamage, x, y, w, h))
++        if (addSafeDamage(m_pending.bufferDamage, x, y, w, h)) {
+             m_pending.updated.bits.damage = true;
++            Pointer::Cursor::handHint()->onDamage(this, CBox{x, y, w, h}, true);
++        }
+     });
+ 
+     m_resource->setSetBufferScale([this](CWlSurface* r, int32_t scale) {
+--- a/tests/config/lua/LuaBindingsInternal.cpp
++++ b/tests/config/lua/LuaBindingsInternal.cpp
+@@ -354,6 +354,9 @@
+         {"send_key_state", "{ mods = 'SUPER', key = 'Q', state = 'down' }"},
+         {"send_click", "{ button = 272, x = 10, y = 20 }"},
+         {"send_click", "{ x = 10, y = 20 }"},
++        {"cursor.hand", "{ on = true }"},
++        {"cursor.hand", "{ serial = 1, rest = true }"},
++        {"cursor.hand", "{ serial = 1, x = 10, y = 20, w = 30, h = 40 }"},
+         {"open_behind", "{ seconds = 60 }"},
+         {"open_behind", "{ seconds = 60, process_seconds = 0 }"},
+         {"open_behind", "{ seconds = 60, window = 'address:0x10', by = 3, pid = 100 }"},
+-- 
+2.47.3

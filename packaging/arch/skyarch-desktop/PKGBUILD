@@ -1,0 +1,154 @@
+# Maintainer: the skyarch contributors <https://skyarch.ai>
+#
+# What makes an Arch Linux system a skyarch one, on top of skyarch-git (the agent and its shell)
+# and hyprland-skyarch:
+#
+#   skyarch-config     the defaults: Hyprland's configuration, the login screen, kitty, Firefox,
+#                      which services run
+#   skyarch-desktop    the meta-package: everything a skyarch system has
+#   skyarch-hw-vmware  only for a VMware virtual machine
+#
+# SKYARCH_GIT builds from another clone and SKYARCH_COMMIT one commit, as in skyarch-git.
+
+pkgbase=skyarch-desktop
+pkgname=(skyarch-config skyarch-desktop skyarch-hw-vmware)
+pkgver=0.0.1.r0.g0000000
+pkgrel=1
+arch=(x86_64 aarch64)
+url="https://skyarch.ai"
+license=(MIT)
+makedepends=(git)
+_git=${SKYARCH_GIT:-https://github.com/lutrarutra/skyarch.git}
+[[ $_git == /* ]] && _git=file://$_git
+source=("skyarch::git+$_git${SKYARCH_COMMIT:+#commit=$SKYARCH_COMMIT}")
+sha256sums=(SKIP)
+
+pkgver() {
+  cd skyarch
+  bash packaging/version.sh
+}
+
+package_skyarch-config() {
+  pkgdesc="skyarch's defaults: Hyprland, login screen, terminal, browser, services"
+  arch=(any)
+  # Of this version: some of the files here were skyarch-git's before, and pacman refuses a file that two
+  # packages have.
+  depends=("skyarch>=$pkgver" hyprland kitty firefox ttc-iosevka greetd greetd-tuigreet gnome-keyring
+           networkmanager bluez power-profiles-daemon glib2 systemd
+           # Commands that hyprland.lua's key bindings run.
+           wireplumber brightnessctl playerctl xdg-utils xdg-terminal-exec)
+  backup=(etc/xdg/hypr/hyprland.lua
+          etc/xdg/kitty/{kitty,dark-theme.auto,light-theme.auto,no-preference-theme.auto}.conf
+          etc/xdg/kitty/shell.py
+          etc/greetd/skyarch.toml
+          etc/pam.d/skyarch-login
+          etc/pacman.d/skyarch.conf
+          etc/firefox/policies/policies.json)
+  install=skyarch-config.install
+  cd skyarch/config
+
+  # Hyprland's configuration, for every account without its own.
+  install -Dm644 hypr/hyprland.lua "$pkgdir/etc/xdg/hypr/hyprland.lua"
+
+  # The login screen: greetd with skyarch's own, tuigreet where that can't come up, and the login password opens the
+  # keyring. The script is here and not with the programs: it has to come and go with the line that names it.
+  install -Dm644 greetd/skyarch.toml "$pkgdir/etc/greetd/skyarch.toml"
+  install -Dm755 login/login "$pkgdir/usr/lib/skyarch/login"
+  install -Dm644 login/hyprland.lua "$pkgdir/usr/share/skyarch/login/hyprland.lua"
+  install -Dm644 pam/skyarch-login "$pkgdir/etc/pam.d/skyarch-login"
+  install -Dm644 systemd/greetd.service.d/10-skyarch.conf \
+    "$pkgdir/usr/lib/systemd/system/greetd.service.d/10-skyarch.conf"
+  # The text consoles, and so the login screen, take UTF-8 in every language.
+  install -Dm644 systemd/systemd-vconsole-setup.service.d/10-skyarch.conf \
+    "$pkgdir/usr/lib/systemd/system/systemd-vconsole-setup.service.d/10-skyarch.conf"
+  # And no messages of the kernel over it.
+  install -Dm644 sysctl/80-skyarch.conf "$pkgdir/usr/lib/sysctl.d/80-skyarch.conf"
+  install -Dm644 systemd/system-preset/80-skyarch.preset \
+    "$pkgdir/usr/lib/systemd/system-preset/80-skyarch.preset"
+  install -Dm644 tmpfiles/skyarch.conf "$pkgdir/usr/lib/tmpfiles.d/skyarch.conf"
+  install -Dm644 os-release "$pkgdir/usr/share/skyarch/os-release"
+
+  # kitty's settings, for every account without its own: the agent reads kitty over its socket.
+  install -Dm644 -t "$pkgdir/etc/xdg/kitty" kitty/*.conf kitty/shell.py
+  # zsh's settings, which kitty's shell.py names: only a zsh that kitty starts has them.
+  install -Dm755 zsh/zsh "$pkgdir/usr/share/skyarch/zsh/zsh"
+  install -Dm644 -t "$pkgdir/usr/share/skyarch/zsh" zsh/.zshenv zsh/.zshrc zsh/*.zsh
+  # The coding agents skyarch installed, by their names in every login's PATH.
+  install -Dm644 profile.d/skyarch-agents.sh "$pkgdir/etc/profile.d/skyarch-agents.sh"
+  # The default terminal and applications in a Hyprland session; the user's own come first.
+  install -Dm644 xdg-terminal-exec/hyprland-xdg-terminals.list \
+    "$pkgdir/usr/share/xdg-terminal-exec/hyprland-xdg-terminals.list"
+  install -Dm644 applications/hyprland-mimeapps.list \
+    "$pkgdir/usr/share/applications/hyprland-mimeapps.list"
+  install -Dm644 firefox/policies.json "$pkgdir/etc/firefox/policies/policies.json"
+  # GSettings defaults (dark by default); glib2's pacman hook compiles the schemas.
+  install -Dm644 glib-2.0/90_skyarch.gschema.override \
+    "$pkgdir/usr/share/glib-2.0/schemas/90_skyarch.gschema.override"
+
+  # Chromium's and Electron's flag files, put in each home folder at login. Not /etc/skel: that
+  # reaches only accounts made after this package, and archinstall makes the first one before.
+  # systemd has the user unit for it but no preset turns it on.
+  install -Dm644 accessibility-flags.conf "$pkgdir/usr/share/skyarch/accessibility-flags.conf"
+  install -Dm644 user-tmpfiles/skyarch.conf "$pkgdir/usr/share/user-tmpfiles.d/skyarch.conf"
+  install -dm755 "$pkgdir/usr/lib/systemd/user/basic.target.wants"
+  ln -s ../systemd-tmpfiles-setup.service \
+    "$pkgdir/usr/lib/systemd/user/basic.target.wants/systemd-tmpfiles-setup.service"
+
+  # Where skyarch's own packages come from, once there is a public repository.
+  install -Dm644 pacman/skyarch.conf "$pkgdir/etc/pacman.d/skyarch.conf"
+  install -Dm644 ../LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
+
+package_skyarch-desktop() {
+  pkgdesc="A complete skyarch system: the agent, its shell, Hyprland and the apps it starts with"
+  # Hyprland's patches as skyarchd needs them: windows that open behind the user's (pkgrel 9), the hand over
+  # what can be clicked (pkgrel 10), and as its shell does: where a dragged window would go (pkgrel 11).
+  depends=("skyarch-config=$pkgver-$pkgrel" skyarch "hyprland-skyarch>=0.57.2-11"
+           xdg-desktop-portal-hyprland xdg-desktop-portal-gtk polkit
+           greetd greetd-tuigreet gnome-keyring at-spi2-core
+           kitty firefox nautilus xdg-user-dirs xdg-utils xdg-terminal-exec
+           # The shell in kitty. Without it kitty starts the login shell.
+           zsh zsh-syntax-highlighting zsh-autosuggestions
+           # The clipboard for programs in a terminal: editors, and coding agents that take pictures.
+           wl-clipboard
+           # Pictures, videos, text, sums, what fills the disk and what keeps the computer busy.
+           loupe celluloid gnome-text-editor gnome-calculator baobab resources
+           ttc-iosevka inter-font noto-fonts noto-fonts-emoji
+           pipewire pipewire-alsa pipewire-pulse wireplumber
+           networkmanager bluez power-profiles-daemon upower brightnessctl playerctl
+           mesa)
+  # Vulkan needs the driver of the machine's GPU: AMD's and Intel's are here, others below. What runs local
+  # models isn't brought along, as most people run none: Settings, Local model, installs it for who does. Arch
+  # Linux ARM has neither package: there they come from our repository, once there is one.
+  # Disks, for partitions and drives, isn't brought to a Mac: it lists macOS's and Apple's own partitions
+  # beside Linux's, and without some of them the Mac doesn't start.
+  depends_x86_64=(vulkan-radeon vulkan-intel gnome-disk-utility)
+  # The key of skyarch's own packages, once there is one: so a new one reaches everybody before the old one ends.
+  [[ ! -e $srcdir/skyarch/packaging/arch/skyarch-keyring/skyarch.gpg ]] || depends+=(skyarch-keyring)
+  optdepends=("llama-cpp: local models (Settings, Local model, installs it)"
+              "ggml-vulkan: local models on the GPU (installed with it)"
+              "noto-fonts-cjk: Chinese, Japanese and Korean text (313 MB)"
+              "nvidia-utils: Vulkan on NVIDIA GPUs, for local models"
+              "vulkan-asahi: Vulkan on Apple GPUs, for local models"
+              "skyarch-hw-vmware: when this is a VMware virtual machine"
+              "skyarch-hw-asahi: when this is an Apple Silicon Mac")
+}
+
+package_skyarch-hw-vmware() {
+  pkgdesc="What a skyarch system needs inside a VMware virtual machine"
+  arch=(any)
+  depends=(skyarch-config open-vm-tools systemd)
+  provides=(skyarch-hw)
+  conflicts=(skyarch-hw)  # one kind of hardware at a time: they all bring hardware.lua
+  install=skyarch-hw-vmware.install
+  cd skyarch/config/vmware
+  install -Dm644 hardware.lua "$pkgdir/usr/share/skyarch/hypr/hardware.lua"
+  install -Dm644 81-skyarch-vmware.preset \
+    "$pkgdir/usr/lib/systemd/system-preset/81-skyarch-vmware.preset"
+  install -Dm644 skyarch-vmware-graphics.service \
+    "$pkgdir/usr/lib/systemd/user/skyarch-vmware-graphics.service"
+  install -dm755 "$pkgdir/usr/lib/systemd/user/basic.target.wants"
+  ln -s ../skyarch-vmware-graphics.service \
+    "$pkgdir/usr/lib/systemd/user/basic.target.wants/skyarch-vmware-graphics.service"
+  install -Dm644 ../../LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

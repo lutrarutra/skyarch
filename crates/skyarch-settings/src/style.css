@@ -1,0 +1,104 @@
+/* What the pages have beyond the kit (skyarch-ui). The shell, which shows some of it, has it too. */
+
+/* The effort: Auto, or the model's levels, a step each. */
+.agent-details .effort-control {
+  margin-top: 6px;
+}
+
+.effort-control .decides {
+  margin-top: 6px;
+}
+
+.effort-control .heading {
+  margin-top: 0;
+}
+
+/* What an agent has used (usage/widget.rs), at its row and as a line in the shell's picker: a label and
+   a figure over the kit's bar. The figures and words say what the colours do. */
+.usage-heading {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 9pt;
+  font-weight: 600;
+}
+
+.usage-row,
+.usage-label {
+  color: var(--ink);
+  font-size: 9.75pt;
+}
+
+.usage-value {
+  font-size: 9.75pt;
+  font-weight: 500;
+  font-feature-settings: "tnum";
+}
+
+.usage-detail {
+  color: var(--muted);
+  font-size: 9pt;
+}
+
+.usage-detail.failed {
+  color: var(--destructive);
+}
+
+.usage-row.near .usage-value {
+  color: var(--needs-text);
+}
+
+.usage-row.near progressbar > trough > progress {
+  background: var(--needs-dot);
+}
+
+.usage-row.reached .usage-value {
+  color: var(--destructive);
+}
+
+.usage-row.reached progressbar > trough > progress {
+  background: var(--destructive);
+}
+
+/* Read long ago: it may be otherwise by now. */
+.usage-row.old .usage-value {
+  color: var(--muted);
+}
+
+.usage-row.old progressbar > trough > progress {
+  background: var(--off);
+}
+
+/* What folds out under an agent's row, and a repository's sizes. */
+.agent-details {
+  padding: 2px 12px 14px 42px;
+}
+
+.sizes {
+  padding: 4px 0 4px 16px;
+}
+
+.sizes > .ui-muted {
+  padding: 8px 12px 4px;
+}
+
+/* What an update brings (updates.rs), unfolded: a name and its versions a line. */
+.update-items {
+  padding: 2px 14px 12px 40px;
+  border-spacing: 4px 16px;
+  font-size: 9.75pt;
+}
+
+/* A drawn icon that isn't in use yet (icon_drafts.rs), on the desktop's light and dark ground, whichever is on. */
+.icon-on-light,
+.icon-on-dark {
+  padding: 6px;
+  border-radius: 8px;
+}
+
+.icon-on-light {
+  background: #f4f4f5;
+}
+
+.icon-on-dark {
+  background: #18181b;
+}

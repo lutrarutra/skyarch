@@ -1,0 +1,360 @@
+From 3d95e418a9b4a4b157ea5cd37f7beba0faf1463f Mon Sep 17 00:00:00 2001
+From: lutrarutra <lutrarutra@pm.me>
+Date: Tue, 22 Dec 2026 09:52:32 +0100
+Subject: [PATCH] dispatchers: send_click clicks in a window without the user's
+ pointer
+
+send_shortcut gives a key to a window that isn't in front and leaves the
+focus alone. It takes mouse buttons too, but always clicks at 1,1 of the
+window. A program that has to click somewhere in a window, as assistive
+technology does where a control can't be used otherwise, needs a virtual
+pointer. That moves the user's pointer, focuses the window it presses in
+and closes a menu the user has open.
+
+hl.dsp.send_click({ button = 272, x = 10, y = 20, window = "address:..." })
+clicks at a place in the window, on what the window shows there, its
+popups included. The keyboard focus and grabs stay as they are, and the
+pointer goes back to the surface and place it was at. While the user
+holds a button or drags something, or a client has the pointer locked or
+confined, it does nothing and says so: the client may not lock it again.
+
+It says the same while a popup has the grab, as the user's menu would
+close, or pick the item under the pointer when that comes back. A menu
+that a click from here opened is there to be clicked, in it and beside it:
+the serial a client gives with xdg_popup.grab tells. For one the caller
+opened otherwise (with a key, or through accessibility) it says so itself,
+with grabbed = true.
+
+Where a popup of another window hangs over the place it does nothing
+either. Without a button it only says whether it would click, for a caller
+that has to use a virtual pointer and must not disturb the user with it.
+
+The place the pointer goes back to is the one the client was told last,
+which an enter tells too, not only a motion.
+
+Xwayland gives a click to its topmost window at the place, so in an X11
+window it is only right while no other one covers it.
+
+hyprctl -j version tells it in "flags", as "clicks in windows".
+---
+ .../lua/bindings/LuaBindingsDispatchers.cpp   | 41 ++++++++++++++++++
+ src/config/shared/actions/ConfigActions.cpp   | 42 +++++++++++++++++++
+ src/config/shared/actions/ConfigActions.hpp   |  1 +
+ src/helpers/SystemInfo.cpp                    |  2 +
+ src/managers/SeatManager.cpp                  | 40 ++++++++++++++++++
+ src/managers/SeatManager.hpp                  | 10 +++++
+ src/protocols/XDGShell.cpp                    |  5 ++-
+ src/protocols/XDGShell.hpp                    |  2 +-
+ tests/config/lua/LuaBindingsInternal.cpp      |  2 +
+ 9 files changed, 142 insertions(+), 3 deletions(-)
+
+diff --git a/src/config/lua/bindings/LuaBindingsDispatchers.cpp b/src/config/lua/bindings/LuaBindingsDispatchers.cpp
+index c277716..c967aa3 100644
+--- a/src/config/lua/bindings/LuaBindingsDispatchers.cpp
++++ b/src/config/lua/bindings/LuaBindingsDispatchers.cpp
+@@ -464,6 +464,46 @@ static int hlSendKeyState(lua_State* L) {
+     return 1;
+ }
+ 
++static int dsp_sendClick(lua_State* L) {
++    const Vector2D at = {lua_tonumber(L, lua_upvalueindex(2)), lua_tonumber(L, lua_upvalueindex(3))};
++
++    PHLWINDOW      window = nullptr;
++    if (!lua_isnil(L, lua_upvalueindex(4))) {
++        window = Desktop::viewState()->query().selector(lua_tostring(L, lua_upvalueindex(4))).runWindow();
++        if (!window)
++            return Internal::dispatcherError(L, "send_click: window not found", WARN, C_NOTFOUND);
++    }
++
++    const auto BUTTON  = lua_isnil(L, lua_upvalueindex(1)) ? std::nullopt : std::optional<uint32_t>{(uint32_t)lua_tonumber(L, lua_upvalueindex(1))};
++    const bool GRABBED = lua_toboolean(L, lua_upvalueindex(5));
++
++    return Internal::checkResult(L, CA::sendClick(BUTTON, at, GRABBED, window ? std::optional<PHLWINDOW>{window} : std::nullopt));
++}
++
++static int hlSendClick(lua_State* L) {
++    if (!lua_istable(L, 1))
++        return Internal::configError(L, "send_click: expected a table { button?, x, y, window?, grabbed? }");
++
++    const auto button  = Internal::tableOptNum(L, 1, "button");
++    const auto x       = Internal::requireTableFieldNum(L, 1, "x", "hl.send_click");
++    const auto y       = Internal::requireTableFieldNum(L, 1, "y", "hl.send_click");
++    const auto grabbed = Internal::tableOptBool(L, 1, "grabbed");
++
++    if (button && (*button < 272 || *button >= 0x160))
++        return Internal::configError(L, "send_click: 'button' must be the code of a mouse button, such as 272");
++
++    if (button)
++        lua_pushnumber(L, *button);
++    else
++        lua_pushnil(L);
++    lua_pushnumber(L, x);
++    lua_pushnumber(L, y);
++    Internal::pushWindowUpval(L, 1);
++    lua_pushboolean(L, grabbed.value_or(false));
++    lua_pushcclosure(L, dsp_sendClick, 5);
++    return 1;
++}
++
+ static int dsp_moveToWorkspace(lua_State* L) {
+     std::string ws     = lua_tostring(L, lua_upvalueindex(1));
+     bool        silent = lua_toboolean(L, lua_upvalueindex(2));
+@@ -1376,6 +1416,7 @@ void Internal::registerDispatcherBindings(lua_State* L) {
+         Internal::setDispatcherFn(L, "pass", hlPass, 1);
+         Internal::setDispatcherFn(L, "send_shortcut", hlSendShortcut, 1);
+         Internal::setDispatcherFn(L, "send_key_state", hlSendKeyState, 1);
++        Internal::setDispatcherFn(L, "send_click", hlSendClick, 1);
+         Internal::setDispatcherFn(L, "layout", hlLayout, 1);
+         Internal::setDispatcherFn(L, "dpms", hlDpms, 1);
+         Internal::setDispatcherFn(L, "event", hlEvent, 1);
+diff --git a/src/config/shared/actions/ConfigActions.cpp b/src/config/shared/actions/ConfigActions.cpp
+index 02766f8..0cd1948 100644
+--- a/src/config/shared/actions/ConfigActions.cpp
++++ b/src/config/shared/actions/ConfigActions.cpp
+@@ -28,6 +28,7 @@
+ #include "../../../config/ConfigValue.hpp"
+ #include "../../../config/shared/monitor/MonitorRuleManager.hpp"
+ #include "../../../protocols/IdleNotify.hpp"
++#include "../../../protocols/core/DataDevice.hpp"
+ #include "../../../protocols/GlobalShortcuts.hpp"
+ #include "../../../protocols/InputCapture.hpp"
+ #include "../../../event/EventBus.hpp"
+@@ -1680,6 +1681,47 @@ ActionResult Actions::sendKeyState(Input::ModifierMask modMask, uint32_t key, ui
+     return result;
+ }
+ 
++ActionResult Actions::sendClick(std::optional<uint32_t> button, const Vector2D& at, bool grabbed, std::optional<PHLWINDOW> w) {
++    const auto window = xtract(w);
++
++    if (!validMapped(window))
++        return actionError("Window not found", eActionErrorLevel::WARNING, eActionErrorCode::NOT_FOUND);
++
++    // what is dragged or held would be let go, and a client that locked the pointer may not lock it again
++    if (g_pInputManager->hasHeldButtons() || (PROTO::data && PROTO::data->dndActive()) || g_pInputManager->pointerConstraints().nativeActive())
++        return actionError("The pointer is in use", eActionErrorLevel::WARNING, eActionErrorCode::UNKNOWN);
++
++    auto     constraintGuard = g_pInputManager->pointerConstraints().suspend();
++
++    auto     surface = window->wlSurface()->resource();
++    Vector2D local   = at;
++
++    if (window->backend().isX11())
++        local = window->backend().surfaceLocalToBuffer(at);
++    else
++        surface = Desktop::viewState()->hitTest().windowSurfaceAt(window->position(Desktop::View::IGeometric::GEOMETRIC_GOAL) + at, window, local);
++
++    // a menu the user has open would close, or pick the item under the pointer when that comes back. One that
++    // another click from here opened, or the caller says is its own, is there to be clicked
++    const auto& GRAB = g_pSeatManager->m_seatGrab;
++    if (GRAB && !(surface && GRAB->accepts(surface) && (grabbed || GRAB->m_fromClickIn)))
++        return actionError("The pointer is in use", eActionErrorLevel::WARNING, eActionErrorCode::UNKNOWN);
++
++    // a popup of another window that hangs over it is what the user sees there
++    if (window->m_workspace && window->m_workspace->visible()) {
++        const auto POS = window->position(Desktop::View::IGeometric::GEOMETRIC_GOAL) + at;
++        const auto TOP =
++            Desktop::viewState()->hitTest().windowAt(POS, Desktop::View::RESERVED_EXTENTS | Desktop::View::INPUT_EXTENTS | Desktop::View::ALLOW_FLOATING);
++        if (TOP && TOP != window && !TOP->backend().isX11() && TOP->hasPopupAt(POS))
++            return actionError("Another window's popup is there", eActionErrorLevel::WARNING, eActionErrorCode::NO_TARGET);
++    }
++
++    if (!surface || (button && !g_pSeatManager->clickIn(surface, local, *button)))
++        return actionError("The window takes no click there", eActionErrorLevel::WARNING, eActionErrorCode::NO_TARGET);
++
++    return {};
++}
++
+ ActionResult Actions::global(const std::string& action) {
+     const auto COLONPOS = action.find_first_of(':');
+     if (COLONPOS == std::string::npos)
+diff --git a/src/config/shared/actions/ConfigActions.hpp b/src/config/shared/actions/ConfigActions.hpp
+index 0517126..c45934f 100644
+--- a/src/config/shared/actions/ConfigActions.hpp
++++ b/src/config/shared/actions/ConfigActions.hpp
+@@ -64,6 +64,7 @@ namespace Config::Actions {
+     ActionResult pass(std::optional<PHLWINDOW> window = std::nullopt /* Active */);
+     ActionResult pass(Input::ModifierMask modMask, uint32_t key, std::optional<PHLWINDOW> window = std::nullopt /* Active */);
+     ActionResult sendKeyState(Input::ModifierMask modMask, uint32_t key, uint32_t state, std::optional<PHLWINDOW> window = std::nullopt /* Active */);
++    ActionResult sendClick(std::optional<uint32_t> button /* none only asks */, const Vector2D& at, bool grabbed = false, std::optional<PHLWINDOW> window = std::nullopt /* Active */);
+     ActionResult swapNext(const bool next, std::optional<PHLWINDOW> window = std::nullopt /* Active */);
+     ActionResult alterZOrder(const std::string& mode, std::optional<PHLWINDOW> window = std::nullopt /* Active */);
+     ActionResult setProp(const std::string& prop, const std::string& val, std::optional<PHLWINDOW> window = std::nullopt /* Active */);
+diff --git a/src/helpers/SystemInfo.cpp b/src/helpers/SystemInfo.cpp
+index 1fac21d..617cb66 100644
+--- a/src/helpers/SystemInfo.cpp
++++ b/src/helpers/SystemInfo.cpp
+@@ -138,6 +138,8 @@ std::string SystemInfo::getVersion(eOutputFormat fmt) {
+ 
+         // For programs that have to know whether a popup of a window behind can take the keyboard.
+         result += "\"popup grabs need focus\",";
++        // For programs that click in a window without the user's pointer, with hl.dsp.send_click.
++        result += "\"clicks in windows\",";
+ 
+         trimTrailingComma(result);
+ 
+diff --git a/src/managers/SeatManager.cpp b/src/managers/SeatManager.cpp
+index a3f5ae5..c4c3987 100644
+--- a/src/managers/SeatManager.cpp
++++ b/src/managers/SeatManager.cpp
+@@ -13,6 +13,7 @@
+ #include "../desktop/view/LayerSurface.hpp"
+ #include "../managers/input/InputManager.hpp"
+ #include "../state/MonitorState.hpp"
++#include "../helpers/time/Time.hpp"
+ #include "devices/IHID.hpp"
+ #include "managers/SessionLockManager.hpp"
+ #include "wlr-layer-shell-unstable-v1.hpp"
+@@ -406,6 +407,9 @@ void CSeatManager::setPointerFocus(SP<CWLSurfaceResource> surf, const Vector2D&
+         }
+     }
+ 
++    // the client has it there, whether a motion follows or not
++    m_lastLocalCoords = local;
++
+     if (m_state.pointerFocusResource != lastPointerFocusResource)
+         sendPointerFrame(lastPointerFocusResource);
+ 
+@@ -453,6 +457,42 @@ void CSeatManager::sendPointerButton(uint32_t timeMs, uint32_t key, wl_pointer_b
+     }
+ }
+ 
++bool CSeatManager::clickIn(SP<CWLSurfaceResource> surf, const Vector2D& local, uint32_t button) {
++    const auto LAST      = m_state.pointerFocus.lock();
++    const auto LASTLOCAL = m_lastLocalCoords;
++    const auto TIME      = sc<uint32_t>(Time::millis(Time::steadyNow()));
++
++    setPointerFocus(surf, local);
++
++    const bool CLICKS = surf && m_state.pointerFocus == surf && m_state.pointerFocusResource;
++
++    if (CLICKS) {
++        // it may have had the pointer already, somewhere else
++        sendPointerMotion(TIME, local);
++        sendPointerFrame();
++
++        const auto BEFORE = wl_display_get_serial(g_pCompositor->m_wlDisplay);
++        sendPointerButton(TIME, button, WL_POINTER_BUTTON_STATE_PRESSED);
++        sendPointerFrame();
++        sendPointerButton(TIME, button, WL_POINTER_BUTTON_STATE_RELEASED);
++        sendPointerFrame();
++        m_clickInSerials = {BEFORE, wl_display_get_serial(g_pCompositor->m_wlDisplay)};
++    }
++
++    setPointerFocus(LAST, LASTLOCAL);
++    sendPointerMotion(TIME, LASTLOCAL);
++    sendPointerFrame();
++    m_lastLocalCoords = LASTLOCAL;
++
++    return CLICKS;
++}
++
++bool CSeatManager::fromClickIn(uint32_t serial) {
++    const auto& [BEFORE, LAST] = m_clickInSerials;
++    // they may wrap around
++    return serial != BEFORE && serial - BEFORE <= LAST - BEFORE;
++}
++
+ void CSeatManager::sendPointerFrame() {
+     if (!m_state.pointerFocusResource)
+         return;
+diff --git a/src/managers/SeatManager.hpp b/src/managers/SeatManager.hpp
+index daca053..314f245 100644
+--- a/src/managers/SeatManager.hpp
++++ b/src/managers/SeatManager.hpp
+@@ -6,6 +6,7 @@
+ #include "../helpers/math/Math.hpp"
+ #include "../protocols/types/DataDevice.hpp"
+ #include "../devices/IKeyboard.hpp"
++#include <utility>
+ #include <vector>
+ 
+ constexpr size_t MAX_SERIAL_STORE_LEN = 100;
+@@ -63,6 +64,8 @@ class CSeatGrab {
+ 
+     bool m_keyboard = false;
+     bool m_pointer  = false;
++    // for a click of CSeatManager::clickIn, not one of the user's
++    bool m_fromClickIn = false;
+ 
+   private:
+     std::vector<WP<CWLSurfaceResource>> m_surfs;
+@@ -91,6 +94,10 @@ class CSeatManager {
+     void                       sendPointerButton(uint32_t timeMs, uint32_t key, wl_pointer_button_state state);
+     void                       sendPointerFrame();
+     void                       sendPointerFrame(WP<CWLSeatResource> pResource);
++    // clicks in a surface that needn't have the pointer, which goes back to where it was
++    bool                       clickIn(SP<CWLSurfaceResource> surf, const Vector2D& local, uint32_t button);
++    // whether a serial is of the last such click
++    bool                       fromClickIn(uint32_t serial);
+     void                       sendPointerAxis(uint32_t timeMs, wl_pointer_axis axis, double value, int32_t discrete, int32_t value120, wl_pointer_axis_source source,
+                                                wl_pointer_axis_relative_direction relative);
+ 
+@@ -197,6 +204,9 @@ class CSeatManager {
+     Vector2D m_lastLocalCoords;
+     int      m_touchLocks = 0; // we assume there aint like 20 touch devices at once...
+ 
++    // the serial before the last click of clickIn, and its last one
++    std::pair<uint32_t, uint32_t> m_clickInSerials = {0, 0};
++
+     friend struct SSeatResourceContainer;
+     friend class CSeatGrab;
+ };
+diff --git a/src/protocols/XDGShell.cpp b/src/protocols/XDGShell.cpp
+index 5a01b35..d496210 100644
+--- a/src/protocols/XDGShell.cpp
++++ b/src/protocols/XDGShell.cpp
+@@ -86,7 +86,7 @@ CXDGPopupResource::CXDGPopupResource(SP<CXdgPopup> resource_, SP<CXDGSurfaceReso
+ 
+     m_resource->setGrab([this](CXdgPopup* r, wl_resource* seat, uint32_t serial) {
+         LOG(Log::DEBUG, "xdg_popup {:x} requests grab", (uintptr_t)this);
+-        PROTO::xdgShell->addOrStartGrab(m_self.lock());
++        PROTO::xdgShell->addOrStartGrab(m_self.lock(), serial);
+     });
+ 
+     if (m_parent)
+@@ -1017,7 +1017,7 @@ static bool windowHasKeyboard(SP<CXDGPopupResource> popup) {
+     return !KEYBOARD || KEYBOARD->client() == OWNER->client();
+ }
+ 
+-void CXDGShellProtocol::addOrStartGrab(SP<CXDGPopupResource> popup) {
++void CXDGShellProtocol::addOrStartGrab(SP<CXDGPopupResource> popup, uint32_t serial) {
+     // A popup of one that has the grab goes with it: the focused window may be another one by now, as
+     // the pointer passed over it.
+     const bool NESTED = g_pSeatManager->m_seatGrab == m_grab && popup->m_parent && m_grab->accepts(popup->m_parent->m_surface.lock());
+@@ -1036,6 +1036,7 @@ void CXDGShellProtocol::addOrStartGrab(SP<CXDGPopupResource> popup) {
+         m_grab->add(popup->m_surface->m_surface.lock());
+         if (popup->m_parent)
+             m_grab->add(popup->m_parent->m_surface.lock());
++        m_grab->m_fromClickIn = g_pSeatManager->fromClickIn(serial);
+         g_pSeatManager->setGrab(m_grab);
+         m_grabbed.emplace_back(popup);
+         return;
+diff --git a/src/protocols/XDGShell.hpp b/src/protocols/XDGShell.hpp
+index 1c038a1..ef4845f 100644
+--- a/src/protocols/XDGShell.hpp
++++ b/src/protocols/XDGShell.hpp
+@@ -309,7 +309,7 @@ class CXDGShellProtocol : public IWaylandProtocol {
+     SP<CSeatGrab>                      m_grab;
+     std::vector<WP<CXDGPopupResource>> m_grabbed;
+ 
+-    void                               addOrStartGrab(SP<CXDGPopupResource> popup);
++    void                               addOrStartGrab(SP<CXDGPopupResource> popup, uint32_t serial);
+     void                               onPopupDestroy(WP<CXDGPopupResource> popup);
+ 
+     friend class CXDGWMBase;
+diff --git a/tests/config/lua/LuaBindingsInternal.cpp b/tests/config/lua/LuaBindingsInternal.cpp
+index 6c0f1df..48a1c88 100644
+--- a/tests/config/lua/LuaBindingsInternal.cpp
++++ b/tests/config/lua/LuaBindingsInternal.cpp
+@@ -352,6 +352,8 @@ TEST_F(CConfigLuaDispatchers, enforcesFactoryArgumentLimits) {
+         {"pass", "{ window = 'active' }"},
+         {"send_shortcut", "{ mods = 'SUPER', key = 'Q' }"},
+         {"send_key_state", "{ mods = 'SUPER', key = 'Q', state = 'down' }"},
++        {"send_click", "{ button = 272, x = 10, y = 20 }"},
++        {"send_click", "{ x = 10, y = 20 }"},
+         {"layout", "'test'"},
+         {"dpms", "{}"},
+         {"event", "'test'"},
+-- 
+2.47.3
+

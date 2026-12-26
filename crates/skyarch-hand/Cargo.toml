@@ -1,0 +1,16 @@
+[package]
+name = "skyarch-hand"
+description = "The hand over what can be clicked in other programs' windows"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+homepage.workspace = true
+publish.workspace = true
+
+[dependencies]
+skyarch-a11y = { version = "0.0.1", path = "../skyarch-a11y" }
+skyarch-hypr = { version = "0.0.1", path = "../skyarch-hypr" }
+
+[lints]
+workspace = true

@@ -1,0 +1,17 @@
+[package]
+name = "gtk-bar-spike"
+description = "Shell toolkit spike: Paper's top bar in GTK 4 with gtk4-layer-shell"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+# Not part of the skyarch workspace: GTK's development files aren't on every build machine, and
+# this is a spike.
+[workspace]
+
+[dependencies]
+async-channel = "2.5"
+gtk = { package = "gtk4", version = "0.11", features = ["v4_12"] }
+gtk4-layer-shell = "0.9"
+skyarch-hypr = { path = "../../../crates/skyarch-hypr" }

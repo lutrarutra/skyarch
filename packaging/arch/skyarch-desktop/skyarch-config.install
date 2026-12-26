@@ -1,0 +1,6 @@
+# Applies this package's preset (80-skyarch.preset) once, at the first install. Arch's packages
+# don't switch their services on, and what is switched off later stays off.
+post_install() {
+  systemctl preset greetd.service NetworkManager.service bluetooth.service \
+    power-profiles-daemon.service
+}

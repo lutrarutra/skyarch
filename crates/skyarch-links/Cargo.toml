@@ -1,0 +1,25 @@
+[package]
+name = "skyarch-links"
+description = "Opens a link in the default browser on the workspace where it was clicked"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+homepage.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "skyarch-open-link"
+path = "src/main.rs"
+
+[dependencies]
+skyarch-a11y = { version = "0.0.1", path = "../skyarch-a11y" }
+skyarch-apps = { version = "0.0.1", path = "../skyarch-apps" }
+skyarch-hypr = { version = "0.0.1", path = "../skyarch-hypr" }
+skyarch-own = { version = "0.0.1", path = "../skyarch-own" }
+
+[dev-dependencies]
+serde_json = "1.0.157"

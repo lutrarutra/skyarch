@@ -1,0 +1,20 @@
+[package]
+name = "skyarch-hypr"
+description = "Hyprland IPC client: requests and the event stream"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+homepage.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+
+[dev-dependencies]
+# Runs config/hypr/skyarch.lua, in the Lua that Hyprland has.
+mlua = { version = "0.12.3", features = ["lua55", "vendored"] }

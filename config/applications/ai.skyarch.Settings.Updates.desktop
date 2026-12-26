@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Updates
+Comment=Updates of the system, skyarch and your apps
+Icon=ai.skyarch.Settings
+Exec=skyarch-settings updates
+Categories=Settings;
+Keywords=update;upgrade;new version;patch;security;
+NoDisplay=true
+StartupWMClass=ai.skyarch.Settings

@@ -1,0 +1,212 @@
+/* The login screen, over the kit's look (skyarch-ui): the picture is the ground, and what is on it stands on
+   glass or is large enough to be read on the sky. */
+
+window.login {
+  font-family: Inter, sans-serif;
+  color: var(--ink);
+  background: #09090b;
+  --line: rgba(10, 10, 10, 0.14);
+  --on-glass: rgba(255, 255, 255, 0.80);
+  --quiet: #4B4B50;
+  --warn: #A16207;
+  --wrong: #B91C1C;
+}
+
+@media (prefers-color-scheme: dark) {
+  window.login {
+    --line: rgba(255, 255, 255, 0.15);
+    --on-glass: rgba(18, 18, 21, 0.72);
+    --quiet: #C4C4C8;
+    --warn: #FACC15;
+    --wrong: #F87171;
+  }
+}
+
+window.login.contrast {
+  --line: var(--ink);
+  --quiet: var(--ink);
+  --muted: var(--ink);
+  --on-glass: #FFFFFF;
+}
+
+@media (prefers-color-scheme: dark) {
+  window.login.contrast {
+    --on-glass: #000000;
+  }
+}
+
+.login .time {
+  font-weight: 600;
+  letter-spacing: -0.03em;
+}
+
+.login .date {
+  color: var(--quiet);
+  font-size: 15pt;
+  font-weight: 500;
+}
+
+.login .person {
+  font-size: 16.5pt;
+  font-weight: 600;
+}
+
+.login .field {
+  min-height: 46px;
+  padding: 0 6px 0 14px;
+  background: var(--on-glass);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  transition: border-color 120ms ease-out, box-shadow 120ms ease-out;
+}
+
+.login .field:focus-within {
+  border-color: var(--ring);
+  box-shadow: 0 0 0 3px var(--ring-glow);
+}
+
+.login .field.wrong {
+  border-color: var(--wrong);
+  box-shadow: 0 0 0 3px alpha(var(--wrong), 0.3);
+}
+
+.login .field entry {
+  min-height: 34px;
+  padding: 0;
+  font-size: 12pt;
+  color: var(--ink);
+  background: none;
+  border: none;
+  outline: none;
+  box-shadow: none;
+}
+
+.login .field entry > text > placeholder {
+  color: var(--quiet);
+  opacity: 1;
+}
+
+/* The line below says it, in words. */
+.login .field entry.password > image.caps-lock-indicator {
+  -gtk-icon-size: 1px;
+  opacity: 0;
+}
+
+.login .field button.go {
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0;
+  color: var(--quiet);
+  background: none;
+  border: none;
+  border-radius: 7px;
+  box-shadow: none;
+  outline: none;
+}
+
+.login .field button.go:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.login .field button.go:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--ring);
+}
+
+.login .note {
+  font-size: 10.5pt;
+  font-weight: 500;
+}
+
+.login .note.caps {
+  color: var(--warn);
+}
+
+.login .note.wrong {
+  color: var(--wrong);
+}
+
+.login button.face {
+  min-width: 50px;
+  min-height: 50px;
+  padding: 0;
+  border-radius: 999px;
+  font-size: 15pt;
+  font-weight: 600;
+  color: var(--ink);
+  background: var(--on-glass);
+  border: 1px solid var(--line);
+  box-shadow: none;
+  outline: none;
+}
+
+.login button.face:checked {
+  min-width: 70px;
+  min-height: 70px;
+  font-size: 21pt;
+  color: #FFFFFF;
+  background: #2563EB;
+  border-color: transparent;
+}
+
+.login button.face:focus-visible,
+.login menubutton.chip > button:focus-visible {
+  box-shadow: 0 0 0 3px var(--ring-glow), 0 0 0 1px var(--ring);
+}
+
+.login menubutton.chip > button {
+  min-height: 34px;
+  min-width: 18px;
+  padding: 0 9px;
+  font-size: 10.5pt;
+  font-weight: 500;
+  color: var(--ink);
+  background: var(--on-glass);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  box-shadow: none;
+  outline: none;
+}
+
+.login menubutton.chip image {
+  -gtk-icon-size: 18px;
+}
+
+.login popover > contents {
+  padding: 4px;
+  min-width: 190px;
+  color: var(--ink);
+  background: var(--glass-strong);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+}
+
+.login popover button.item {
+  min-height: 22px;
+  padding: 6px 8px;
+  font-size: 10.5pt;
+  font-weight: 400;
+  color: var(--ink);
+  background: none;
+  border: none;
+  border-radius: 6px;
+  box-shadow: none;
+  outline: none;
+}
+
+.login popover button.item:hover,
+.login popover button.item:focus-visible {
+  background: var(--hover);
+}
+
+.login popover .about {
+  padding: 6px 8px 2px;
+  font-size: 9pt;
+  color: var(--muted);
+}
+
+.login popover separator {
+  margin: 4px 0;
+  background: var(--border);
+}

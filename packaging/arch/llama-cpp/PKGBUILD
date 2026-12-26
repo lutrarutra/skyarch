@@ -1,0 +1,55 @@
+# Maintainer: the skyarch contributors <https://skyarch.ai>
+# Arch's llama-cpp package (https://gitlab.archlinux.org/archlinux/packaging/packages/llama-cpp, by
+# Sven-Hendrik Haase and Maxime Gauduin), for aarch64: Arch Linux ARM has none. On x86_64 use Arch's own.
+#
+# What differs: without llama-server's web page, which skyarch doesn't use (skyarch-llama.service has
+# --no-ui) and which npm would fetch some hundred packages for; without the examples; and without Arch's own
+# units for llama-server. The recipe of Arch is under 0BSD, llama.cpp under MIT.
+#
+# It is built with packaging/arch/ggml, and the two go together in Arch: raise both at once.
+
+pkgname=llama-cpp
+pkgver=1.2.0
+# SKYARCH_REBUILD numbers one that is built again for new libraries only (dev/release/build.sh).
+pkgrel=2${SKYARCH_REBUILD:+.$SKYARCH_REBUILD}
+pkgdesc='Runs language models on this computer (without the web page)'
+arch=(aarch64)
+url=https://github.com/ggml-org/llama.cpp
+license=(MIT)
+depends=('ggml>=1.3.0' glibc libgcc libstdc++ openssl)
+optdepends=('ggml-vulkan: on the GPU')
+makedepends=(cmake git ninja)
+source=("git+https://github.com/ggml-org/llama.cpp.git#tag=v$pkgver")
+b2sums=('5c454a82a37893d80418929a82150be6158c620e356312df85f9d51f3102c399e1c878b3c1a5de875b0dacf0890a10f23aec2a1d6d86737795d053d048a326fa')
+
+build() {
+  # Messages name source files: leave out the folders of whoever builds the package.
+  export CFLAGS="${CFLAGS:-} -ffile-prefix-map=$srcdir=/usr/src/$pkgname"
+  export CXXFLAGS="${CXXFLAGS:-} -ffile-prefix-map=$srcdir=/usr/src/$pkgname"
+  # Neither built nor fetched ready-made, which is the default otherwise.
+  cmake -S llama.cpp -B build -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX=/usr \
+    -DLLAMA_BUILD_APP=OFF \
+    -DLLAMA_BUILD_EXAMPLES=OFF \
+    -DLLAMA_BUILD_SERVER=ON \
+    -DLLAMA_BUILD_TESTS=OFF \
+    -DLLAMA_BUILD_TOOLS=ON \
+    -DLLAMA_BUILD_UI=OFF \
+    -DLLAMA_USE_PREBUILT_UI=OFF \
+    -DLLAMA_USE_SYSTEM_GGML=ON
+  cmake --build build
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install build
+  local licenses=$pkgdir/usr/share/licenses/$pkgname vendor=llama.cpp/vendor
+  install -Dm644 -t "$licenses" llama.cpp/LICENSE llama.cpp/licenses/LICENSE-jsonhpp
+  # Of the others that are built in.
+  install -Dm644 $vendor/cpp-httplib/LICENSE "$licenses/LICENSE-cpp-httplib"
+  install -Dm644 $vendor/wuffs/LICENSE "$licenses/LICENSE-wuffs"
+  install -Dm644 $vendor/hash/rotate-bits/LICENSE.md "$licenses/LICENSE-rotate-bits"
+  install -Dm644 $vendor/hash/sha256/LICENSE "$licenses/LICENSE-sha256"
+  install -Dm644 $vendor/hash/xxhash/LICENSE "$licenses/LICENSE-xxhash"
+  # miniaudio, subprocess.h and the SHA-1 are in the public domain.
+}

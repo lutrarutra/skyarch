@@ -1,0 +1,149 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: lutrarutra <lutrarutra@pm.me>
+Date: Fri, 25 Dec 2026 15:00:00 +0100
+Subject: [PATCH] dwindle: a window dropped at the edge takes the whole side
+
+Dragged to the outer edge of all the tiles, a window gets that whole side, as in
+VS Code: a split at the root of the tree, with the others in the other half as
+they were. Before, no drop could give it more than half of one tile, so with one
+window beside two there was no way to the full height on the other side.
+
+dropPlace() decides between the edge and the tile under the pointer, for the drop
+and for the box that shows it. With dwindle:precise_mouse_move alone, which keeps
+the split as it was made.
+
+moveToRoot() isn't it: it swaps the window with a part of the tree that is there,
+so it takes the size of that and tears the others' arrangement apart.
+
+Needs 0006.
+---
+--- a/src/layout/algorithm/tiled/dwindle/DwindleAlgorithm.cpp
++++ b/src/layout/algorithm/tiled/dwindle/DwindleAlgorithm.cpp
+@@ -83,10 +83,13 @@ void CDwindleAlgorithm::addTarget(SP<ITarget> target) {
+ 
+     const auto           MOUSECOORDS = m_overrideFocalPoint.value_or(g_pInputManager->getMouseCoordsInternal());
+     const auto           ACTIVE_MON  = Desktop::focusState()->monitor();
++    auto                 side        = Math::DIRECTION_DEFAULT;
+ 
+-    if (g_layoutManager->dragController()->wasDraggingWindow() && !m_overrideFocalPoint)
+-        OPENINGON = getClosestNode(MOUSECOORDS, target);
+-    else if ((PWORKSPACE == ACTIVE_MON->m_activeWorkspace || (PWORKSPACE->type() == Workspace::eWorkspaceType::SPECIAL && PMONITOR->m_activeSpecialWorkspace)) && !*PUSEACTIVE) {
++    if (g_layoutManager->dragController()->wasDraggingWindow() && !m_overrideFocalPoint) {
++        const auto PLACE = dropPlace(target, MOUSECOORDS);
++        OPENINGON        = PLACE.openingOn;
++        side             = PLACE.side;
++    } else if ((PWORKSPACE == ACTIVE_MON->m_activeWorkspace || (PWORKSPACE->type() == Workspace::eWorkspaceType::SPECIAL && PMONITOR->m_activeSpecialWorkspace)) && !*PUSEACTIVE) {
+         OPENINGON = getNodeFromWindow(
+             Desktop::viewState()->hitTest().windowAt(MOUSECOORDS, Desktop::View::RESERVED_EXTENTS | Desktop::View::INPUT_EXTENTS | Desktop::View::SKIP_FULLSCREEN_PRIORITY));
+ 
+@@ -137,7 +140,7 @@ void CDwindleAlgorithm::addTarget(SP<ITarget> target) {
+ 
+     const auto NEWPARENT = m_dwindleNodesData.emplace_back(makeShared<SDwindleNodeData>());
+ 
+-    const auto [horizontalOverride, verticalOverride] = split(NEWPARENT, OPENINGON, PNODE, MOUSECOORDS);
++    const auto [horizontalOverride, verticalOverride] = split(NEWPARENT, OPENINGON, PNODE, MOUSECOORDS, side);
+ 
+     // whether or not the override persists after opening one window
+     static auto PERMANENTDIRECTIONOVERRIDE = CConfigValue<Config::INTEGER>("dwindle:permanent_direction_override");
+@@ -178,8 +181,40 @@ bool CDwindleAlgorithm::fits(SP<ITarget> target, SP<SDwindleNodeData> openingOn)
+     return MAXSIZE.x >= PREDSIZEMAX.x && MAXSIZE.y >= PREDSIZEMAX.y;
+ }
+ 
++CDwindleAlgorithm::SDropPlace CDwindleAlgorithm::dropPlace(SP<ITarget> target, const Vector2D& at) {
++    // of all the tiles' width or height at each edge, but no more than this of the tile that is there
++    constexpr double EDGE = 0.1, EDGE_OF_TILE = 0.25;
++
++    static auto      PPRECISEMOUSEMOVE = CConfigValue<Config::INTEGER>("dwindle:precise_mouse_move");
++
++    const auto       CLOSEST = getClosestNode(at, target);
++
++    // beside one alone is a whole side anyway
++    if (!*PPRECISEMOUSEMOVE || !CLOSEST || !CLOSEST->pParent)
++        return {CLOSEST};
++
++    const auto ROOT = getMasterNode();
++    if (!ROOT || !ROOT->isNode || !fits(target, ROOT))
++        return {CLOSEST};
++
++    const auto& ALL    = ROOT->box;
++    const auto  WIDTH  = std::max(1.0, std::min(ALL.w * EDGE, CLOSEST->box.w * EDGE_OF_TILE));
++    const auto  HEIGHT = std::max(1.0, std::min(ALL.h * EDGE, CLOSEST->box.h * EDGE_OF_TILE));
++
++    // how far in, 1 being where the edge ends; in a corner the nearer one counts. Outside, over a bar, it is below 0
++    const std::array<std::pair<double, Math::eDirection>, 4> EDGES = {{
++        {(at.x - ALL.x) / WIDTH, Math::DIRECTION_LEFT},
++        {(ALL.x + ALL.w - at.x) / WIDTH, Math::DIRECTION_RIGHT},
++        {(at.y - ALL.y) / HEIGHT, Math::DIRECTION_UP},
++        {(ALL.y + ALL.h - at.y) / HEIGHT, Math::DIRECTION_DOWN},
++    }};
++    const auto NEAREST = std::ranges::min_element(EDGES, {}, &std::pair<double, Math::eDirection>::first);
++
++    return NEAREST->first < 1 ? SDropPlace{ROOT, NEAREST->second} : SDropPlace{CLOSEST};
++}
++
+ CDwindleAlgorithm::SSplitOverrides CDwindleAlgorithm::split(SP<SDwindleNodeData> NEWPARENT, SP<SDwindleNodeData> OPENINGON, SP<SDwindleNodeData> PNODE,
+-                                                            const Vector2D& MOUSECOORDS) const {
++                                                            const Vector2D& MOUSECOORDS, Math::eDirection side) const {
+     static auto PDEFAULTSPLIT = CConfigValue<Config::FLOAT>("dwindle:default_split_ratio");
+ 
+     // make the parent have the OPENINGON's stats
+@@ -203,16 +238,18 @@ CDwindleAlgorithm::SSplitOverrides CDwindleAlgorithm::split(SP<SDwindleNodeData>
+     bool        verticalOverride   = false;
+ 
+     // let user select position -> top, right, bottom, left
+-    if (m_overrideDirection != Math::DIRECTION_DEFAULT) {
++    if (side == Math::DIRECTION_DEFAULT)
++        side = m_overrideDirection;
++    if (side != Math::DIRECTION_DEFAULT) {
+ 
+         // this is horizontal
+-        if (m_overrideDirection % 2 == 0)
++        if (side % 2 == 0)
+             verticalOverride = true;
+         else
+             horizontalOverride = true;
+ 
+         // 0 -> top and left | 1,2 -> right and bottom
+-        if (m_overrideDirection % 3 == 0) {
++        if (side % 3 == 0) {
+             NEWPARENT->children[1] = OPENINGON;
+             NEWPARENT->children[0] = PNODE;
+         } else {
+@@ -277,7 +314,7 @@ CDwindleAlgorithm::SSplitOverrides CDwindleAlgorithm::split(SP<SDwindleNodeData>
+ }
+ 
+ std::optional<CBox> CDwindleAlgorithm::predictDrop(SP<ITarget> target, const Vector2D& at) {
+-    const auto OPENINGON = getClosestNode(at, target);
++    const auto [OPENINGON, SIDE] = dropPlace(target, at);
+ 
+     if (!fits(target, OPENINGON))
+         return std::nullopt;
+@@ -289,7 +326,7 @@ std::optional<CBox> CDwindleAlgorithm::predictDrop(SP<ITarget> target, const Vec
+     const auto PARENT = makeShared<SDwindleNodeData>(), BESIDE = makeShared<SDwindleNodeData>(), NODE = makeShared<SDwindleNodeData>();
+     BESIDE->box       = OPENINGON->box;
+ 
+-    const auto [horizontalOverride, verticalOverride] = split(PARENT, BESIDE, NODE, at);
++    const auto [horizontalOverride, verticalOverride] = split(PARENT, BESIDE, NODE, at, SIDE);
+     PARENT->recalcSizePosRecursive(false, horizontalOverride, verticalOverride);
+ 
+     return NODE->box;
+--- a/src/layout/algorithm/tiled/dwindle/DwindleAlgorithm.hpp
++++ b/src/layout/algorithm/tiled/dwindle/DwindleAlgorithm.hpp
+@@ -69,7 +69,14 @@ namespace Layout::Tiled {
+         void                    addTarget(SP<ITarget> target);
+         bool                    fits(SP<ITarget> target, SP<SDwindleNodeData> openingOn) const;
+         // makes the parent of the two, in the place of the one it's opened on
+-        SSplitOverrides         split(SP<SDwindleNodeData> parent, SP<SDwindleNodeData> openingOn, SP<SDwindleNodeData> node, const Vector2D& at) const;
++        SSplitOverrides         split(SP<SDwindleNodeData> parent, SP<SDwindleNodeData> openingOn, SP<SDwindleNodeData> node, const Vector2D& at,
++                                      Math::eDirection side = Math::DIRECTION_DEFAULT) const;
++        // where a dragged target goes: beside a tile, or on a whole side of all of them
++        struct SDropPlace {
++            SP<SDwindleNodeData> openingOn;
++            Math::eDirection     side = Math::DIRECTION_DEFAULT;
++        };
++        SDropPlace              dropPlace(SP<ITarget> target, const Vector2D& at);
+         void                    calculateWorkspace();
+         SP<SDwindleNodeData>    getNodeFromTarget(SP<ITarget>);
+         int                     getNodes();
+-- 
+2.47.3

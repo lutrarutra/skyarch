@@ -1,0 +1,5 @@
+/* Made by `cargo xtask look`: don't edit it. */
+@import url("../../skyarch/gtk-3.0/gtk.css");
+@define-color sky_solid #9333EA;
+@define-color sky_blue #7E22CE;
+@define-color sky_blue_fill alpha(#9333EA, 0.10);

@@ -1,0 +1,23 @@
+[package]
+name = "skyarch-confine"
+description = "Confines a program with Landlock between fork and exec: a skill's tool, a harness"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+homepage.workspace = true
+publish.workspace = true
+
+[features]
+# Lets a test confine a program as far as an older kernel can. Only for dev-dependencies.
+stand-in = []
+
+[lints]
+workspace = true
+
+[dependencies]
+landlock = "0.4.8"
+libc = "0.2.191"
+
+[dev-dependencies]
+skyarch-confine = { path = ".", features = ["stand-in"] }

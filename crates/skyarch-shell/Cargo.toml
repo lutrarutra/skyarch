@@ -1,0 +1,40 @@
+[package]
+name = "skyarch-shell"
+description = "The skyarch desktop shell: the top bar, the dock, the wallpaper and the conversation (later settings), in GTK 4"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+homepage.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+async-channel = "2.5"
+gtk = { package = "gtk4", version = "0.11", features = ["v4_14"] }
+gtk4-layer-shell = "0.9"
+skyarch-apps = { version = "0.0.1", path = "../skyarch-apps" }
+skyarch-hand = { version = "0.0.1", path = "../skyarch-hand" }
+skyarch-hypr = { version = "0.0.1", path = "../skyarch-hypr" }
+skyarch-draw = { version = "0.0.1", path = "../skyarch-draw" }
+skyarch-icons = { version = "0.0.1", path = "../skyarch-icons" }
+skyarch-links = { version = "0.0.1", path = "../skyarch-links" }
+skyarch-own = { version = "0.0.1", path = "../skyarch-own" }
+skyarch-polkit = { version = "0.0.1", path = "../skyarch-polkit" }
+skyarch-settings = { version = "0.0.1", path = "../skyarch-settings" }
+skyarch-setup = { version = "0.0.1", path = "../skyarch-setup" }
+skyarch-skills = { version = "0.0.1", path = "../skyarch-skills" }
+skyarch-sky = { version = "0.0.1", path = "../skyarch-sky" }
+skyarch-system = { version = "0.0.1", path = "../skyarch-system" }
+skyarch-tray = { version = "0.0.1", path = "../skyarch-tray" }
+skyarch-ui = { version = "0.0.1", path = "../skyarch-ui" }
+skyarch-wallpaper = { version = "0.0.1", path = "../skyarch-wallpaper" }
+skyarch-wayland = { version = "0.0.1", path = "../skyarch-wayland" }
+libc = "0.2.191"
+serde = "1.0.230"
+serde_json = "1.0.157"
+png = "0.18.1"
+rustix = { version = "1.1.6", features = ["process"] }
+zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }

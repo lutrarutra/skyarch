@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Links on this workspace
+Comment=Opens a link in your browser on the workspace where it was clicked
+Icon=ai.skyarch.Settings
+TryExec=skyarch-open-link
+Exec=skyarch-open-link %u
+NoDisplay=true

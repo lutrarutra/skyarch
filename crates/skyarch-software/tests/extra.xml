@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<components version="1.0" origin="archlinux-arch-extra">
+  <component type="desktop-application">
+    <id>org.gimp.GIMP</id>
+    <name>GNU Image Manipulation Program</name>
+    <summary>High-end image creation and manipulation</summary>
+    <pkgname>gimp</pkgname>
+    <categories><category>Graphics</category></categories>
+    <custom><value key="flathub::verification::verified">true</value></custom>
+  </component>
+  <component type="desktop-application">
+    <id>org.kde.krita.desktop</id>
+    <name>Krita</name>
+    <summary>Digital Painting, Creative Freedom</summary>
+    <pkgname>krita</pkgname>
+    <categories><category>Graphics</category><category>2DGraphics</category></categories>
+  </component>
+</components>

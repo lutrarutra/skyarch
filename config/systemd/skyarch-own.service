@@ -1,0 +1,14 @@
+[Unit]
+Description=Goes back to the official skyarch if an own build of it doesn't start
+Documentation=https://skyarch.ai
+# With every login; it ends at once where no own build runs (docs/own-builds.md).
+PartOf=graphical-session.target
+After=graphical-session.target skyarchd.service skyarch-shell.service
+Requisite=graphical-session.target
+
+[Service]
+ExecStart=/usr/bin/skyarch own watch
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=graphical-session.target

@@ -1,0 +1,5 @@
+[D-BUS Service]
+Name=ai.skyarch.Packages1
+Exec=/usr/bin/false
+User=root
+SystemdService=skyarch-pkgd.service

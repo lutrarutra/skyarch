@@ -1,0 +1,10 @@
+# The window of the first login, to open again: for quick search, as a page of the settings.
+[Desktop Entry]
+Type=Application
+Name=Set up skyarch
+Comment=Agents, a model, speech, and how to stay in charge
+Icon=ai.skyarch.Shell
+Exec=skyarch-shell --setup
+Categories=Settings;
+Keywords=setup;welcome;onboarding;first;lesson;
+NoDisplay=true

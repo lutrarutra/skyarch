@@ -1,0 +1,15 @@
+# skyarch's login screen (greetd reads this through greetd.service.d/10-skyarch.conf).
+
+[terminal]
+vt = 1
+
+[general]
+# /etc/pam.d/skyarch-login: the login password also opens the keyring.
+service = "skyarch-login"
+
+[default_session]
+# The graphical login, and the text one (tuigreet) where that can't come up. Always the text one, from now on:
+#   sudo touch /etc/greetd/text-login
+# (On one line: greetd doesn't read all of TOML.)
+command = "/bin/sh -c '[ ! -x /usr/lib/skyarch/login ] || exec /usr/lib/skyarch/login; exec tuigreet --time --remember --asterisks --cmd start-hyprland'"
+user = "greeter"

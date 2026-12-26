@@ -1,0 +1,23 @@
+#!/bin/sh
+# Starts zsh for a new terminal, with skyarch's settings if you have none of your own: with a .zshrc in your home
+# folder, or where ZDOTDIR says, it is plain zsh. kitty.conf names this program (../kitty/shell.py), which is
+# called zsh so that kitty prepares its shell integration for it.
+
+here=${0%/*}
+
+if ! command -v zsh >/dev/null; then
+  # Removed since kitty read its settings.
+  exec kitten run-shell --shell "${SKYARCH_SHELL:-/bin/bash}"
+fi
+
+# kitty puts its own folder in ZDOTDIR, and in KITTY_ORIG_ZDOTDIR what was there. With arguments it isn't for a
+# terminal: kitty asks zsh something.
+own=${KITTY_ORIG_ZDOTDIR-${ZDOTDIR-}}
+case $own in "${KITTY_INSTALLATION_DIR:-/nowhere}"/*) own= ;; esac
+if [ $# -eq 0 ] && [ ! -e "${own:-$HOME}/.zshrc" ]; then
+  # .zshenv and .zshrc there put yours back.
+  if [ -n "$own" ]; then export SKYARCH_ZDOTDIR="$own"; fi
+  unset KITTY_ORIG_ZDOTDIR
+  export ZDOTDIR="$here"
+fi
+exec zsh "$@"

@@ -1,0 +1,20 @@
+[package]
+name = "skyarch-idle"
+description = "Turns the screens off, locks and suspends when nobody uses the computer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+homepage.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+async-channel = "2.5"
+serde_json = "1.0.157"
+skyarch-hypr = { version = "0.0.1", path = "../skyarch-hypr" }
+skyarch-system = { version = "0.0.1", path = "../skyarch-system" }
+skyarch-wayland = { version = "0.0.1", path = "../skyarch-wayland" }
+zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }

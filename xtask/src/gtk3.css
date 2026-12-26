@@ -1,0 +1,71 @@
+/* What the desktop hands to the theme below it: its named colours, which are libadwaita's. */
+@define-color accent_bg_color @sky_solid;
+@define-color accent_fg_color #FFFFFF;
+@define-color accent_color @sky_blue;
+@define-color destructive_bg_color @sky_red_solid;
+@define-color destructive_fg_color #FFFFFF;
+@define-color destructive_color @sky_destructive;
+@define-color error_bg_color @sky_red_solid;
+@define-color error_fg_color #FFFFFF;
+@define-color error_color @sky_destructive;
+@define-color success_color @sky_green;
+@define-color warning_color @sky_needs_text;
+
+@define-color window_bg_color @sky_base;
+@define-color window_fg_color @sky_ink;
+@define-color view_bg_color @sky_base;
+@define-color view_fg_color @sky_ink;
+@define-color headerbar_bg_color @sky_base;
+@define-color headerbar_backdrop_color @sky_base;
+@define-color headerbar_fg_color @sky_ink;
+@define-color headerbar_border_color @sky_ink;
+@define-color headerbar_shade_color @sky_border;
+@define-color headerbar_darker_shade_color @sky_border;
+@define-color sidebar_bg_color @sky_base;
+@define-color sidebar_backdrop_color @sky_base;
+@define-color sidebar_fg_color @sky_ink;
+@define-color sidebar_border_color @sky_border;
+@define-color sidebar_shade_color @sky_border;
+@define-color card_bg_color @sky_input_fill;
+@define-color card_fg_color @sky_ink;
+@define-color card_shade_color @sky_border;
+@define-color dialog_bg_color @sky_base;
+@define-color dialog_fg_color @sky_ink;
+@define-color popover_bg_color @sky_base;
+@define-color popover_fg_color @sky_ink;
+@define-color popover_shade_color @sky_border;
+@define-color borders @sky_border;
+@define-color unfocused_borders @sky_border;
+
+/* skyarch's text has 10.5 pt where the desktop's font has its usual 11, and follows another size. */
+window,
+tooltip {
+  font-size: 95.45%;
+}
+
+/* Titles and buttons are set in 600 and 500, not in bold. */
+headerbar .title {
+  font-weight: 600;
+}
+
+button {
+  font-weight: 500;
+}
+
+/* The theme's 9 px. What has corners of its own, such as linked and round buttons, keeps them. */
+button,
+entry {
+  border-radius: 8px;
+}
+
+/* What is chosen, in lists and in the places down the side. */
+treeview.view:selected,
+placessidebar row:selected {
+  background-color: @sky_blue_fill;
+  color: @sky_ink;
+}
+
+/* The folder shown, in the row of those above it. */
+filechooser .path-bar.linked > button:checked {
+  background-color: @sky_pressed;
+}

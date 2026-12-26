@@ -1,0 +1,185 @@
+//! Puts skyarch's packages on the web: signs them, adds them to the list that pacman reads, and uploads both to
+//! Cloudflare R2. docs/release.md says how a release is made. Try it with `dev/release/try-publish.sh`.
+//!
+//! It is a program of its own, apart from xtask, as it runs beside the signing key: it has no dependencies, and asks
+//! only programs that a plain Arch has with base-devel (gpg, curl, repo-add, vercmp, bsdtar).
+
+use std::env;
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode, Output, Stdio};
+
+mod list;
+mod publish;
+mod sign;
+mod store;
+mod wait;
+
+const USAGE: &str = "\
+Usage: skyarch-release <task>
+
+  publish FOLDER [--new-list]   sign and publish the packages in FOLDER/x86_64 and FOLDER/aarch64
+                                  --new-list  there is no list of one of them yet: start it
+  lists ARCH                    the lists that were published, by their times
+  back ARCH TIME                make the list of that time the present one again
+  wait show PACKAGES ARCH DAYS WHY
+                                the file that says to wait with an update, to look at.
+                                PACKAGES: \"mesa=1:27.1-1 lua=5.5.1-1\"; ARCH: x86_64, aarch64 or both
+  wait put PACKAGES ARCH DAYS WHY
+                                puts it up, in place of the one that is there
+  wait end                      nobody needs to wait any more
+
+Environment:
+  R2_ACCOUNT_ID, R2_BUCKET      where to upload
+  R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY
+                                may write there (secret)
+  R2_BUCKET_URL                 the public address of the same place
+  SKYARCH_SIGNING_KEY           the signing key, as dev/release/make-key.sh exports it (secret)
+  SKYARCH_KEYRING               the folder with skyarch.gpg and skyarch-trusted
+                                (default: packaging/arch/skyarch-keyring)
+  SKYARCH_NEVER                 words that must not be in any package, with spaces between them, such as a home folder
+  R2_ENDPOINT                   another S3 server, for trying this";
+
+type Result<T = ()> = std::result::Result<T, String>;
+
+/// The kinds of computer, as pacman names them.
+const ARCHES: [&str; 2] = ["x86_64", "aarch64"];
+
+fn main() -> ExitCode {
+    let args: Vec<String> = env::args().skip(1).collect();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let result = match args.as_slice() {
+        ["publish", folder] => publish::publish(Path::new(folder), false),
+        ["publish", folder, "--new-list"] => publish::publish(Path::new(folder), true),
+        ["lists", arch] => publish::lists(arch),
+        ["back", arch, time] => publish::back(arch, time),
+        ["wait", "show", packages, arch, days, why] => {
+            wait::file(packages, arch, days, why).map(|file| print!("{file}"))
+        }
+        ["wait", "put", packages, arch, days, why] => {
+            wait::file(packages, arch, days, why).and_then(|file| wait::put(&file))
+        }
+        ["wait", "end"] => wait::put(wait::NONE),
+        _ => Err(USAGE.into()),
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => {
+            eprintln!("skyarch-release: {message}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn known_arch(arch: &str) -> Result {
+    if ARCHES.contains(&arch) {
+        Ok(())
+    } else {
+        Err(format!("{arch:?} is neither of {ARCHES:?}"))
+    }
+}
+
+/// What the environment says; an empty value is none, as GitHub gives for one that isn't set.
+fn setting(name: &str) -> Result<String> {
+    match env::var(name) {
+        Ok(value) if !value.trim().is_empty() => Ok(value.trim().to_owned()),
+        _ => Err(format!("{name} isn't set (docs/release.md)")),
+    }
+}
+
+/// A program to ask, which doesn't inherit the secrets.
+fn tool(name: &str) -> Command {
+    let mut command = Command::new(name);
+    command
+        .env("LC_ALL", "C")
+        .env_remove("SKYARCH_SIGNING_KEY")
+        .env_remove("R2_SECRET_ACCESS_KEY")
+        .env_remove("R2_ACCESS_KEY_ID");
+    command
+}
+
+/// Runs it with `input` as its stdin.
+fn output_with(command: &mut Command, input: &[u8]) -> Result<Output> {
+    let name = command.get_program().to_string_lossy().into_owned();
+    let failed = |e: std::io::Error| format!("{name}: {e}");
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(failed)?;
+    // What is asked here reads all of its input before it says much. One that ends early says why itself.
+    let _ = child.stdin.take().map(|mut stdin| stdin.write_all(input));
+    child.wait_with_output().map_err(failed)
+}
+
+/// What it prints, if it succeeds.
+fn printed(command: &mut Command) -> Result<Vec<u8>> {
+    let output = output_with(command, b"")?;
+    if output.status.success() {
+        return Ok(output.stdout);
+    }
+    let name = command.get_program().to_string_lossy();
+    let why = String::from_utf8_lossy(&output.stderr);
+    Err(format!("{name}: {}: {}", output.status, why.trim()))
+}
+
+fn said(command: &mut Command) -> Result<String> {
+    Ok(String::from_utf8_lossy(&printed(command)?)
+        .trim()
+        .to_owned())
+}
+
+/// The time now, or `ago` such as "28 days ago", in this format of date's.
+fn time(ago: &str, format: &str) -> Result<String> {
+    said(tool("date").args(["--utc", "--date", ago, &format!("+{format}")]))
+}
+
+fn sha256(file: &Path) -> Result<String> {
+    // From its stdin: a name with a backslash would be marked in what it says.
+    let opened = fs::File::open(file).map_err(|e| at(file, e))?;
+    let output = tool("sha256sum")
+        .stdin(opened)
+        .output()
+        .map_err(|e| format!("sha256sum: {e}"))?;
+    let sum = String::from_utf8_lossy(&output.stdout);
+    match sum.split_whitespace().next() {
+        Some(sum) if output.status.success() && sum.len() == 64 => Ok(sum.to_owned()),
+        _ => Err(format!("{}: no sum of it", file.display())),
+    }
+}
+
+fn read(file: &Path) -> Result<Vec<u8>> {
+    fs::read(file).map_err(|e| at(file, e))
+}
+
+fn write(file: &Path, content: &[u8]) -> Result {
+    fs::write(file, content).map_err(|e| at(file, e))
+}
+
+fn make_folder(folder: &Path) -> Result {
+    fs::create_dir_all(folder).map_err(|e| at(folder, e))
+}
+
+fn at(path: &Path, e: std::io::Error) -> String {
+    format!("{}: {e}", path.display())
+}
+
+/// A folder that only this user can read, and that is gone afterwards.
+#[derive(Debug)]
+struct Temporary(PathBuf);
+
+impl Temporary {
+    fn new() -> Result<Self> {
+        // gpg's agent has its socket in it, whose path may be 107 characters long.
+        said(tool("mktemp").args(["--directory", "--tmpdir", "skyarch.XXXXXX"]))
+            .map(|path| Self(path.into()))
+    }
+}
+
+impl Drop for Temporary {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}

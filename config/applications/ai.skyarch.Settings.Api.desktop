@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=API models
+Comment=Services whose models your agents can use, and their keys
+Icon=ai.skyarch.Settings
+Exec=skyarch-settings api
+Categories=Settings;
+Keywords=models;model;api key;key;service;server;openai;anthropic;openrouter;gemini;claude;
+NoDisplay=true
+StartupWMClass=ai.skyarch.Settings

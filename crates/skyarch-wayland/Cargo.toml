@@ -1,0 +1,29 @@
+[package]
+name = "skyarch-wayland"
+description = "Wayland clients for screen capture and virtual input"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+homepage.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# What the display's own hardware can do, for the night light.
+drm = "0.15"
+rustix = { version = "1.1.6", features = ["event", "fs"] }
+wayland-client = "0.31.15"
+wayland-protocols = { version = "0.32.13", features = ["client", "staging"] }
+wayland-protocols-misc = { version = "0.3.12", features = ["client"] }
+wayland-protocols-wlr = { version = "0.3.12", features = ["client"] }
+# The generated protocol code names these two itself.
+wayland-backend = "0.3.17"
+wayland-scanner = "0.31.11"
+xkbcommon-dl = "0.4.2"
+
+[dev-dependencies]
+# For examples/drops.rs, which asks a nested Hyprland where its windows are.
+skyarch-hypr = { version = "0.0.1", path = "../skyarch-hypr" }

@@ -1,0 +1,62 @@
+[package]
+name = "skyarchd"
+description = "The skyarch agent daemon"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+homepage.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# Speech to text (whisper.cpp, built from source: needs cmake and a C++ compiler) and text to speech
+# (Phonon, Rust). Without it voice says that this build can't hear or speak.
+speech = ["skyarch-voice/whisper", "skyarch-voice/phonon"]
+
+[dependencies]
+base64 = "0.23.1"
+blocking = "1.7.0"
+jiff = "1.1.1"
+libc = "0.2.191"
+png = "0.18.1"
+pulseaudio = "0.3.2"
+rustix = { version = "1.1.6", features = ["event", "net", "process", "fs", "termios", "thread", "param", "time"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.10.9"
+skyarch-a11y = { version = "0.0.1", path = "../skyarch-a11y" }
+skyarch-apps = { version = "0.0.1", path = "../skyarch-apps" }
+skyarch-confine = { version = "0.0.1", path = "../skyarch-confine" }
+skyarch-draw = { version = "0.0.1", path = "../skyarch-draw" }
+skyarch-files = { version = "0.0.1", path = "../skyarch-files" }
+skyarch-own = { version = "0.0.1", path = "../skyarch-own" }
+skyarch-software = { version = "0.0.1", path = "../skyarch-software" }
+skyarch-skills = { version = "0.0.1", path = "../skyarch-skills" }
+skyarch-links = { version = "0.0.1", path = "../skyarch-links" }
+skyarch-gateway = { version = "0.0.1", path = "../skyarch-gateway" }
+skyarch-hypr = { version = "0.0.1", path = "../skyarch-hypr" }
+skyarch-model = { version = "0.0.1", path = "../skyarch-model" }
+skyarch-models = { version = "0.0.1", path = "../skyarch-models" }
+skyarch-packages = { version = "0.0.1", path = "../skyarch-packages" }
+skyarch-sky = { version = "0.0.1", path = "../skyarch-sky" }
+skyarch-system = { version = "0.0.1", path = "../skyarch-system" }
+skyarch-tools = { version = "0.0.1", path = "../skyarch-tools" }
+skyarch-voice = { version = "0.0.1", path = "../skyarch-voice" }
+skyarch-wayland = { version = "0.0.1", path = "../skyarch-wayland" }
+unicode-segmentation = "1.14.0"
+unicode-width = "0.2.3"
+ureq = { version = "3.6.0", default-features = false, features = ["json", "rustls", "platform-verifier"] }
+zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+
+[dev-dependencies]
+# Tests start a stand-in for Antigravity, confined as far as the kernel they run on can.
+skyarch-models = { version = "0.0.1", path = "../skyarch-models", features = ["stand-in"] }
+tempfile = "3"
+# Tests speak to the bus objects over a connection of their own, without a session bus.
+zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io", "p2p"] }
+# And of terminals of their own.
+rustix = { version = "1.1.6", features = ["pty"] }

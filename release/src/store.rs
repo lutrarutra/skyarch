@@ -1,0 +1,271 @@
+//! The place on the web: Cloudflare R2, which speaks S3, by curl. curl signs the requests itself (`--aws-sigv4`), and
+//! is told everything on its stdin, so that no secret is on a command line. It is there wherever pacman is.
+
+use std::path::Path;
+
+use crate::{Result, output_with, setting, sha256, tool};
+
+/// pacman looks each time whether the list has changed, and takes the list and its signature one after the other: an
+/// old one of either, kept on the way, wouldn't go with the new one of the other.
+pub const LIST: &str = "no-cache";
+/// What has this name never changes.
+pub const PACKAGE: &str = "public, max-age=31536000, immutable";
+
+/// What to ask of curl: lines of its settings.
+type Ask = Vec<(&'static str, String)>;
+
+#[derive(Debug)]
+pub struct Store {
+    /// Where files are written, with the bucket.
+    address: String,
+    /// `ID:SECRET`.
+    who: String,
+    /// Where everybody reads them.
+    public: String,
+}
+
+/// A file in the store.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Object {
+    pub key: String,
+    /// When it was put there, as `2026-12-25T10:00:00.000Z`.
+    pub time: String,
+}
+
+impl Store {
+    pub fn open() -> Result<Self> {
+        let endpoint = setting("R2_ENDPOINT").or_else(|_| {
+            setting("R2_ACCOUNT_ID").map(|id| format!("https://{id}.r2.cloudflarestorage.com"))
+        })?;
+        let public = setting("R2_BUCKET_URL")?.trim_end_matches('/').to_owned();
+        for address in [&endpoint, &public] {
+            if !address.starts_with("https://") && !address.starts_with("http://127.0.0.1:") {
+                return Err(format!("{address} isn't an https address"));
+            }
+        }
+        Ok(Self {
+            address: format!("{endpoint}/{}", setting("R2_BUCKET")?),
+            who: format!(
+                "{}:{}",
+                setting("R2_ACCESS_KEY_ID")?,
+                setting("R2_SECRET_ACCESS_KEY")?
+            ),
+            public,
+        })
+    }
+
+    /// The public address, as a person sees it.
+    pub fn public(&self) -> &str {
+        &self.public
+    }
+
+    /// Fetches a file into `to`; false if there is none.
+    pub fn get(&self, key: &str, to: &Path) -> Result<bool> {
+        let mut ask = self.ask(key)?;
+        ask.push(("output", text(to)?));
+        found(ask, key)
+    }
+
+    /// The same as everybody gets it.
+    pub fn get_public(&self, key: &str, to: &Path) -> Result<bool> {
+        let address = format!("{}/{key}", self.public);
+        found(vec![("url", address), ("output", text(to)?)], key)
+    }
+
+    /// Puts a file there. With `only_new` it stays as it is if there is one of that name, and this says false.
+    pub fn put(&self, key: &str, from: &Path, cache: &str, only_new: bool) -> Result<bool> {
+        let mut ask = self.ask_to_put(key, from, cache)?;
+        if only_new {
+            ask.push(("header", "If-None-Match: *".into()));
+        }
+        match curl(&[ask])?.0.as_str() {
+            "200" => Ok(true),
+            "412" if only_new => Ok(false),
+            code => Err(format!("{key} wasn't taken: the store says {code}")),
+        }
+    }
+
+    /// Puts files that go together there at the same moment, as nearly as it can be had.
+    pub fn put_together(&self, files: &[(String, &Path)], cache: &str) -> Result {
+        let asks: Result<Vec<_>> = files
+            .iter()
+            .map(|(key, from)| self.ask_to_put(key, from, cache))
+            .collect();
+        let (last, others) = curl(&asks?)?;
+        let taken = |code: &str| code.is_empty() || code == "200";
+        if taken(&last) && others.lines().all(taken) {
+            return Ok(());
+        }
+        Err(format!(
+            "the store didn't take {} and what goes with it: it says {} {last}",
+            files[0].0,
+            others.replace('\n', " ").trim()
+        ))
+    }
+
+    fn ask_to_put(&self, key: &str, from: &Path, cache: &str) -> Result<Ask> {
+        let mut ask = self.ask(key)?;
+        ask.push(("upload-file", text(from)?));
+        ask.push(("header", format!("Cache-Control: {cache}")));
+        ask.push(("header", "Content-Type: application/octet-stream".into()));
+        // It is part of what is signed, and the store compares it with what arrives.
+        ask.push(("header", format!("x-amz-content-sha256: {}", sha256(from)?)));
+        Ok(ask)
+    }
+
+    pub fn delete(&self, key: &str) -> Result {
+        let mut ask = self.ask(key)?;
+        ask.push(("request", "DELETE".into()));
+        match curl(&[ask])?.0.as_str() {
+            "200" | "204" => Ok(()),
+            code => Err(format!("{key} wasn't deleted: the store says {code}")),
+        }
+    }
+
+    /// Everything whose name starts so.
+    pub fn all(&self, prefix: &str) -> Result<Vec<Object>> {
+        let mut objects: Vec<Object> = Vec::new();
+        loop {
+            let after = objects.last().map_or("", |last| &last.key);
+            let query = format!(
+                "?list-type=2&prefix={}&start-after={}",
+                escaped(prefix),
+                escaped(after)
+            );
+            let (code, said) = curl(&[self.ask(&query)?])?;
+            if code != "200" {
+                return Err(format!("no list of {prefix}: the store says {code}"));
+            }
+            let before = objects.len();
+            objects.extend(listed(&said));
+            // A thousand at a time.
+            if !said.contains("<IsTruncated>true<") || objects.len() == before {
+                return Ok(objects);
+            }
+        }
+    }
+
+    fn ask(&self, key: &str) -> Result<Ask> {
+        let address = match key.strip_prefix('?') {
+            Some(_) => format!("{}{key}", self.address),
+            None => format!("{}/{key}", self.address),
+        };
+        Ok(vec![
+            ("url", address),
+            ("user", self.who.clone()),
+            ("aws-sigv4", "aws:amz:auto:s3".into()),
+        ])
+    }
+}
+
+fn text(path: &Path) -> Result<String> {
+    let text = path.to_str().ok_or("a path isn't UTF-8")?;
+    Ok(text.to_owned())
+}
+
+fn found(ask: Ask, key: &str) -> Result<bool> {
+    match curl(&[ask])?.0.as_str() {
+        "200" => Ok(true),
+        "404" => Ok(false),
+        code => Err(format!("{key} can't be had: the answer is {code}")),
+    }
+}
+
+/// Asks curl, for all at once; what comes back is the last answer's number and, before it, the texts of answers that go
+/// to no file, and the other numbers.
+fn curl(asks: &[Ask]) -> Result<(String, String)> {
+    let mut settings = String::from("parallel\nparallel-immediate\n");
+    for (n, ask) in asks.iter().enumerate() {
+        if n > 0 {
+            settings += "next\n";
+        }
+        settings += "silent\nshow-error\nconnect-timeout = 30\nmax-time = 1800\nretry = 3\nretry-all-errors\n\
+                     write-out = \"\\n%{http_code}\"\n";
+        for (name, value) in ask {
+            settings += &line(name, value)?;
+        }
+    }
+    // -q: whoever starts this may have settings of their own.
+    let output = output_with(
+        tool("curl").args(["-q", "--config", "-"]),
+        settings.as_bytes(),
+    )?;
+    if !output.status.success() {
+        let why = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("curl: {}", why.trim()));
+    }
+    let said = String::from_utf8_lossy(&output.stdout);
+    let (text, code) = said.rsplit_once('\n').unwrap_or(("", &said));
+    Ok((code.to_owned(), text.to_owned()))
+}
+
+/// A line of curl's settings.
+fn line(name: &str, value: &str) -> Result<String> {
+    if value.contains(['\n', '\r', '\0']) {
+        // Not which value: it may be the secret.
+        return Err(format!(
+            "the value for curl's {name} has a line break in it"
+        ));
+    }
+    let value = value.replace('\\', "\\\\").replace('"', "\\\"");
+    Ok(format!("{name} = \"{value}\"\n"))
+}
+
+/// For an address's query.
+fn escaped(text: &str) -> String {
+    let mut escaped = String::new();
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte) {
+            escaped.push(byte.into());
+        } else {
+            escaped += &format!("%{byte:02X}");
+        }
+    }
+    escaped
+}
+
+/// The files in S3's answer. Their names are ours, so nothing in them is escaped.
+fn listed(answer: &str) -> Vec<Object> {
+    let of = |part: &str, tag: &str| {
+        let (_, rest) = part.split_once(&format!("<{tag}>"))?;
+        let (value, _) = rest.split_once(&format!("</{tag}>"))?;
+        Some(value.to_owned())
+    };
+    let parts = answer.split("<Contents>").skip(1);
+    parts
+        .filter_map(|part| {
+            Some(Object {
+                key: of(part, "Key")?,
+                time: of(part, "LastModified")?,
+            })
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_value_stays_one_line_of_curls_settings() {
+        assert_eq!(
+            line("user", r#"a"b\c"#).unwrap(),
+            "user = \"a\\\"b\\\\c\"\n"
+        );
+        let refused = line("user", "secret\nurl = x").unwrap_err();
+        assert!(!refused.contains("secret"));
+    }
+
+    #[test]
+    fn the_stores_list_is_read() {
+        let answer = "<ListBucketResult><IsTruncated>false</IsTruncated>\
+            <Contents><Key>x86_64/a.sig</Key><Size>1</Size><LastModified>2026-12-25T10:00:00.000Z</LastModified></Contents>\
+            <Contents><LastModified>2026-12-26T10:00:00.000Z</LastModified><Key>x86_64/b</Key></Contents></ListBucketResult>";
+        let objects = listed(answer);
+        assert_eq!(objects.len(), 2);
+        assert_eq!(objects[0].key, "x86_64/a.sig");
+        assert_eq!(objects[1].time, "2026-12-26T10:00:00.000Z");
+        assert_eq!(listed("<ListBucketResult/>"), []);
+        assert_eq!(escaped("lists/a b"), "lists%2Fa%20b");
+    }
+}

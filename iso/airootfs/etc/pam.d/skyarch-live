@@ -1,0 +1,6 @@
+#%PAM-1.0
+# On the medium only: the user live has no password, and gets in without one.
+auth       sufficient   pam_succeed_if.so quiet user = live
+auth       include      system-local-login
+account    include      system-local-login
+session    include      system-local-login

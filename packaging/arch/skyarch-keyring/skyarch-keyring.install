@@ -1,0 +1,11 @@
+# As archlinux-keyring does it. Where pacman's own key isn't made yet, whoever makes it adds ours too
+# (pacman-key --populate).
+post_install() {
+  if usr/bin/pacman-key -l >/dev/null 2>&1; then
+    usr/bin/pacman-key --populate skyarch
+  fi
+}
+
+post_upgrade() {
+  post_install
+}

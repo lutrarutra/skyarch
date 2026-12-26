@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Display
+Comment=Resolution, scale, brightness and night light
+Icon=ai.skyarch.Settings
+Exec=skyarch-settings display
+Categories=Settings;
+Keywords=display;monitor;screen;resolution;scale;refresh;brightness;night light;arrangement;mirror;
+NoDisplay=true
+StartupWMClass=ai.skyarch.Settings

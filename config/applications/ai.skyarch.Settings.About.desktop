@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=About this computer
+Comment=The system, the processor, memory and the disk
+Icon=ai.skyarch.Settings
+Exec=skyarch-settings about
+Categories=Settings;
+Keywords=about;version;hardware;system information;
+NoDisplay=true
+StartupWMClass=ai.skyarch.Settings

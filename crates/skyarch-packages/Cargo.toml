@@ -1,0 +1,25 @@
+[package]
+name = "skyarch-packages"
+description = "Arch's packages without libalpm: pacman's settings, what a job comes to, who may ask for it, and the service that has it done"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+homepage.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+async-io = "2.7"
+async-signal = "0.2"
+blocking = "1.7.0"
+futures-lite = "2.7"
+rustix = { version = "1.1.6", features = ["fs", "process", "rand"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
+
+[dev-dependencies]
+zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io", "p2p"] }

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Skills
+Comment=What the agent knows how to do your way
+Icon=ai.skyarch.Settings
+Exec=skyarch-settings skills
+Categories=Settings;
+Keywords=skill;agent;instructions;routine;commands;slash;workflow;remember;
+NoDisplay=true
+StartupWMClass=ai.skyarch.Settings

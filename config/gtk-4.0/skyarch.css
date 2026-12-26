@@ -1,0 +1,294 @@
+/* skyarch's look for libadwaita's apps, such as Files. Made by `cargo xtask look`: don't edit it.
+
+   ~/.config/gtk-4.0/gtk.css is a link to this file while Settings > Appearance > "Apps in skyarch's
+   look" is on. For a style of your own, put a file in the link's place: skyarch leaves it alone.
+   Its first line may be this, to have both:
+     @import url("file:///usr/share/skyarch/gtk-4.0/skyarch.css"); */
+
+/* The accent follows the one chosen, in open windows too, as libadwaita tells it: by its colour, which is
+   GNOME's. Its hue stays; lightness and strength become those of skyarch's (accent.rs). */
+@define-color sky_solid oklch(from @accent_bg_color min(l, 0.54) min(calc(c * 1.3), 0.205) h);
+@define-color sky_blue oklch(from @accent_bg_color min(l, 0.49) min(calc(c * 1.3), 0.205) h);
+
+@media (prefers-color-scheme: dark) {
+  @define-color sky_blue oklch(from @accent_bg_color max(l, 0.71) c h);
+}
+
+/* The tokens of skyarch's windows, by their names in ui.css. */
+:root {
+  --sky-base: #FFFFFF;
+  --sky-blue: @sky_blue;
+  --sky-blue-fill: rgb(from @sky_solid r g b / 0.1);
+  --sky-border: rgba(10, 10, 10, 0.10);
+  --sky-destructive: #B91C1C;
+  --sky-glass: rgba(255, 255, 255, 0.88);
+  --sky-glass-strong: rgba(255, 255, 255, 0.94);
+  --sky-green: #15803D;
+  --sky-hover: rgba(10, 10, 10, 0.05);
+  --sky-ink: #0A0A0A;
+  --sky-input: rgba(10, 10, 10, 0.14);
+  --sky-input-fill: rgba(10, 10, 10, 0.02);
+  --sky-muted: #616161;
+  --sky-needs-text: #C2410C;
+  --sky-raised: #FFFFFF;
+  --sky-red-solid: #DC2626;
+  --sky-solid: @sky_solid;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --sky-base: #18181B;
+    --sky-blue: @sky_blue;
+    --sky-blue-fill: rgb(from @sky_solid r g b / 0.18);
+    --sky-border: rgba(255, 255, 255, 0.10);
+    --sky-destructive: #F87171;
+    --sky-glass: rgba(24, 24, 27, 0.82);
+    --sky-glass-strong: rgba(24, 24, 27, 0.92);
+    --sky-green: #4ADE80;
+    --sky-hover: rgba(255, 255, 255, 0.07);
+    --sky-ink: #FAFAFA;
+    --sky-input: rgba(255, 255, 255, 0.15);
+    --sky-input-fill: rgba(255, 255, 255, 0.045);
+    --sky-muted: #A1A1A1;
+    --sky-needs-text: #FB923C;
+    --sky-raised: rgba(255, 255, 255, 0.13);
+    --sky-red-solid: #DC2626;
+    --sky-solid: @sky_solid;
+  }
+}
+
+/* What the desktop hands to libadwaita: its documented variables (CSS Variables in libadwaita's
+   manual). Most of the look is here, and an update of libadwaita keeps it. */
+:root {
+  --accent-bg-color: var(--sky-solid);
+  --accent-fg-color: #FFFFFF;
+  --accent-color: var(--sky-blue);
+  --destructive-bg-color: var(--sky-red-solid);
+  --destructive-fg-color: #FFFFFF;
+  --destructive-color: var(--sky-destructive);
+  --error-bg-color: var(--sky-red-solid);
+  --error-fg-color: #FFFFFF;
+  --error-color: var(--sky-destructive);
+  --success-color: var(--sky-green);
+  --warning-color: var(--sky-needs-text);
+
+  --window-bg-color: var(--sky-base);
+  --window-fg-color: var(--sky-ink);
+  --view-bg-color: var(--sky-base);
+  --view-fg-color: var(--sky-ink);
+
+  /* The panes are the window's own surface, told apart by a line, whether it has the focus or not. */
+  --headerbar-bg-color: var(--sky-base);
+  --headerbar-backdrop-color: var(--sky-base);
+  --headerbar-fg-color: var(--sky-ink);
+  --headerbar-border-color: var(--sky-ink);
+  --headerbar-shade-color: var(--sky-border);
+  --headerbar-darker-shade-color: var(--sky-border);
+  --sidebar-bg-color: transparent;
+  --sidebar-backdrop-color: transparent;
+  --sidebar-fg-color: var(--sky-ink);
+  --sidebar-border-color: var(--sky-border);
+  --sidebar-shade-color: var(--sky-border);
+  --secondary-sidebar-bg-color: transparent;
+  --secondary-sidebar-backdrop-color: transparent;
+  --secondary-sidebar-fg-color: var(--sky-ink);
+  --secondary-sidebar-border-color: var(--sky-border);
+  --secondary-sidebar-shade-color: var(--sky-border);
+
+  --card-bg-color: var(--sky-input-fill);
+  --card-fg-color: var(--sky-ink);
+  --card-shade-color: var(--sky-border);
+  --dialog-bg-color: var(--sky-base);
+  --dialog-fg-color: var(--sky-ink);
+  --popover-bg-color: var(--sky-base);
+  --popover-fg-color: var(--sky-ink);
+  --popover-shade-color: var(--sky-border);
+  --thumbnail-bg-color: var(--sky-base);
+  --thumbnail-fg-color: var(--sky-ink);
+  --overview-bg-color: transparent;
+  --overview-fg-color: var(--sky-ink);
+  --active-toggle-bg-color: var(--sky-raised);
+  --active-toggle-fg-color: var(--sky-ink);
+}
+
+/* From here on, selectors. All but the next begin with dialog-host, which is the inside of each
+   libadwaita window, its menus and dialogs too: skyarch's own windows and plain GTK ones have
+   none, so nothing here reaches them. */
+
+/* Glass, as skyarch's windows have it: GTK has the compositor blur what is behind. libadwaita's windows
+   can't be told from others by a name, so it is for those that are a view as a whole, as Files is; the
+   others are opaque. What lies in the window (a bar over the files, a dialog) is opaque in both. */
+@media (prefers-contrast: no-preference) {
+  window.view {
+    --view-bg-color: var(--sky-glass);
+    backdrop-filter: blur(30px);
+  }
+}
+
+/* skyarch's text has 10.5 pt where the desktop's font has its usual 11, and follows another size. */
+dialog-host {
+  --view-bg-color: var(--sky-base);
+  font-size: 95.45%;
+}
+
+/* What a view says when it is empty: on the window's own surface too. */
+dialog-host statuspage.view {
+  background-color: transparent;
+}
+
+/* Titles and buttons are set in 500 and 600, not in bold. */
+dialog-host button,
+dialog-host windowtitle .title,
+dialog-host .heading {
+  font-weight: 600;
+}
+
+dialog-host button {
+  font-weight: 500;
+}
+
+/* A file view sets a grey accent of its own (Nautilus): it is the desktop's again. */
+dialog-host listview,
+dialog-host gridview {
+  --accent-bg-color: var(--sky-solid);
+  --accent-color: var(--sky-blue);
+}
+
+/* What is chosen, in lists, grids and the sidebar. */
+dialog-host gridview > child:selected,
+dialog-host listview > row:selected,
+dialog-host .navigation-sidebar > row:selected {
+  background-color: var(--sky-blue-fill);
+}
+
+/* Places down the side: quiet, and the one you are at in ink with the accent's icon. */
+dialog-host .navigation-sidebar > row {
+  border-radius: 8px;
+  color: var(--sky-muted);
+  font-weight: 500;
+}
+
+dialog-host .navigation-sidebar > row:hover,
+dialog-host .navigation-sidebar > row:selected {
+  color: var(--sky-ink);
+}
+
+dialog-host .navigation-sidebar > row:selected image {
+  color: var(--sky-blue);
+}
+
+/* The names of columns: libadwaita has them at 40 %, too faint to read well. */
+dialog-host columnview > header > button > box {
+  color: var(--sky-muted);
+}
+
+/* Menus and other popovers. */
+dialog-host popover > contents {
+  border-radius: 10px;
+}
+
+dialog-host popover.menu modelbutton {
+  border-radius: 6px;
+}
+
+/* A dialog over the window. */
+dialog-host floating-sheet > sheet {
+  border-radius: 14px;
+}
+
+/* Controls: 8px, flat. */
+dialog-host button:not(.circular):not(.pill),
+dialog-host entry,
+dialog-host .nautilus-pathbar {
+  border-radius: 8px;
+}
+
+dialog-host button.destructive-action {
+  background-color: var(--sky-red-solid);
+  color: #FFFFFF;
+}
+
+dialog-host windowcontrols > button > image {
+  background-color: transparent;
+}
+
+dialog-host windowcontrols > button:hover > image {
+  background-color: var(--sky-hover);
+}
+
+/* Celluloid, the video player. Its windows are GTK's own with libadwaita's header bar in them, so they have no
+   dialog-host: these say the same for its header bars and for what lies around the video. The nodes in between
+   are of libadwaita's header bar alone: GTK's has no `widget` there. */
+headerbar > windowhandle > box > widget .title {
+  font-weight: 600;
+}
+
+headerbar > windowhandle > box > widget button {
+  font-weight: 500;
+}
+
+headerbar > windowhandle > box > widget windowcontrols > button > image {
+  background-color: transparent;
+}
+
+headerbar > windowhandle > box > widget windowcontrols > button:hover > image {
+  background-color: var(--sky-hover);
+}
+
+/* Its menus, and the volume and the time over the bar with the controls. */
+headerbar > windowhandle > box > widget popover > contents,
+celluloid-video-area popover > contents {
+  border-radius: 10px;
+}
+
+headerbar > windowhandle > box > widget popover.menu modelbutton {
+  border-radius: 6px;
+}
+
+/* Lines and fills. With high contrast libadwaita draws stronger ones, and they are left to it. */
+@media (prefers-contrast: no-preference) {
+  :root {
+    /* Its 55 % are under 4.5:1 on white: this is skyarch's muted text. */
+    --dim-opacity: 66%;
+  }
+
+  dialog-host toolbarview > .top-bar {
+    box-shadow: inset 0 -1px var(--sky-border);
+  }
+
+  dialog-host floating-sheet toolbarview > .top-bar {
+    box-shadow: none;
+  }
+
+  dialog-host entry,
+  dialog-host .nautilus-pathbar {
+    background-color: var(--sky-input-fill);
+    box-shadow: inset 0 0 0 1px var(--sky-input);
+  }
+
+  dialog-host popover > contents,
+  headerbar > windowhandle > box > widget popover > contents,
+  celluloid-video-area popover > contents {
+    background-color: var(--sky-glass-strong);
+    backdrop-filter: blur(30px);
+    box-shadow: inset 0 0 0 1px var(--sky-border), 0 8px 24px rgba(0, 0, 0, 0.28);
+  }
+
+  dialog-host popover > arrow,
+  headerbar > windowhandle > box > widget popover > arrow,
+  celluloid-video-area popover > arrow {
+    background-color: var(--sky-glass-strong);
+    border-color: var(--sky-border);
+  }
+
+  dialog-host floating-sheet > sheet {
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+    outline-color: var(--sky-border);
+  }
+
+  /* The line at the bottom of a file view. */
+  dialog-host .floating-bar {
+    border-radius: 8px;
+    box-shadow: inset 0 0 0 1px var(--sky-border);
+  }
+}

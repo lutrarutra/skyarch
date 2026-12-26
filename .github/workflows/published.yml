@@ -1,0 +1,69 @@
+name: What is published
+
+# By hand, when something is wrong with it (docs/release.md, When a release is bad; When Arch breaks something).
+on:
+  workflow_dispatch:
+    inputs:
+      task:
+        description: What to do
+        type: choice
+        options:
+          - Show the earlier lists
+          - Go back to an earlier list
+          - Show the sign to wait
+          - Put up the sign to wait
+          - Take the sign down
+      computers:
+        description: For which computers (both only for the sign)
+        type: choice
+        options: [aarch64, x86_64, both]
+      list:
+        description: The time of the list to go back to, such as 20261225T100000Z
+      packages:
+        description: To wait with, such as mesa=1:27.1-1; several with spaces between
+      why:
+        description: Why to wait, a sentence for everybody in plain words
+      days:
+        description: For how many days, 1 to 7
+        default: "2"
+
+permissions:
+  contents: read
+
+concurrency: published
+
+jobs:
+  change:
+    name: ${{ inputs.task }}
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - run: cargo build --release --locked -p skyarch-release
+
+      - env:
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ vars.R2_BUCKET }}
+          R2_BUCKET_URL: ${{ vars.R2_BUCKET_URL }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          TASK: ${{ inputs.task }}
+          ARCH: ${{ inputs.computers }}
+          LIST: ${{ inputs.list }}
+          PACKAGES: ${{ inputs.packages }}
+          WHY: ${{ inputs.why }}
+          DAYS: ${{ inputs.days }}
+        run: |
+          case $TASK in
+            "Show the earlier lists") dev/release/in-arch.sh lists "$ARCH" ;;
+            "Go back to an earlier list") dev/release/in-arch.sh back "$ARCH" "$LIST" ;;
+            "Show the sign to wait") dev/release/in-arch.sh wait show "$PACKAGES" "$ARCH" "$DAYS" "$WHY" ;;
+            "Put up the sign to wait") dev/release/in-arch.sh wait put "$PACKAGES" "$ARCH" "$DAYS" "$WHY" ;;
+            "Take the sign down") dev/release/in-arch.sh wait end ;;
+            *) exit 1 ;;
+          esac

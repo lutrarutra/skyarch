@@ -1,0 +1,14 @@
+[Unit]
+Description=Wi-Fi again after sleep, on a Mac
+# After waking, the Wi-Fi chip's firmware finds networks but joins none, and the desktop calls that a wrong
+# password, until its driver is loaded anew: https://github.com/AsahiLinux/linux/issues/439. It costs
+# some seconds without Wi-Fi after each waking. suspend.target is reached once the computer is awake.
+# To do without: sudo systemctl mask skyarch-wifi-wake.service
+After=suspend.target
+ConditionPathExists=/sys/module/brcmfmac
+
+[Service]
+Type=oneshot
+ExecStart=-/usr/bin/modprobe -r brcmfmac_wcc brcmfmac
+ExecStart=/usr/bin/modprobe brcmfmac
+TimeoutStartSec=60

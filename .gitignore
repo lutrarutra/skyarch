@@ -1,0 +1,5 @@
+target/
+.env
+# The benchmark's tasks stay private (docs/benchmark.md, Rules), and so do results, which quote them.
+/bench/*
+!/bench/example/

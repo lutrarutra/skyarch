@@ -1,0 +1,35 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "release", "xtask"]
+default-members = ["crates/*"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.90"
+license = "MIT"
+homepage = "https://skyarch.ai"
+publish = false
+
+[workspace.lints.rust]
+# Safe Rust by default. A crate that needs `unsafe` (an FFI boundary) allows it explicitly,
+# with the reason next to it.
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+# Echoes are worked out while the sound comes, which takes too long without: in a debug build, too.
+[profile.dev.package.skyarch-voice]
+opt-level = 2
+
+# Its assembler needs the processor's fp16 instructions, which the compiler lets it have on aarch64 only
+# where the functions around it are inlined: not without optimising.
+[profile.dev.package.xn-gemm-f16]
+opt-level = 3
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

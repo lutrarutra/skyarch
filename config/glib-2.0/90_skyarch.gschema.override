@@ -1,0 +1,22 @@
+# skyarch's defaults for GSettings keys, installed in /usr/share/glib-2.0/schemas (glib2's pacman
+# hook compiles them). A user's own setting always wins; these only change what an untouched
+# setting says.
+
+# Dark by default: the settings portal reports it as org.freedesktop.appearance color-scheme, and
+# skyarch's shell and kitty follow it (Qt apps don't yet).
+[org.gnome.desktop.interface]
+color-scheme='prefer-dark'
+
+# GTK 3's programs, such as the file dialog, know only a theme's name. The shell keeps it in step with dark, light
+# and the accent; a theme set by the user stays.
+gtk-theme='skyarch-dark'
+
+# Dead keys and the compose key in GTK 4's text fields: ´ and then e is é. Since 4.20 GTK leaves them to the
+# desktop's input method when the desktop can have one, and Hyprland can but has none, so the accent was lost.
+# GTK's own takes them. With an input method (Fcitx, IBus) set this to 'wayland', or GTK_IM_MODULE.
+gtk-im-module='gtk-im-context-simple'
+
+# Each video opened from Files gets a window of its own, on the workspace where you are. Else it takes the place of
+# the one that plays, on whatever workspace that is. Several opened at once are one window's playlist.
+[io.github.celluloid-player.Celluloid]
+always-open-new-window=true

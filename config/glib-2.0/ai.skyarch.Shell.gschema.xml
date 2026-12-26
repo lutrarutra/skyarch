@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- skyarch-shell's settings. The shell follows changes as they are made:
+       gsettings set ai.skyarch.Shell bar-position bottom
+       gsettings set ai.skyarch.Shell dock true
+       gsettings set ai.skyarch.Shell sky-city 'London'
+       gsettings set ai.skyarch.Shell app-look false
+       gsettings set ai.skyarch.Shell icons-dark '' -->
+<schemalist>
+  <schema id="ai.skyarch.Shell" path="/ai/skyarch/Shell/">
+    <key name="bar-position" type="s">
+      <choices>
+        <choice value="top"/>
+        <choice value="bottom"/>
+      </choices>
+      <default>'top'</default>
+      <summary>Where the bar is</summary>
+      <description>The edge of each monitor the bar runs along: top or bottom.</description>
+    </key>
+    <key name="dock" type="b">
+      <default>false</default>
+      <summary>Show the dock</summary>
+      <description>A dock along the bottom of each monitor with the pinned apps and the apps that have windows. The bar shows every window by workspace either way.</description>
+    </key>
+    <key name="wallpaper" type="b">
+      <default>true</default>
+      <summary>Draw the wallpaper</summary>
+      <description>The shell's wallpaper on every monitor: a sun setting over the sea under the real night sky, its stars and bright planets where they are now above sky-city. Off leaves the background to another program.</description>
+    </key>
+    <key name="sky-city" type="s">
+      <default>''</default>
+      <summary>Whose sky the wallpaper shows</summary>
+      <description>A city from the timezone database, by name (London, New York) or by timezone (Europe/London), or coordinates as latitude and longitude (51.51, -0.13). Empty: the city of the system timezone.</description>
+    </key>
+    <key name="app-look" type="b">
+      <default>true</default>
+      <summary>Apps in skyarch's look</summary>
+      <description>Apps made with libadwaita, such as Files, look like skyarch's own windows from the next time they open: ~/.config/gtk-4.0/gtk.css is then a link to skyarch's sheet. A gtk.css of your own is left alone. Off removes the link. GTK 3's programs, such as the file dialog, change at once, by the theme's name in org.gnome.desktop.interface gtk-theme, unless you chose a theme there.</description>
+    </key>
+    <key name="screenshot-kind" type="s">
+      <choices>
+        <choice value="screen"/>
+        <choice value="window"/>
+        <choice value="area"/>
+      </choices>
+      <default>'area'</default>
+      <summary>What the screenshot bar begins with</summary>
+      <description>What was taken a screenshot of last: the whole screen, a window or an area. The shell keeps it.</description>
+    </key>
+    <key name="agent-pointer" type="b">
+      <default>true</default>
+      <summary>The agent's pointer</summary>
+      <description>A pointer of the agent's own shows for a moment where it clicks, drags or uses a control. It takes no clicks, and yours stays where it is.</description>
+    </key>
+    <key name="hand-everywhere" type="b">
+      <default>true</default>
+      <summary>The hand over what can be clicked</summary>
+      <description>The pointer becomes a hand over buttons, links, tabs and menu items in every program's windows, also where the program keeps the arrow. Needs hyprland-skyarch, and a program with an accessibility tree. A shape that the program sets itself stays.</description>
+    </key>
+    <key name="icons-light" type="s">
+      <default>'skyarch-glass'</default>
+      <summary>Icons with the light theme</summary>
+      <description>The set of app icons while the desktop is light, by its folder's name: one that comes with skyarch (/usr/share/skyarch/icon-sets) or one of your own (~/.local/share/skyarch/icons). Empty: the apps' own icons. The shell makes an icon theme of it and names that in org.gnome.desktop.interface icon-theme. If you choose an icon theme there yourself, this becomes empty.</description>
+    </key>
+    <key name="icons-dark" type="s">
+      <default>'skyarch-glass'</default>
+      <summary>Icons with the dark theme</summary>
+      <description>The same while the desktop is dark.</description>
+    </key>
+    <key name="icons-before" type="ms">
+      <default>nothing</default>
+      <summary>The icon theme below</summary>
+      <description>The icon theme that was set before a set of icons took its place, empty where none was. It has the icons that aren't in the set, and comes back when none is chosen. The shell keeps it.</description>
+    </key>
+  </schema>
+</schemalist>

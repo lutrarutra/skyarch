@@ -1,0 +1,2390 @@
+/* The shell's own pieces: its bar, dock, menus, conversation and cards. The tokens (--ink, --glass…),
+   and the controls shared with skyarch's other windows, are skyarch-ui's (its ui.css, which says how
+   it all should look); what is set here comes before them. */
+
+/* The top bar. */
+window.bar {
+  backdrop-filter: blur(30px);
+  background-color: var(--glass);
+  color: var(--ink);
+  font-family: Inter, sans-serif;
+  font-size: 9.75pt;
+}
+
+window.bar > .rule {
+  border-bottom: 1px solid var(--border);
+  padding: 0 12px;
+}
+
+.mark {
+  margin-right: 4px;
+}
+
+/* The bar at the bottom of the monitor: its rule on the other side. */
+window.bar.bottom > .rule {
+  border-bottom: none;
+  border-top: 1px solid var(--border);
+}
+
+window.bar separator.between {
+  background: var(--border);
+  min-width: 1px;
+  margin: 10px 4px;
+}
+
+/* The Apps menu's button: a quiet icon button. */
+button.apps {
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  color: var(--muted);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  box-shadow: none;
+}
+
+button.apps:hover {
+  color: var(--ink);
+  background-color: var(--hover);
+}
+
+button.apps:checked {
+  color: var(--blue);
+  background-color: var(--blue-fill);
+}
+
+button.apps image {
+  -gtk-icon-size: 16px;
+}
+
+/* The microphone: quiet while it is shut, red and breathing for as long as it is open. */
+menubutton.microphone > button {
+  min-width: 20px;
+  min-height: 28px;
+  padding: 0 4px;
+  color: var(--muted);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  box-shadow: none;
+}
+
+menubutton.microphone > button:hover {
+  color: var(--ink);
+  background-color: var(--hover);
+}
+
+menubutton.microphone > button:focus-visible {
+  box-shadow: 0 0 0 3px var(--ring-glow);
+}
+
+menubutton.microphone image {
+  -gtk-icon-size: 16px;
+}
+
+menubutton.microphone label {
+  padding-right: 4px;
+  font-size: 9pt;
+  font-weight: 500;
+}
+
+menubutton.microphone.cant > button {
+  color: var(--off);
+}
+
+menubutton.microphone.open > button {
+  color: var(--destructive);
+  background-color: var(--red-fill);
+  border-color: var(--destructive);
+}
+
+menubutton.microphone.open image {
+  animation-name: working-mark;
+  animation-duration: 1100ms;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+  animation-direction: alternate;
+}
+
+/* skyarch speaks: in the accent's colour, as long as it does. */
+button.speaking {
+  min-width: 20px;
+  min-height: 28px;
+  padding: 0 4px;
+  color: var(--solid);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  box-shadow: none;
+}
+
+button.speaking:hover {
+  background-color: var(--hover);
+}
+
+button.speaking:focus-visible {
+  box-shadow: 0 0 0 3px var(--ring-glow);
+}
+
+button.speaking image {
+  -gtk-icon-size: 16px;
+}
+
+.voice-menu {
+  padding: 8px;
+  font-size: 9.75pt;
+}
+
+.voice-menu .title {
+  font-weight: 600;
+}
+
+.voice-menu button {
+  min-height: 28px;
+  padding: 0 10px;
+  color: var(--ink);
+  font-weight: 500;
+  background: var(--input-fill);
+  border: 1px solid var(--input);
+  border-radius: 8px;
+  box-shadow: none;
+}
+
+.voice-menu button:hover {
+  background: var(--hover);
+}
+
+.voice-menu button.primary {
+  color: #FFFFFF;
+  background: var(--solid);
+  border-color: transparent;
+}
+
+.voice-menu button.primary:hover {
+  background: var(--solid-hover);
+}
+
+.voice-menu progressbar > trough,
+.voice-menu progressbar > trough > progress {
+  min-height: 6px;
+  margin: 0;
+  border: none;
+  border-radius: 3px;
+}
+
+.voice-menu progressbar > trough {
+  background: var(--bubble);
+}
+
+.voice-menu progressbar > trough > progress {
+  background: var(--solid);
+}
+
+/* A workspace: a group of its number and its apps' icons. The one the monitor shows is filled
+   blue; while the person is elsewhere, one where an agent waits for them is yellow, and one with a window that
+   wants attention is outlined orange. */
+.space {
+  min-height: 28px;
+  padding: 0 3px 0 1px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  transition: background-color 120ms ease-out, border-color 120ms ease-out;
+}
+
+.space:hover {
+  background-color: var(--hover);
+}
+
+.space.current {
+  background-color: var(--blue-fill);
+  border-color: var(--blue-line);
+}
+
+.space.needs {
+  border-color: var(--needs-line);
+}
+
+.space.waits {
+  background-color: var(--wait-fill);
+  border-color: var(--wait-line);
+}
+
+.space .tasks {
+  margin-left: 1px;
+}
+
+button.workspace {
+  min-width: 22px;
+  min-height: 24px;
+  padding: 0;
+  margin: 0;
+  color: var(--muted);
+  font-size: 9pt;
+  font-weight: 600;
+  background: none;
+  border: none;
+  border-radius: 6px;
+  box-shadow: none;
+}
+
+button.workspace:hover {
+  color: var(--ink);
+}
+
+button.workspace:checked {
+  color: var(--blue);
+}
+
+.space.empty button.workspace {
+  font-weight: 500;
+}
+
+button.workspace:focus-visible,
+button.task:focus-visible,
+menubutton.more > button:focus-visible,
+button.apps:focus-visible {
+  box-shadow: 0 0 0 3px var(--ring-glow);
+}
+
+/* How an agent stands (sign.rs), in the colour that its shape is drawn in. */
+.sign.waits {
+  color: var(--wait-dot);
+}
+
+.sign.failed {
+  color: var(--failed);
+}
+
+.sign.unread {
+  color: var(--unread);
+}
+
+.sign.works {
+  color: var(--work);
+}
+
+.sign.ready {
+  color: var(--green);
+}
+
+.sign.unknown {
+  color: var(--muted);
+}
+
+/* What skyarch's own chats do on a workspace: at its number's top right. */
+button.workspace .sign {
+  margin: 0 -2px 0 0;
+}
+
+/* An app on a workspace: its icon; a short blue rule under the focused one, a count when it has
+   several windows there, an orange dot when one wants attention, a ring while the agent
+   acts in it. A coding agent's logo is one too, with its mark at the bottom right. */
+button.task {
+  min-width: 0;
+  min-height: 0;
+  padding: 3px;
+  margin: 0;
+  background: none;
+  border: none;
+  border-radius: 6px;
+  box-shadow: none;
+  outline: none;
+  transition: background-color 120ms ease-out;
+}
+
+button.task:hover {
+  background-color: var(--hover);
+}
+
+button.task:active {
+  background-color: var(--pressed);
+}
+
+/* The app's hidden windows: dashed around a fainter icon, and orange when one needs the person. */
+button.task.away {
+  padding: 1px;
+  border: 1.5px dashed var(--muted);
+}
+
+menubutton.more.away > button {
+  border: 1.5px dashed var(--muted);
+}
+
+button.task.away image {
+  opacity: 0.6;
+}
+
+button.task.away.asks,
+menubutton.more.away.asks > button {
+  border: 1.5px dashed var(--needs-dot);
+}
+
+button.task.away.asks image {
+  opacity: 1;
+}
+
+button.task .rule {
+  min-width: 10px;
+  min-height: 2px;
+  margin-bottom: -2px;
+  border-radius: 2px;
+  background-color: transparent;
+}
+
+button.task:checked .rule {
+  background-color: var(--blue);
+}
+
+/* Bright from the first frame: an action is often over in a tenth of a second. */
+@keyframes acting-ring {
+  from { box-shadow: inset 0 0 0 1.5px var(--work); }
+  to { box-shadow: inset 0 0 0 1.5px var(--border); }
+}
+
+button.task.acting {
+  animation-name: acting-ring;
+  animation-duration: 1100ms;
+  animation-timing-function: steps(11);
+  animation-iteration-count: infinite;
+  animation-direction: alternate;
+}
+
+button.task .count {
+  min-width: 11px;
+  min-height: 11px;
+  padding: 0 2px;
+  margin: 0 -4px -3px 0;
+  border-radius: 4px;
+  background-color: #3F3F46;
+  color: #FAFAFA;
+  font-size: 9px; /* px: on an icon, which doesn't grow with the text. */
+  font-weight: 600;
+}
+
+button.task .attention {
+  min-width: 8px;
+  min-height: 8px;
+  margin: -2px -2px 0 0;
+  border-radius: 999px;
+  background-color: var(--needs-dot);
+}
+
+/* On the bar's own colour, so that it stands off the logo. */
+button.task .sign {
+  margin: 0 -5px -3px 0;
+  border-radius: 999px;
+  background-color: var(--glass-strong);
+}
+
+button.task.coder {
+  margin-right: 3px;
+}
+
+/* The list of a workspace's agents. */
+popover.app-menu.agents button.menu-item {
+  min-width: 340px;
+  padding: 7px 10px;
+}
+
+popover.app-menu.agents .name {
+  font-weight: 500;
+}
+
+popover.app-menu.agents .folder {
+  color: var(--muted);
+  font-size: 9pt;
+}
+
+popover.app-menu.agents .stands {
+  color: var(--muted);
+  font-size: 9pt;
+}
+
+popover.app-menu.agents .stands.waits {
+  color: var(--wait-text);
+}
+
+popover.app-menu.agents .stands.failed {
+  color: var(--destructive);
+}
+
+popover.app-menu.agents .stands.unread {
+  color: var(--unread-text);
+}
+
+popover.app-menu.agents .stands.ready {
+  color: var(--green);
+}
+
+/* The apps folded away: "+N". */
+menubutton.more > button {
+  min-width: 0;
+  min-height: 20px;
+  padding: 0 5px;
+  margin-left: 2px;
+  color: var(--ink);
+  font-size: 8.25pt;
+  font-weight: 600;
+  background-color: var(--hover);
+  border: none;
+  border-radius: 5px;
+  box-shadow: none;
+}
+
+/* The Apps menu: a search field, the pinned apps as tiles, matches as rows. */
+window.launcher-host {
+  background: none;
+}
+
+.launcher {
+  backdrop-filter: blur(30px);
+  background-color: var(--glass-strong);
+  color: var(--ink);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 12px;
+  min-width: 316px;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.4);
+  font-family: Inter, sans-serif;
+  font-size: 9.75pt;
+}
+
+.launcher entry {
+  min-height: 34px;
+  padding: 0 10px;
+  background-color: var(--input-fill);
+  color: var(--ink);
+  border: 1px solid var(--input);
+  border-radius: 8px;
+  box-shadow: none;
+  outline: none;
+}
+
+.launcher entry:focus-within {
+  border-color: var(--ring);
+  box-shadow: 0 0 0 3px var(--ring-glow);
+}
+
+.launcher .heading {
+  color: var(--muted);
+  font-size: 9pt;
+  font-weight: 500;
+}
+
+.launcher .hint {
+  color: var(--muted);
+  font-size: 9pt;
+}
+
+.launcher button.pin,
+.launcher button.result {
+  min-height: 0;
+  padding: 10px 4px;
+  color: var(--ink);
+  font-size: 9pt;
+  font-weight: 500;
+  background: none;
+  border: none;
+  border-radius: 8px;
+  box-shadow: none;
+}
+
+.launcher button.result {
+  padding: 6px 8px;
+  font-size: 9.75pt;
+}
+
+.launcher button.pin:hover,
+.launcher button.result:hover,
+.launcher button.pin:focus-visible,
+.launcher button.result:focus-visible {
+  background-color: var(--hover);
+}
+
+/* The agent's status: a badge. */
+.pill {
+  padding: 2px 10px 2px 8px;
+  border-radius: 6px;
+  background-color: var(--input-fill);
+  border: 1px solid var(--border);
+}
+
+/* The microphone in it: no higher than its words. */
+.pill menubutton.microphone > button,
+.pill button.speaking {
+  /* Odd, like the icon: the same space on both sides. */
+  min-width: 17px;
+  min-height: 18px;
+  padding: 0 2px;
+  border-radius: 5px;
+}
+
+.pill menubutton.microphone image,
+.pill button.speaking image {
+  -gtk-icon-size: 13px;
+}
+
+.pill menubutton.microphone {
+  margin-right: -5px;
+}
+
+.pill .dot {
+  min-width: 7px;
+  min-height: 7px;
+  border-radius: 999px;
+  background: var(--muted);
+}
+
+.pill.off .dot {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--off);
+}
+
+.pill.off .state {
+  color: var(--muted);
+}
+
+.pill.acting {
+  background: var(--pressed);
+}
+
+.pill.waiting {
+  background: var(--wait-fill);
+  border-color: var(--wait-line);
+}
+
+.pill.waiting .state {
+  color: var(--wait-text);
+}
+
+.pill .state {
+  font-size: 9pt;
+  font-weight: 500;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.mono {
+  font-family: Iosevka, monospace;
+  font-size: 9pt;
+}
+
+.clock {
+  font-weight: 500;
+}
+
+/* The settings, at the bar's end: closer to its edge than the clock is to the button. */
+window.bar button.end {
+  margin: 0 -6px 0 -8px;
+}
+
+/* The dock: a sheet at the bottom, apps as icons; a dot under the ones with windows, a short
+   rule under the focused one, a slow pulse while one starts. */
+window.dock {
+  background: none;
+  font-family: Inter, sans-serif;
+  font-size: 9.75pt;
+  color: var(--ink);
+}
+
+.shelf {
+  backdrop-filter: blur(30px);
+  background-color: var(--glass);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 4px;
+}
+
+.shelf > separator {
+  background: var(--border);
+  min-width: 1px;
+  margin: 8px 4px;
+}
+
+button.app {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 4px 4px 2px;
+  margin: 0;
+  background: none;
+  border: none;
+  border-radius: 10px;
+  box-shadow: none;
+  outline: none;
+  transition: background-color 120ms ease-out;
+}
+
+button.app:hover,
+button.app:checked {
+  background-color: var(--hover);
+}
+
+button.app:active {
+  background-color: var(--pressed);
+}
+
+button.app:focus-visible {
+  box-shadow: 0 0 0 3px var(--ring-glow);
+}
+
+button.app .dot {
+  min-width: 4px;
+  min-height: 4px;
+  border-radius: 999px;
+  background: transparent;
+  transition: min-width 160ms ease-out, background-color 160ms ease-out;
+}
+
+button.app .dot.running {
+  background: var(--muted);
+}
+
+button.app:checked .dot.running {
+  min-width: 14px;
+  background: var(--blue);
+}
+
+@keyframes starting {
+  from { opacity: 1; }
+  to { opacity: 0.2; }
+}
+
+button.app .dot.starting {
+  background: var(--blue);
+  animation-name: starting;
+  animation-duration: 700ms;
+  animation-timing-function: steps(7);
+  animation-iteration-count: infinite;
+  animation-direction: alternate;
+}
+
+/* An app's right button menu (bar, dock, Apps menu), like a dropdown menu: an icon and words per
+   item. */
+popover.app-menu > contents {
+  backdrop-filter: blur(30px);
+  background-color: var(--glass-strong);
+  color: var(--ink);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 4px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+}
+
+popover.app-menu .heading {
+  color: var(--muted);
+  font-size: 9pt;
+  font-weight: 600;
+  padding: 6px 8px;
+}
+
+popover.app-menu button.menu-item {
+  min-height: 0;
+  padding: 6px 8px;
+  background: none;
+  border: none;
+  border-radius: 6px;
+  box-shadow: none;
+  color: var(--ink);
+  font-size: 9.75pt;
+  font-weight: normal;
+}
+
+popover.app-menu button.menu-item:hover {
+  background: var(--hover);
+}
+
+popover.app-menu button.menu-item image:not(.app-icon) {
+  -gtk-icon-size: 14px;
+  color: var(--muted);
+}
+
+popover.app-menu button.menu-item.destructive,
+popover.app-menu button.menu-item.destructive image {
+  color: var(--destructive);
+}
+
+popover.app-menu button.menu-item.destructive:hover {
+  background: var(--red-fill);
+}
+
+popover.app-menu button.menu-item .detail {
+  color: var(--muted);
+  font-size: 9pt;
+}
+
+/* The conversation: one sheet, as the floating card or as a pinned chat's window. */
+window.conversation-host {
+  background: none;
+  font-family: Inter, sans-serif;
+  font-size: 10.5pt;
+  color: var(--ink);
+}
+
+.conversation {
+  backdrop-filter: blur(30px);
+  background-color: var(--glass);
+}
+
+/* The floating card lies above windows, so it casts a soft shadow into the clear space around
+   it (CARD_SHADOW in conversation/card.rs). */
+window.conversation-host.floating .conversation {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  margin: 40px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+}
+
+.conversation > .header {
+  padding: 10px 10px 10px 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+/* The chat's agent: skyarch's mark, or the harness's icon. */
+.conversation .brand {
+  margin: 0 4px 0 2px;
+}
+
+.conversation .title {
+  font-size: 11.25pt;
+  font-weight: 600;
+}
+
+/* The model the agent asks: a quiet outlined chip by the title, its dot green while the model
+   server answers, grey without one. */
+.conversation .model {
+  margin-left: 4px;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 9pt;
+  font-weight: 500;
+}
+
+.conversation .model .dot {
+  min-width: 6px;
+  min-height: 6px;
+  border-radius: 3px;
+  background: var(--green);
+}
+
+.conversation .model.off .dot {
+  background: var(--off);
+}
+
+/* The chip opens the list of models: a plain button around it. */
+.conversation menubutton.model-button > button {
+  min-height: 0;
+  padding: 0;
+  background: none;
+  border: none;
+  box-shadow: none;
+}
+
+.conversation menubutton.model-button > button:hover .model {
+  background: var(--hover);
+}
+
+/* A model on another computer: what the agent sends leaves this one. */
+.conversation .model.remote {
+  border-color: var(--needs-line);
+}
+
+.conversation .model.remote .dot {
+  background: var(--needs-dot);
+}
+
+popover.model-menu .detail {
+  color: var(--muted);
+  font-size: 9pt;
+}
+
+popover.model-menu .warning {
+  color: var(--needs-text);
+  font-size: 9pt;
+}
+
+popover.model-menu .note {
+  padding: 4px 8px 0 8px;
+}
+
+/* The picker the chip opens: agent, model and effort, each under its heading. */
+popover.app-menu.picker > contents {
+  padding: 6px;
+  border-radius: 10px;
+}
+
+popover.picker .picker-body {
+  min-width: 272px;
+}
+
+popover.picker .heading {
+  padding: 6px 8px 0 8px;
+}
+
+/* Its first line: the heading, and the way to the settings in the corner. */
+popover.picker .top {
+  margin: 0 6px 0 0;
+}
+
+popover.picker .top .heading {
+  padding-top: 0;
+}
+
+popover.picker dropdown {
+  margin: 0 8px;
+}
+
+popover.picker .effort-control {
+  margin-top: 4px;
+}
+
+popover.picker .effort-control .heading {
+  padding: 0 0 0 8px;
+}
+
+popover.picker .effort-control .decides {
+  margin-left: 8px;
+}
+
+popover.picker .detail {
+  margin-right: 8px;
+}
+
+popover.picker button.sign-in {
+  min-height: 30px;
+  margin: 0 8px 4px 8px;
+  padding: 0 12px;
+  background: var(--solid);
+  border: none;
+  border-radius: 8px;
+  box-shadow: none;
+  color: #FFFFFF;
+  font-size: 9.75pt;
+  font-weight: 500;
+}
+
+popover.picker button.sign-in:hover {
+  background: var(--solid-hover);
+}
+
+popover.picker .usage {
+  padding: 8px 8px 0 8px;
+}
+
+/* The card's chats, one tab each: quiet, the one in front filled and in ink. */
+window.conversation-host.floating .conversation > .header {
+  padding-left: 10px;
+}
+
+.conversation .tabs {
+  min-height: 30px;
+  padding: 3px;
+  border-spacing: 2px;
+  background: var(--bubble);
+  border-radius: 10px;
+}
+
+.conversation .tab {
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--muted);
+  transition: background-color 120ms ease-out, color 120ms ease-out;
+}
+
+.conversation .tab:hover {
+  background-color: var(--hover);
+  color: var(--ink);
+}
+
+.conversation .tab.current {
+  background-color: var(--hover);
+  border-color: var(--border);
+  color: var(--ink);
+}
+
+.conversation .tab button.choose {
+  min-height: 28px;
+  padding: 0 10px;
+  background: none;
+  border: none;
+  box-shadow: none;
+  color: inherit;
+  font-size: 9.75pt;
+  font-weight: 500;
+  -gtk-icon-size: 13px;
+}
+
+.conversation .tab button.close {
+  min-width: 20px;
+  min-height: 20px;
+  margin-right: 4px;
+  padding: 0;
+  background: none;
+  border: none;
+  border-radius: 6px;
+  box-shadow: none;
+  color: var(--muted);
+  -gtk-icon-size: 12px;
+}
+
+.conversation .tab button.close:hover {
+  background-color: var(--pressed);
+  color: var(--ink);
+}
+
+/* Quiet icon buttons. */
+.conversation button.hide {
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  background: none;
+  border: none;
+  border-radius: 8px;
+  box-shadow: none;
+  color: var(--muted);
+  -gtk-icon-size: 16px;
+}
+
+.conversation button.hide:hover {
+  background-color: var(--hover);
+  color: var(--ink);
+}
+
+.conversation .tab button:focus-visible,
+.conversation button.hide:focus-visible,
+.conversation button.send:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--ring-glow);
+}
+
+.conversation .transcript {
+  padding: 16px;
+}
+
+.conversation .empty {
+  color: var(--muted);
+  font-size: 9.75pt;
+}
+
+.conversation .when {
+  font-size: 9pt;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+/* The person's words: a shaded bubble on the right, its corner by the edge squared off. The
+   agent's steps and answer stay open on the sheet, on the left. */
+.conversation .mine {
+  margin-left: 48px;
+}
+
+.conversation .mine .request {
+  padding: 8px 12px;
+  font-size: 10.5pt;
+  background-color: var(--bubble);
+  border: 1px solid var(--border);
+  border-radius: 14px 14px 4px 14px;
+}
+
+/* A message that the agent hasn't got yet: its line says so, and what can be done about it comes with the
+   pointer or the keyboard, or shows all along where it wasn't sent. It takes its room all along, so nothing moves. */
+.conversation .mine.message .request {
+  background-color: transparent;
+  border-style: dashed;
+  border-color: var(--muted);
+}
+
+.conversation .message-editor entry {
+  border-radius: 9px;
+}
+
+.conversation .message-line .words {
+  color: var(--muted);
+  font-size: 9.75pt;
+  margin-right: 2px;
+}
+
+.conversation .message-line button,
+.conversation .message-editor button {
+  min-height: 24px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 7px;
+  box-shadow: none;
+  background: transparent;
+  color: var(--ink);
+  font-size: 9.75pt;
+  font-weight: 500;
+}
+
+.conversation .message-line button {
+  opacity: 0;
+}
+
+.conversation .message-line.unsent button,
+.conversation .message:hover .message-line button,
+.conversation .message:focus-within .message-line button {
+  opacity: 1;
+}
+
+.conversation .message-line button:hover,
+.conversation .message-editor button:hover {
+  background: var(--hover);
+}
+
+.conversation .message-editor button.save {
+  background: var(--input-fill);
+  border: 1px solid var(--input);
+}
+
+.conversation .agent {
+  margin-right: 24px;
+}
+
+.conversation .step {
+  font-size: 9.75pt;
+}
+
+.conversation .step .mark {
+  -gtk-icon-size: 14px;
+  margin-top: 2px;
+}
+
+.conversation .step.done .mark {
+  color: var(--green);
+}
+
+.conversation .step.failed .mark,
+.conversation .step.failed label {
+  color: var(--destructive);
+}
+
+.conversation .step.muted {
+  color: var(--muted);
+}
+
+/* The agent's own list of what is done and what is next, apart from the steps by a line on its left. */
+.conversation .todo {
+  margin: 2px 0 2px 6px;
+  padding-left: 12px;
+  border-left: 1px solid var(--border);
+}
+
+.conversation .todo .far {
+  font-size: 9pt;
+  color: var(--muted);
+}
+
+.conversation .step.now label {
+  font-weight: 600;
+}
+
+/* A usage limit reached: not this request's failure, so not in its red. */
+.conversation .step.limit-reached {
+  color: var(--needs-text);
+}
+
+/* How a request stands (conversation/standing.rs): what goes on turns, the rest has a dot in the middle of
+   the steps' marks. */
+.conversation .standing {
+  color: var(--muted);
+  font-size: 9.75pt;
+}
+
+.conversation .standing .dot {
+  min-width: 8px;
+  min-height: 8px;
+  margin: 0 3px;
+  border-radius: 999px;
+  background: var(--muted);
+}
+
+.conversation .standing.asking .dot {
+  background: var(--wait-dot);
+}
+
+.conversation .standing.done .dot {
+  background: var(--green);
+}
+
+.conversation .standing.failed .dot {
+  background: var(--destructive);
+}
+
+.conversation .standing.stopped .dot {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--muted);
+}
+
+/* Both say why, on more than one line if need be: the dot is in the middle of the first. */
+.conversation .standing.failed .dot,
+.conversation .standing.stopped .dot {
+  margin-top: calc(0.6em - 4px);
+}
+
+/* A request's approval in its chat, as the card over the windows shows it (`.approval-card`). */
+.conversation .asks {
+  padding: 10px 12px;
+  border: 1px solid var(--needs-line);
+  border-radius: 10px;
+}
+
+.conversation .asks .action {
+  font-weight: 600;
+}
+
+.conversation .asks .again {
+  color: var(--needs-text);
+  font-size: 9.75pt;
+}
+
+.conversation .asks .more {
+  color: var(--needs-text);
+  font-size: 9pt;
+}
+
+.conversation .asks .why {
+  color: var(--muted);
+  font-size: 9.75pt;
+}
+
+.conversation .asks button,
+.conversation .standing button.stop {
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: 8px;
+  box-shadow: none;
+  background: var(--input-fill);
+  border: 1px solid var(--input);
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.conversation .asks button:hover,
+.conversation .standing button.stop:hover {
+  background: var(--hover);
+}
+
+.conversation .asks button.approve {
+  background: var(--solid);
+  border: none;
+  color: #FFFFFF;
+}
+
+.conversation .asks button.approve:hover {
+  background: var(--solid-hover);
+}
+
+.conversation .answer {
+  margin-top: 2px;
+}
+
+.conversation .composer {
+  padding: 12px;
+  border-top: 1px solid var(--border);
+}
+
+/* Something from elsewhere is held over it, and can be attached. */
+.conversation .composer.dropping {
+  background: var(--blue-fill);
+}
+
+/* Not the green edge that GTK gives what something can be dropped on. */
+.conversation:drop(active),
+.conversation *:drop(active) {
+  box-shadow: none;
+}
+
+/* What is attached to a message (conversation/attach.rs): small tiles over the field, and over the words
+   of what was sent. */
+.conversation .tile {
+  min-height: 36px;
+  padding: 4px 6px 4px 8px;
+  background-color: var(--input-fill);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+
+.conversation .tray flowboxchild {
+  padding: 0;
+}
+
+.conversation .sent-with .tile {
+  padding-right: 10px;
+}
+
+.conversation .tile image {
+  color: var(--muted);
+  -gtk-icon-size: 18px;
+}
+
+.conversation .tile image.thumb {
+  -gtk-icon-size: 36px;
+  border-radius: 5px;
+}
+
+.conversation .tile .name {
+  font-size: 9.75pt;
+  font-weight: 500;
+}
+
+.conversation .tile .detail {
+  color: var(--muted);
+  font-size: 9pt;
+}
+
+.conversation .tile.refused {
+  border-color: var(--red-line);
+}
+
+.conversation .tile.refused image,
+.conversation .tile.refused .detail {
+  color: var(--destructive);
+}
+
+.conversation .tile button {
+  min-height: 0;
+  min-width: 0;
+  padding: 0;
+  background: none;
+  border: none;
+  border-radius: 6px;
+  box-shadow: none;
+  color: var(--ink);
+  font-weight: inherit;
+}
+
+.conversation .tile button.out {
+  min-width: 22px;
+  min-height: 22px;
+}
+
+.conversation .tile button.out image {
+  -gtk-icon-size: 14px;
+}
+
+.conversation .tile button:hover {
+  background-color: var(--hover);
+}
+
+.conversation .tile button:focus-visible,
+.conversation .look button:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--ring-glow);
+}
+
+.conversation .tray .note {
+  color: var(--muted);
+  font-size: 9.75pt;
+}
+
+.conversation .tray .note.insists {
+  color: var(--destructive);
+  font-weight: 500;
+}
+
+.conversation .look textview,
+.conversation .look textview text {
+  background-color: transparent;
+  color: var(--ink);
+}
+
+.conversation .look .text {
+  background-color: var(--input-fill);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+
+.conversation .look textview {
+  padding: 8px;
+  font-size: 9pt;
+}
+
+.conversation .look button {
+  min-height: 26px;
+  padding: 0 10px;
+  background: var(--input-fill);
+  border: 1px solid var(--input);
+  border-radius: 7px;
+  box-shadow: none;
+  color: var(--ink);
+  font-size: 9.75pt;
+  font-weight: 500;
+}
+
+.conversation .look button:hover {
+  background: var(--hover);
+}
+
+/* Ctrl held over a chat with exchanges: asking starts a new chat, a green plus. */
+.conversation button.send.fresh {
+  background: #16A34A;
+}
+
+.conversation button.send.fresh:hover {
+  background: #15803D;
+}
+
+/* Super held: asking goes to a new chat on a new workspace. It glows, in the green of the hints that light up. */
+.conversation button.send.apart-send {
+  background: #16A34A;
+  box-shadow: 0 0 0 3px alpha(#22C55E, 0.35), 0 0 14px 2px alpha(#22C55E, 0.55);
+}
+
+.conversation button.send.apart-send:hover {
+  background: #15803D;
+}
+
+/* The card's quick search (conversation/quick.rs): suggestions under the field, grouped under
+   small caps; the one with the focus blue, with what Enter does. */
+.conversation list.suggestions {
+  background: none;
+  padding: 0 8px 6px;
+}
+
+/* It ends with a whole one; a soft shade says that there are more. */
+.conversation .suggestions-scroller > undershoot.top {
+  background: linear-gradient(to bottom, var(--hover), transparent 14px);
+}
+
+.conversation .suggestions-scroller > undershoot.bottom {
+  background: linear-gradient(to top, var(--hover), transparent 14px);
+  border-radius: 0 0 14px 14px;
+}
+
+.conversation list.suggestions .group {
+  padding: 8px 10px 4px;
+  color: var(--muted);
+  font-size: 8.25pt;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+
+.conversation list.suggestions row.suggestion {
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: none;
+  outline: none;
+  transition: background-color 120ms ease-out;
+}
+
+.conversation list.suggestions row.suggestion:hover {
+  background-color: var(--hover);
+}
+
+.conversation list.suggestions row.suggestion:focus {
+  background-color: var(--blue-fill);
+  border-color: var(--blue-line);
+}
+
+.conversation row.suggestion .title {
+  font-size: 10.5pt;
+  font-weight: 500;
+}
+
+.conversation row.suggestion .detail {
+  color: var(--muted);
+  font-size: 9pt;
+}
+
+.conversation row.suggestion .icon.skill {
+  color: var(--muted);
+  -gtk-icon-size: 20px;
+}
+
+.conversation row.suggestion .open {
+  opacity: 0;
+  color: var(--muted);
+  font-size: 9pt;
+}
+
+.conversation row.suggestion:focus .open,
+.conversation row.suggestion.first .open {
+  opacity: 1;
+}
+
+/* Of the skills the first is chosen while the name is typed: Enter in the field takes it. */
+.conversation list.suggestions row.suggestion.first {
+  background-color: var(--blue-fill);
+}
+
+/* The list over the field, in a pinned chat. */
+.conversation-host.window .suggestions-scroller {
+  border-top: 1px solid var(--border);
+}
+
+.conversation-host.window .suggestions-scroller > undershoot.bottom {
+  border-radius: 0;
+}
+
+/* The mark on a skill that is called (conversation/pill.rs) has this colour, in several shades. */
+.conversation .skill-pill {
+  color: var(--blue);
+}
+
+/* Super opens it on the next free workspace: said of the one with the focus or under the pointer, and green
+   while Super is held (apart.rs). */
+.apart {
+  color: var(--muted);
+  font-size: 9pt;
+  transition: color 120ms ease-out;
+}
+
+.conversation row.suggestion .apart {
+  opacity: 0;
+}
+
+.conversation row.suggestion:focus .apart,
+.conversation row.suggestion:hover .apart {
+  opacity: 1;
+}
+
+.apart.lit {
+  color: var(--green);
+}
+
+.apart .key {
+  transition: background-color 120ms ease-out, color 120ms ease-out, border-color 120ms ease-out;
+}
+
+.apart.lit .key {
+  color: var(--green);
+  background-color: var(--green-fill);
+  border-color: var(--green-line);
+}
+
+/* What the keys do, under the field: as far from its ring, which it has whenever one types, as from the
+   card's edge. */
+.conversation .keys {
+  padding: 2px 14px 12px;
+  color: var(--muted);
+  font-size: 9pt;
+}
+
+.conversation .key,
+.launcher .key {
+  min-width: 18px;
+  padding: 0 5px;
+  border: 1px solid var(--input);
+  border-radius: 4px;
+  color: var(--ink);
+  font-size: 8.25pt;
+}
+
+.conversation .composer entry {
+  min-height: 36px;
+  padding: 0 12px;
+  background-color: var(--input-fill);
+  color: var(--ink);
+  border: 1px solid var(--input);
+  border-radius: 8px;
+  box-shadow: none;
+  outline: none;
+  transition: box-shadow 120ms ease-out, border-color 120ms ease-out;
+}
+
+.conversation .composer entry > text > placeholder {
+  color: var(--muted);
+}
+
+.conversation .composer entry:focus-within {
+  border-color: var(--ring);
+  box-shadow: 0 0 0 3px var(--ring-glow);
+}
+
+/* Ask: the one solid button. As tall as the field beside it, border and all, and square while that has
+   one line. */
+.conversation button.send {
+  min-width: 38px;
+  min-height: 0;
+  padding: 0;
+  background: var(--solid);
+  color: #FFFFFF;
+  border: none;
+  border-radius: 8px;
+  box-shadow: none;
+  -gtk-icon-size: 16px;
+  transition: background-color 120ms ease-out;
+}
+
+.conversation button.send:hover {
+  background: var(--solid-hover);
+}
+
+/* What is typed goes to a coding agent (conversation/develop.rs): quiet beside the send button, and blue while it does. */
+.conversation button.develop {
+  min-width: 36px;
+  min-height: 0;
+  padding: 0;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  box-shadow: none;
+  color: var(--muted);
+  -gtk-icon-size: 16px;
+  transition: background-color 120ms ease-out, color 120ms ease-out;
+}
+
+.conversation button.develop:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.conversation button.develop:checked {
+  background: var(--blue-fill);
+  border-color: var(--blue-line);
+  color: var(--blue);
+}
+
+.conversation button.develop:focus-visible,
+.conversation menubutton.chip > button:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--ring-glow);
+}
+
+/* The folder it works in, under the field: its words begin where the field does. */
+.conversation .develop-line {
+  padding: 0 12px 10px;
+  color: var(--muted);
+  font-size: 9.75pt;
+}
+
+.conversation menubutton.chip > button {
+  min-height: 26px;
+  padding: 0 8px;
+  background: var(--input-fill);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  box-shadow: none;
+  color: var(--ink);
+  font-size: 9.75pt;
+  font-weight: normal;
+}
+
+.conversation menubutton.chip > button:hover {
+  background: var(--hover);
+}
+
+.conversation menubutton.chip image {
+  -gtk-icon-size: 14px;
+  color: var(--muted);
+}
+
+.conversation .develop-line .note {
+  color: var(--destructive);
+}
+
+/* A sentence between the entries of a menu. */
+popover.app-menu .said {
+  color: var(--muted);
+  font-size: 9pt;
+  padding: 6px 8px;
+}
+
+popover.app-menu entry.new-folder {
+  margin: 0 4px 4px;
+  min-height: 30px;
+  padding: 0 8px;
+  background-color: var(--input-fill);
+  color: var(--ink);
+  border: 1px solid var(--input);
+  border-radius: 6px;
+  box-shadow: none;
+  outline: none;
+  font-size: 9.75pt;
+}
+
+popover.app-menu entry.new-folder:focus-within {
+  border-color: var(--ring);
+  box-shadow: 0 0 0 3px var(--ring-glow);
+}
+
+popover.app-menu entry.new-folder.wrong {
+  border-color: var(--red-line);
+}
+
+/* How loud or bright it is, for a moment after its key. */
+window.level {
+  background: none;
+  font-family: Inter, sans-serif;
+  font-size: 10.5pt;
+  color: var(--ink);
+}
+
+.level-card {
+  margin: 8px 24px 24px 24px;
+  padding: 12px 16px;
+  backdrop-filter: blur(30px);
+  background-color: var(--glass-strong);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+}
+
+.closed-note {
+  padding: 9px 14px;
+}
+
+.closed-note > label:not(.ui-key) {
+  margin: 0 3px;
+}
+
+.level-card progressbar.off {
+  opacity: 0.4;
+}
+
+/* The agent's own pointer, where it acts (pointer.rs). */
+window.agent-pointer {
+  background: none;
+  color: var(--blue);
+}
+
+/* The approval prompt: a card under the bar, over every window, outlined in orange ("needs
+   you"). Approve is the solid button; Deny is outlined. The window is clear around the card so
+   its shadow shows. */
+window.approval {
+  background: none;
+  font-family: Inter, sans-serif;
+  font-size: 10.5pt;
+  color: var(--ink);
+}
+
+.approval-card {
+  margin: 10px 32px 32px 32px;
+  padding: 16px;
+  backdrop-filter: blur(30px);
+  background-color: var(--glass-strong);
+  border: 1px solid var(--needs-line);
+  border-radius: 14px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+.approval-card .dot {
+  min-width: 8px;
+  min-height: 8px;
+  border-radius: 4px;
+  background: var(--needs-dot);
+}
+
+.approval-card .title {
+  color: var(--needs-text);
+  font-size: 9.75pt;
+  font-weight: 600;
+}
+
+.approval-card .action {
+  font-size: 11.25pt;
+  font-weight: 600;
+}
+
+/* What it would do, on the card and in the chat. The box stays while its text scrolls. */
+scrolledwindow.command {
+  background-color: var(--input-fill);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+scrolledwindow.command .detail {
+  padding: 8px 10px;
+  font-family: Iosevka, monospace;
+  font-size: 9.75pt;
+}
+
+/* A command that would run, over what to know of it. */
+scrolledwindow.command .line {
+  padding: 10px 10px 2px 10px;
+  color: var(--ink);
+  font-family: Iosevka, monospace;
+  font-size: 10.5pt;
+}
+
+/* What to know before approving, a line each: what an app may reach, how much it downloads. */
+scrolledwindow.command .facts {
+  padding: 10px;
+  font-size: 9.75pt;
+}
+
+scrolledwindow.command .fact .mark {
+  margin-top: 1px;
+  color: var(--muted);
+}
+
+scrolledwindow.command .fact.care,
+scrolledwindow.command .fact.care .mark {
+  color: var(--needs-text);
+}
+
+/* A script that would run, to read. */
+scrolledwindow.script {
+  background-color: var(--input-fill);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+scrolledwindow.script textview,
+scrolledwindow.script textview text {
+  padding: 4px 5px;
+  background-color: transparent;
+  color: inherit;
+  font-family: Iosevka, monospace;
+  font-size: 9pt;
+}
+
+button.reads {
+  min-height: 0;
+  padding: 3px 10px;
+  font-size: 9.75pt;
+}
+
+.approval-card .again {
+  color: var(--needs-text);
+  font-size: 9.75pt;
+}
+
+.approval-card .more {
+  color: var(--needs-text);
+  font-size: 9pt;
+}
+
+.approval-card .why {
+  color: var(--muted);
+  font-size: 9.75pt;
+}
+
+.approval-card .actions {
+  margin-top: 4px;
+}
+
+.approval-card .hint {
+  color: var(--muted);
+  font-size: 9pt;
+}
+
+.approval-card button {
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 8px;
+  box-shadow: none;
+  font-weight: 500;
+  -gtk-icon-size: 15px;
+  transition: background-color 120ms ease-out;
+}
+
+.approval-card button.deny {
+  background: var(--input-fill);
+  border: 1px solid var(--input);
+  color: var(--ink);
+}
+
+.approval-card button.deny:hover {
+  background: var(--hover);
+}
+
+.approval-card button.approve {
+  background: var(--solid);
+  border: none;
+  color: #FFFFFF;
+}
+
+.approval-card button.approve:hover {
+  background: var(--solid-hover);
+}
+
+/* What allows more than the one thing: apart from the two answers, and told by a line, not a colour of theirs. */
+.approval-card .wider {
+  padding: 10px 12px;
+  border: 1px dashed var(--input);
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 9pt;
+}
+
+.approval-card button.allow {
+  min-height: 28px;
+  background: transparent;
+  border: 1px solid var(--input);
+  color: var(--ink);
+  font-size: 9.75pt;
+}
+
+.approval-card button.allow:hover {
+  background: var(--hover);
+}
+
+/* The outline of the area an application gets (picture.rs draws it). */
+.picture-area {
+  color: var(--ring);
+}
+
+/* The keys that answer it, on its buttons. */
+.approval-card .key {
+  margin-left: 2px;
+  padding: 0 5px;
+  border: 1px solid var(--input);
+  border-radius: 4px;
+  color: var(--muted);
+  font-size: 8.25pt;
+  font-weight: 400;
+}
+
+.approval-card button.approve .key {
+  border-color: rgba(255, 255, 255, 0.35);
+  color: #FFFFFF;
+}
+
+/* The agent's questions (question.rs): the same card, with choices and a field, and room in what scrolls for
+   the ring around the one with the focus. */
+.question-card .upper {
+  margin: 0 -3px;
+}
+
+.question-card .page {
+  padding: 3px;
+}
+
+.question-card checkbutton.choice {
+  padding: 9px 12px;
+}
+
+.question-card checkbutton.choice .what {
+  font-weight: 500;
+}
+
+.question-card button.ui-button.close {
+  min-height: 26px;
+  min-width: 26px;
+  margin-right: -5px;
+  padding: 0;
+}
+
+/* The window that asks for the password: the same card, in the middle of the screen. */
+.password-card {
+  margin: 32px;
+}
+
+.password-card .lock {
+  color: var(--needs-text);
+  -gtk-icon-size: 15px;
+}
+
+.password-card .field-label {
+  font-size: 9.75pt;
+  font-weight: 500;
+}
+
+.password-card entry {
+  min-height: 36px;
+  padding: 0 12px;
+  background-color: var(--input-fill);
+  color: var(--ink);
+  border: 1px solid var(--input);
+  border-radius: 8px;
+  box-shadow: none;
+  outline: none;
+  transition: box-shadow 120ms ease-out, border-color 120ms ease-out;
+}
+
+.password-card entry:focus-within {
+  border-color: var(--ring);
+  box-shadow: 0 0 0 3px var(--ring-glow);
+}
+
+.password-card .wrong {
+  color: var(--destructive);
+  font-size: 9.75pt;
+}
+
+/* The agent's progress while it works (conversation/progress.rs): a small card in the corner,
+   the request in ink and its latest steps below. */
+window.conversation-host.progress .conversation {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  font-size: 9.75pt;
+}
+
+window.conversation-host.progress .request {
+  font-size: 9.75pt;
+  font-weight: 600;
+}
+
+/* Who carries it out: the agent and its model. */
+window.conversation-host.progress .by {
+  color: var(--muted);
+  font-size: 9pt;
+}
+
+/* The microphone is open, or skyarch speaks (voice.rs): a dot, and the waves (waves.rs) in shades of
+   the accent. The dot is as red as the microphone in the bar. */
+window.conversation-host.sign .conversation {
+  margin: 0;
+  padding: 7px 14px 7px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 9.75pt;
+  font-weight: 500;
+}
+
+window.conversation-host.sign .conversation.waving {
+  min-height: 50px;
+  padding: 0 18px 0 16px;
+}
+
+window.conversation-host.sign .dot {
+  min-width: 9px;
+  min-height: 9px;
+  border-radius: 999px;
+  background: #A1A1A1;
+}
+
+window.conversation-host.sign .dot.open {
+  background: #EF4444;
+}
+
+window.conversation-host.sign .dot.speaks {
+  background: var(--solid);
+}
+
+window.conversation-host.sign .waves {
+  color: var(--solid);
+}
+
+window.conversation-host.sign .waves.muted {
+  color: #A1A1A1;
+}
+
+/* What is heard while the person speaks (voice.rs): the words so far, large enough to read at a
+   glance; orange when nothing came of it. */
+window.conversation-host.hearing .conversation {
+  margin: 0;
+  padding: 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  font-size: 11.25pt;
+}
+
+window.conversation-host.hearing .state {
+  color: var(--muted);
+}
+
+window.conversation-host.hearing.problem .state {
+  color: var(--needs-text);
+}
+
+window.conversation-host.hearing.problem .words {
+  color: var(--muted);
+  font-size: 9.75pt;
+}
+
+/* What was dictated and isn't in its field (voice/kept.rs). */
+window.conversation-host.kept .conversation {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  font-size: 11.25pt;
+}
+
+window.conversation-host.kept .state {
+  color: var(--needs-text);
+  font-size: 9.75pt;
+}
+
+window.conversation-host.kept button {
+  min-height: 28px;
+  padding: 0 12px;
+  color: var(--ink);
+  font-size: 9.75pt;
+  font-weight: 500;
+  background: var(--input-fill);
+  border: 1px solid var(--input);
+  border-radius: 8px;
+  box-shadow: none;
+}
+
+window.conversation-host.kept button:hover {
+  background: var(--hover);
+}
+
+window.conversation-host.kept button.primary {
+  color: #FFFFFF;
+  background: var(--solid);
+  border-color: transparent;
+}
+
+window.conversation-host.kept button.primary:hover {
+  background: var(--solid-hover);
+}
+
+/* The picker: a line before its last entry. */
+popover.app-menu separator {
+  margin: 4px 0;
+  min-height: 1px;
+  background: var(--border);
+}
+
+/* Install skyarch and Set up skyarch (onboarding): the line of steps, a page, the way on. All have
+   the same 20px at their sides, which frame.rs counts on, so that they stand on one edge. */
+.onboarding .steps {
+  padding: 16px 20px 0;
+}
+
+/* From side to side of the window, its buttons at the right edge. */
+.onboarding > .foot {
+  padding: 12px 20px;
+  border-top: 1px solid var(--border);
+}
+
+/* As tall as those with an outline: the footer is the same height with it alone. */
+.onboarding > .foot button.ui-button.solid {
+  border: 1px solid transparent;
+}
+
+.onboarding .page {
+  padding: 18px 20px 24px;
+}
+
+.onboarding .failure {
+  padding: 0 20px 12px;
+}
+
+/* What the keys are held for: a line of the card's own, on its edge. */
+.onboarding .asked > .ui-row {
+  padding: 0;
+}
+
+.onboarding .keys > .ui-key {
+  min-height: 24px;
+  padding: 0 8px;
+  font-size: 9.75pt;
+}
+
+/* The tour of the shortcuts, along the edge across from the bar (onboarding/tour.rs), and the windows to practise on. */
+window.tour {
+  background: none;
+  font-family: Inter, sans-serif;
+  font-size: 10.5pt;
+  color: var(--ink);
+}
+
+.tour-card {
+  padding: 16px 18px;
+  backdrop-filter: blur(30px);
+  background-color: var(--glass-strong);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+
+/* That the own version waits for the next login (login.rs): set off from the window under it. */
+.tour-card.login {
+  border-color: var(--blue);
+}
+
+.tour-card .keys.large > .ui-key {
+  min-width: 30px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 9px;
+  font-size: 17pt;
+}
+
+window.practice {
+  background-color: var(--glass-strong);
+  color: var(--ink);
+  font-family: Inter, sans-serif;
+  font-size: 10.5pt;
+}
+
+/* Something offered in the conversation's card, under its header. */
+.conversation .offer {
+  padding: 10px 14px 0;
+}
+
+/* The map of all workspaces (overview.rs), over the whole screen. Its measures are here and at the top of
+   overview/map.rs and overview/view.rs: change them freely, nothing else goes by them. */
+window.overview-window {
+  background: none;
+  font-family: Inter, sans-serif;
+  font-size: 10.5pt;
+  color: var(--ink);
+  --overview-ground: #E9EEFB;
+  --overview-line: rgba(10, 10, 10, 0.18);
+}
+
+@media (prefers-color-scheme: dark) {
+  window.overview-window {
+    --overview-ground: #080D22;
+    --overview-line: rgba(255, 255, 255, 0.18);
+  }
+}
+
+@keyframes overview-in {
+  from { opacity: 0; transform: scale(1.08); }
+  to { opacity: 1; transform: none; }
+}
+
+.overview {
+  background-color: var(--overview-ground);
+}
+
+/* It comes from nearer by, as if one stepped back. "Less motion" leaves it out (skyarch-ui's motion.css). */
+.overview > .body {
+  animation: overview-in 280ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.overview .head {
+  padding: 28px 0 18px;
+  font-size: 11.25pt;
+}
+
+.overview .head .title {
+  font-size: 18pt;
+  font-weight: 600;
+}
+
+.overview .head .works,
+.overview .head .waits,
+.overview .foot {
+  color: var(--muted);
+}
+
+.overview .head .works.some {
+  color: var(--ink);
+}
+
+.overview .head .waits.some {
+  color: var(--wait-text);
+  font-weight: 600;
+}
+
+.overview .foot {
+  padding: 14px 0 22px;
+}
+
+/* Room for the outlines, which the scrolling would cut. */
+.overview .tiles {
+  padding: 8px;
+}
+
+/* A workspace's picture. Its outline says what it is: blue where the person is, yellow where one waits, thick
+   blue under a window that is dragged. */
+.overview button.space {
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: none;
+  border-radius: 10px;
+  background: none;
+  box-shadow: none;
+  outline: 1px solid var(--overview-line);
+  outline-offset: 0;
+}
+
+.overview button.space > overlay {
+  border-radius: 10px;
+  background-color: var(--bubble);
+}
+
+.overview button.space:hover {
+  outline-color: var(--muted);
+}
+
+.overview button.space.here {
+  outline: 2px solid var(--ring);
+}
+
+.overview button.space.waits {
+  outline: 2px solid var(--wait-dot);
+}
+
+.overview button.space:focus-visible,
+.overview button.new:focus-visible {
+  box-shadow: 0 0 0 6px var(--ring-glow);
+}
+
+.overview button.space.drop,
+.overview button.new.drop {
+  outline: 3px solid var(--blue);
+}
+
+.overview button.space.drop > overlay {
+  filter: brightness(1.15);
+}
+
+.overview button.new {
+  border: 1px dashed var(--muted);
+  border-radius: 10px;
+  background: none;
+  box-shadow: none;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.overview button.new:hover,
+.overview button.new.drop {
+  background-color: var(--hover);
+  color: var(--ink);
+}
+
+/* A window: its app's icon and title until its picture comes. */
+.overview .window {
+  border-radius: 5px;
+  background-color: var(--glass-strong);
+  color: var(--ink);
+  font-size: 8.25pt;
+  box-shadow: 0 0 0 1px var(--border);
+}
+
+.overview .window.works {
+  box-shadow: 0 0 0 2px var(--work);
+}
+
+.overview .window.held {
+  opacity: 0.35;
+}
+
+/* What follows the pointer. */
+.overview > .ghost {
+  padding: 8px 14px;
+  border: 1px solid var(--blue);
+  border-radius: 8px;
+  background-color: var(--glass-strong);
+  font-weight: 500;
+}
+
+.overview .words .name {
+  font-size: 11.25pt;
+  font-weight: 600;
+}
+
+.overview .words .apps {
+  color: var(--muted);
+}
+
+.overview .words .here {
+  color: var(--blue);
+  font-weight: 500;
+}
+
+/* What an agent does: yellow when it waits, else quiet, with a mark as in the bar. What the person stopped has a plain dot. */
+.overview .work {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background-color: var(--input-fill);
+}
+
+.overview .work .goal {
+  font-weight: 500;
+}
+
+.overview .work .agent {
+  color: var(--muted);
+  font-size: 9.75pt;
+}
+
+.overview .work .dot {
+  min-width: 9px;
+  min-height: 9px;
+  border-radius: 999px;
+  background-color: var(--muted);
+}
+
+.overview .work.waits {
+  border-color: var(--wait-line);
+  background-color: var(--wait-fill);
+}
+
+.overview .work.waits .step {
+  color: var(--wait-text);
+}
+
+.overview .work.done .step {
+  color: var(--unread-text);
+}
+
+.overview .work.failed .step {
+  color: var(--destructive);
+}
+
+.overview .work button.ui-button {
+  min-height: 40px;
+  padding: 0 14px;
+}
+
+/* The user's screenshots: the frozen screen, the bar to choose with, the timer and the preview (screenshot.rs). */
+window.screenshot {
+  background: none;
+  font-family: Inter, sans-serif;
+  font-size: 10.5pt;
+  color: var(--ink);
+}
+
+/* The outline, the handles, and the size beside them. */
+.screenshot-stage {
+  color: var(--ring);
+  font-size: 9.75pt;
+  font-weight: 500;
+  outline: none;
+}
+
+.screenshot-bar,
+.screenshot-card {
+  background-color: var(--glass-strong);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+
+.screenshot-bar {
+  margin: 24px 24px 48px 24px;
+  padding: 10px 12px;
+  backdrop-filter: blur(30px);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+.screenshot-bar .clock {
+  color: var(--muted);
+}
+
+.screenshot-bar .hint {
+  color: var(--muted);
+  font-size: 9.75pt;
+}
+
+.screenshot-bar .refused,
+.screenshot-card .refused {
+  color: var(--needs-text);
+}
+
+.screenshot-card {
+  margin: 4px 24px 24px 24px;
+  padding: 10px;
+  backdrop-filter: blur(30px);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+  font-size: 9.75pt;
+}
+
+.screenshot-card button.picture {
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: none;
+}
+
+.screenshot-card button.picture:hover {
+  border-color: var(--ring);
+}
+
+.screenshot-card button.picture picture {
+  border-radius: 7px;
+}

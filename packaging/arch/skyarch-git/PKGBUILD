@@ -1,0 +1,200 @@
+# Maintainer: the skyarch contributors <https://skyarch.ai>
+#
+# Builds skyarch from git. To build from another clone (a fork, or a local checkout during
+# development), set SKYARCH_GIT to its URL or path:
+#   SKYARCH_GIT=$HOME/src/skyarch makepkg -si
+# It takes what is checked out there. SKYARCH_COMMIT builds one commit instead: makepkg keeps its clone,
+# and the clone what was checked out when it was made.
+
+pkgname=skyarch-git
+pkgver=0.0.1.r0.g0000000
+# SKYARCH_REBUILD numbers one that is built again for new libraries only (dev/release/build.sh).
+pkgrel=1${SKYARCH_REBUILD:+.$SKYARCH_REBUILD}
+pkgdesc="Voice and screen agent for Hyprland, and its desktop shell"
+arch=(x86_64 aarch64)
+url="https://skyarch.ai"
+# ISC: the Lucide icons. BSD-3-Clause: Hyprland's protocol descriptions. The GPL: skyarch-pkgd alone, a
+# program of its own that is linked with the alpm crate.
+license=(MIT ISC BSD-3-Clause GPL-3.0-only)
+depends=(gcc-libs glibc hyprland kitty libxkbcommon gtk4 gtk4-layer-shell hyprlock inter-font flatpak
+         # skyarch-pkgd: libalpm, and who may install. polkit also asks for passwords in the shell.
+         pacman polkit
+         # What skyarch's themes for GTK 3's programs, such as the file dialog, are laid over.
+         adw-gtk-theme
+         # rsvg-convert, with which a coding agent looks at the icons it draws.
+         librsvg)
+optdepends=("skyarch-config: the rest of a skyarch system's defaults (kitty, dark, Firefox, login)"
+            "at-spi2-core: the agent checks its work in the accessibility tree"
+            "ttc-iosevka: the monospace text in the shell (Arch's package has every variant: ~490 MB)"
+            "llama-cpp: runs local models (Settings, Local model, installs it)"
+            "ggml-vulkan: runs them on the GPU (installed with it)"
+            "gnome-keyring: keeps the API keys of hosted models (or another Secret Service)"
+            "archlinux-appstream-data: the agent finds apps in the Arch repositories too"
+            "networkmanager: networks in the settings"
+            "bluez: Bluetooth in the settings"
+            "upower: batteries in the settings, and what an idle or closed laptop does"
+            "power-profiles-daemon: speed or battery life, in the settings and by the agent"
+            "wireplumber: the settings choose outputs and microphones (with pipewire-pulse)"
+            "xdg-desktop-portal: other applications take screenshots, once the user agrees"
+            "rust: a skyarch of your own (skyarch own), with cmake, gcc and git"
+            "pipewire-pulse: talking to the agent, and changing the volume (PipeWire's PulseAudio protocol)")
+makedepends=(cargo cmake gcc git make)  # cmake, gcc, make: whisper.cpp, for speech recognition
+checkdepends=(dbus)
+# With the version: skyarch-config needs one that doesn't have its files any more.
+provides=("skyarch=$pkgver")
+conflicts=(skyarch)
+backup=(etc/claude-code/managed-settings.d/00-skyarch.json
+        etc/opencode/plugins/skyarch/server.js
+        etc/opencode/plugins/skyarch/tui.js
+        etc/xdg/hypr/hyprlock.conf
+        etc/xdg/xdg-desktop-portal/hyprland-portals.conf)
+options=(!lto !debug)  # the release profile strips symbols
+_git=${SKYARCH_GIT:-https://github.com/lutrarutra/skyarch.git}
+[[ $_git == /* ]] && _git=file://$_git
+source=("skyarch::git+$_git${SKYARCH_COMMIT:+#commit=$SKYARCH_COMMIT}")
+sha256sums=(SKIP)
+
+pkgver() {
+  cd skyarch
+  bash packaging/version.sh
+}
+
+prepare() {
+  cd skyarch
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+# The same for build() and check(), or cargo would build everything twice.
+_cargo_environment() {
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  # Panic messages name source files: leave out the folders of whoever builds the package.
+  local cargo_home=${CARGO_HOME:-$HOME/.cargo}
+  export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$srcdir=/usr/src/$pkgname --remap-path-prefix=$cargo_home=/usr/src/cargo"
+  export CFLAGS="${CFLAGS:-} -ffile-prefix-map=$srcdir=/usr/src/$pkgname -ffile-prefix-map=$cargo_home=/usr/src/cargo"
+}
+
+build() {
+  cd skyarch
+  _cargo_environment
+  cargo build --frozen --release --package skyarchd --package skyarch --package skyarch-shell \
+    --package skyarch-settings --package skyarch-idle --package skyarch-flatpak --package skyarch-pkgd \
+    --package skyarch-links --package skyarch-login --package skyarch-greeter --features skyarchd/speech
+}
+
+check() {
+  cd skyarch
+  _cargo_environment
+  # The tests with a bus of their own fail without dbus-daemon, instead of being skipped.
+  SKYARCH_TEST_DBUS=1 cargo test --frozen --release --workspace --features skyarchd/speech
+}
+
+package() {
+  cd skyarch
+  install -Dm755 target/release/skyarchd "$pkgdir/usr/bin/skyarchd"
+  install -Dm755 target/release/skyarch "$pkgdir/usr/bin/skyarch"
+  # Started by skyarchd for one job at a time: libflatpak stays out of the daemon.
+  install -Dm755 target/release/skyarch-flatpak "$pkgdir/usr/lib/skyarch/skyarch-flatpak"
+  # The login screen and what watches over it, started by greetd as skyarch-config sets it up.
+  install -Dm755 target/release/skyarch-login "$pkgdir/usr/lib/skyarch/skyarch-login"
+  install -Dm755 target/release/skyarch-greeter "$pkgdir/usr/lib/skyarch/skyarch-greeter"
+  # The system's service that installs from Arch's repositories and upgrades: started by the system
+  # bus when skyarchd asks for something, and polkit is asked about each job.
+  install -Dm755 target/release/skyarch-pkgd "$pkgdir/usr/lib/skyarch/skyarch-pkgd"
+  install -Dm644 config/pkgd/skyarch-pkgd.service \
+    "$pkgdir/usr/lib/systemd/system/skyarch-pkgd.service"
+  install -Dm644 config/pkgd/ai.skyarch.Packages1.service \
+    "$pkgdir/usr/share/dbus-1/system-services/ai.skyarch.Packages1.service"
+  install -Dm644 config/pkgd/ai.skyarch.Packages1.conf \
+    "$pkgdir/usr/share/dbus-1/system.d/ai.skyarch.Packages1.conf"
+  install -Dm644 config/pkgd/ai.skyarch.packages.policy \
+    "$pkgdir/usr/share/polkit-1/actions/ai.skyarch.packages.policy"
+  # polkit starts its password helper's socket with itself: the shell needs it, and nothing switches
+  # it on otherwise.
+  install -Dm644 config/systemd/polkit.service.d/10-skyarch.conf \
+    "$pkgdir/usr/lib/systemd/system/polkit.service.d/10-skyarch.conf"
+  install -Dm644 config/systemd/skyarchd.service "$pkgdir/usr/lib/systemd/user/skyarchd.service"
+  # Started with every graphical session, for every user.
+  install -dm755 "$pkgdir/usr/lib/systemd/user/graphical-session.target.wants"
+  ln -s ../skyarchd.service "$pkgdir/usr/lib/systemd/user/graphical-session.target.wants/skyarchd.service"
+  install -Dm755 target/release/skyarch-shell "$pkgdir/usr/bin/skyarch-shell"
+  install -Dm644 config/systemd/skyarch-shell.service "$pkgdir/usr/lib/systemd/user/skyarch-shell.service"
+  ln -s ../skyarch-shell.service "$pkgdir/usr/lib/systemd/user/graphical-session.target.wants/skyarch-shell.service"
+  install -Dm755 target/release/skyarch-settings "$pkgdir/usr/bin/skyarch-settings"
+  install -Dm755 target/release/skyarch-idle "$pkgdir/usr/bin/skyarch-idle"
+  # The default app for links: hands each on to the browser, on the workspace where it was clicked.
+  install -Dm755 target/release/skyarch-open-link "$pkgdir/usr/bin/skyarch-open-link"
+  install -Dm644 config/systemd/skyarch-idle.service "$pkgdir/usr/lib/systemd/user/skyarch-idle.service"
+  ln -s ../skyarch-idle.service "$pkgdir/usr/lib/systemd/user/graphical-session.target.wants/skyarch-idle.service"
+  # The lock screen: started when it's needed.
+  install -Dm644 config/systemd/skyarch-lock.service "$pkgdir/usr/lib/systemd/user/skyarch-lock.service"
+  install -Dm644 config/hypr/hyprlock.conf "$pkgdir/etc/xdg/hypr/hyprlock.conf"
+  # The windows' desktop entries (the settings have one for each page) and icons.
+  install -Dm644 -t "$pkgdir/usr/share/applications" config/applications/ai.skyarch.*.desktop
+  install -Dm644 branding/skyarch.svg \
+    "$pkgdir/usr/share/icons/hicolor/scalable/apps/ai.skyarch.Shell.svg"
+  install -Dm644 branding/skyarch-settings.svg \
+    "$pkgdir/usr/share/icons/hicolor/scalable/apps/ai.skyarch.Settings.svg"
+  # A person's own build beside this one (docs/own-builds.md): the watch over its start, the login screen's entry
+  # for this version, and which source this is.
+  install -Dm644 config/systemd/skyarch-own.service "$pkgdir/usr/lib/systemd/user/skyarch-own.service"
+  ln -s ../skyarch-own.service "$pkgdir/usr/lib/systemd/user/graphical-session.target.wants/skyarch-own.service"
+  install -Dm644 config/wayland-sessions/skyarch-official.desktop \
+    "$pkgdir/usr/share/wayland-sessions/skyarch-official.desktop"
+  # Not a folder of whoever builds the package. A release says the public address with SKYARCH_REPOSITORY; if
+  # that is empty, the package doesn't say where it is from.
+  local repository=$_git
+  [[ $repository == file://* ]] && repository=https://github.com/lutrarutra/skyarch.git
+  repository=${SKYARCH_REPOSITORY-$repository}
+  [[ -z $repository ]] || install -Dm644 /dev/stdin "$pkgdir/usr/share/skyarch/source" <<END
+repository $repository
+commit $(git rev-parse HEAD)
+version $pkgver
+END
+  # The local model server: started by skyarchd when the model it asks is a local one.
+  install -Dm644 config/systemd/skyarch-llama.service "$pkgdir/usr/lib/systemd/user/skyarch-llama.service"
+  install -Dm644 config/hypr/skyarch.lua "$pkgdir/usr/share/skyarch/hypr/skyarch.lua"
+  # The shell's settings; glib2's pacman hook compiles the schemas.
+  install -Dm644 -t "$pkgdir/usr/share/glib-2.0/schemas" config/glib-2.0/ai.skyarch.*.gschema.xml
+  # The look of libadwaita's apps: the shell links to it from the person's settings.
+  install -Dm644 config/gtk-4.0/skyarch.css "$pkgdir/usr/share/skyarch/gtk-4.0/skyarch.css"
+  # And that of GTK 3's programs, such as the file dialog: themes, over the one of adw-gtk-theme.
+  install -dm755 "$pkgdir/usr/share/themes"
+  cp -r --no-preserve=ownership config/themes/. "$pkgdir/usr/share/themes/"
+  # Screenshots for applications that ask the desktop portal: skyarchd is their backend, routed to before
+  # Hyprland's own choice (its file is in /usr/share, which is read later). skyarch-shell tells apps the accent.
+  install -Dm644 -t "$pkgdir/usr/share/xdg-desktop-portal/portals" config/xdg-desktop-portal/*.portal
+  install -Dm644 config/xdg-desktop-portal/hyprland-portals.conf \
+    "$pkgdir/etc/xdg/xdg-desktop-portal/hyprland-portals.conf"
+  # Skills shipped with skyarch: off until the user turns one on (skyarch skills on <id>).
+  for skill in config/skills/*/; do
+    install -Dm644 -t "$pkgdir/usr/share/skyarch/skills/$(basename "$skill")" "$skill"*
+  done
+  # The sets of app icons that come with skyarch. The shell makes icon themes of them for each person.
+  install -dm755 "$pkgdir/usr/share/skyarch/icon-sets"
+  cp -r --no-preserve=ownership config/icon-sets/*/ "$pkgdir/usr/share/skyarch/icon-sets/"
+  # The person's own Claude Code and OpenCode tell with these when a turn is over, for the marks in the bar
+  # (docs/architecture.md, "How coding agents stand"). In backup: a change of the person's stays.
+  install -Dm644 config/claude-code/00-skyarch.json \
+    "$pkgdir/etc/claude-code/managed-settings.d/00-skyarch.json"
+  install -Dm644 -t "$pkgdir/etc/opencode/plugins/skyarch" config/opencode/skyarch/{server,tui}.js
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 THIRD-PARTY.md "$pkgdir/usr/share/licenses/$pkgname/THIRD-PARTY.md"
+  install -Dm644 crates/skyarch-ui/data/icons/LICENSE-lucide \
+    "$pkgdir/usr/share/licenses/$pkgname/LICENSE-lucide"
+  # Of the crates in the programs, and of skyarch-pkgd.
+  install -Dm644 packaging/licenses/rust-crates.txt "$pkgdir/usr/share/licenses/$pkgname/rust-crates.txt"
+  install -Dm644 crates/skyarch-pkgd/LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE-skyarch-pkgd"
+  # The logos of the agents.
+  local logos
+  for logos in lobehub antigravity pi opencode; do
+    install -Dm644 "crates/skyarch-ui/data/icons/LICENSE-$logos" \
+      "$pkgdir/usr/share/licenses/$pkgname/LICENSE-$logos"
+  done
+  # Their licences stand at the top of them.
+  install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" \
+    crates/skyarch-wayland/protocols/hyprland-ctm-control-v1.xml \
+    crates/skyarch-wayland/protocols/hyprland-global-shortcuts-v1.xml \
+    crates/skyarch-wayland/protocols/hyprland-lock-notify-v1.xml
+}
