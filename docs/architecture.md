@@ -2723,9 +2723,9 @@ look for updates, install them, lock the screen) says what came of it and can't 
 - **Asked for by the person, or a card.** A setting that the person's own words are about (this request, the one before it in the chat, their answers, a
   skill of theirs that it follows) is changed at once. One that they aren't about gets a card ("you didn't ask for this change yourself"): the agent may have it from a page or a file.
   What can cost money by itself (the agent, a model) has to be named: "which is best?" is no order. Wi-Fi and Bluetooth ask as before, and
-  a skill or a feature that was never on shows what it may do; off and on again needs nothing. The comparison is by words, so a page
+  a skill (of any of the three kinds) with tools or programs, and a feature that changes what keeps the person safe, show what they may do the first time; off and on again needs nothing. The comparison is by words, so a page
   that wants the same setting changed that the person speaks of isn't told apart; every change is said, and `revert` puts it back.
-- **Left to the person** (`THEIRS`): keys and sign-ins, passwords, what the agent may do without asking, pairing and new networks, what could lock
+- **Left to the person** (`THEIRS`): keys and sign-ins, passwords, what the agent may do without asking, the system agent's instructions, pairing and new networks, what could lock
   them out, downloads. Each has its reason, its page and what to press: the agent opens the page and says that.
 - **Nothing is forgotten:** `skyarch-settings/tests/reachable.rs` reads the pages' sources and fails when a row or button is
   neither in a setting's `rows`, nor in `THEIRS`, nor in its own list of what sets nothing.

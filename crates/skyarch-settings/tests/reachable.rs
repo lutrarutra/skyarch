@@ -46,6 +46,7 @@ const NOTHING_TO_SET: &[&str] = &[
     "voice: Stop",
     "network: Look for networks",
     "network: Cancel",
+    "editor: Cancel",
     "pieces: Try again",
     "api: Try again",
     // Makes rows whose names are above, or a part of one.

@@ -30,6 +30,7 @@ use skyarch_hypr::{
     Monitor, Pointed, Under, Window, Workspace, WorkspaceRef, lua_string, passes_through,
 };
 use skyarch_links::{Family, For, Way};
+use skyarch_skills::SkillKind;
 use skyarch_system::accent;
 use skyarch_tools::control::Call;
 use skyarch_tools::grammar::{Going, going_to};
@@ -299,8 +300,14 @@ fn skills_followed(called: &[String], words: &[String]) -> Vec<String> {
     let state = skyarch_skills::State::load();
     let follows = |skill: &&skyarch_skills::Skill| {
         let mut triggers = skill.header.triggers.iter();
-        called.contains(&skill.id)
-            || triggers.any(|t| crate::context::has_phrase(words, &t.to_lowercase()))
+        match skill.kind {
+            SkillKind::Developer => false,
+            SkillKind::Workflow => called.contains(&skill.id),
+            SkillKind::System => {
+                called.contains(&skill.id)
+                    || triggers.any(|t| crate::context::has_phrase(words, &t.to_lowercase()))
+            }
+        }
     };
     let found = skyarch_skills::find();
     let followed = found.skills.iter().filter(follows);

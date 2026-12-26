@@ -200,11 +200,12 @@ pub fn again(id: &str, on: bool) -> Result<(), String> {
     schedule(&skill).map_err(|e| format!("{id} is on, but its schedule isn't: {e}"))
 }
 
-/// Whether what the skill `id` may do is shown before it is turned on: it has tools or runs by itself, and the person
+/// Whether what the skill `id` may do is shown before it is turned on: it has tools or programs or runs by itself, and the person
 /// hasn't consented to it as it is now.
 pub fn wants_a_look(id: &str) -> bool {
     fit(id).is_ok_and(|(skill, hash)| {
-        let acts = !skill.header.tools.is_empty() || skill.header.schedule.is_some();
+        let runs = !skill.header.tools.is_empty() || !skill.programs().is_empty();
+        let acts = runs || skill.header.schedule.is_some();
         acts && !State::load().knows(id, &hash)
     })
 }

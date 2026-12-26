@@ -317,7 +317,11 @@ impl Settings {
             "skill" => skyarch_skills::list()
                 .into_iter()
                 .filter(|skill| skill.problem.is_none())
-                .map(|skill| One::new(skill.id, skill.name))
+                // Whose it is, for the person to know which of the three kinds they switch.
+                .map(|skill| {
+                    let kind = skill.kind.title().to_lowercase();
+                    One::new(skill.id, format!("{} ({kind})", skill.name))
+                })
                 .collect(),
             "feature" => self
                 .features()?

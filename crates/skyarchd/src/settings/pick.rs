@@ -102,7 +102,13 @@ pub fn fitting<'a, T>(said: &[String], all: &'a [T], of: impl Fn(&T) -> Vec<Stri
 /// The one of `all` that `said` means. `what` is what they are, for the answer where it isn't clear.
 pub fn one<'a>(what: &str, said: &str, all: &'a [One]) -> Result<&'a One, Error> {
     let said = said.trim();
-    let is = |one: &&One| one.id.eq_ignore_ascii_case(said) || one.name.eq_ignore_ascii_case(said);
+    let is = |one: &&One| {
+        // What stands behind a name in brackets says more about it.
+        let name = one.name.split(" (").next().unwrap_or_default();
+        [&one.id, &one.name, name]
+            .iter()
+            .any(|its| its.eq_ignore_ascii_case(said))
+    };
     if let Some(one) = all.iter().find(is) {
         return Ok(one);
     }
