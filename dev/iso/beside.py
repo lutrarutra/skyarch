@@ -109,7 +109,7 @@ class Beside(trial.Trial):
         there = m.run("cat /boot/loader/entries/00-other-1.conf /boot/loader/loader.conf; efibootmgr -v") or m.said
         (self.out / "menu.txt").write_text(there)
         self.check("the other system is in the start menu", f":{self.file}" in there, there)
-        title = (re.search(r"^title\s+(.+)$", there, re.M) or [""])[-1].strip()
+        title = (re.search(r"^title\s+(.+)$", there, re.M) or ["", ""])[1].strip()
         self.check("the picture of the start menu has both systems", bool(title) and title in self.start_menu, f"{title!r} / {self.start_menu}")
         if self.listed:
             self.check("the firmware still knows the other system", self.listed in there, there)
