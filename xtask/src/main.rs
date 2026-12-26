@@ -116,8 +116,14 @@ enum Source {
 /// The daemon's speech recognition.
 const SPEECH: &str = "skyarchd/speech";
 
-/// The crates that need GTK 4 to build, and the shell gtk4-layer-shell too.
-const GTK_CRATES: [&str; 3] = ["skyarch-ui", "skyarch-settings", "skyarch-shell"];
+/// The crates that need GTK 4 to build, or cairo from it; the shell and the login screen gtk4-layer-shell too.
+const GTK_CRATES: [&str; 5] = [
+    "skyarch-ui",
+    "skyarch-settings",
+    "skyarch-shell",
+    "skyarch-greeter",
+    "skyarch-wallpaper",
+];
 
 /// The crate that needs libflatpak to build.
 const FLATPAK_CRATE: &str = "skyarch-flatpak";

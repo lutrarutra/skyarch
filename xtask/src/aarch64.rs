@@ -108,4 +108,29 @@ mod tests {
         assert!(!runs("env no-such-compiler"));
         assert!(!runs(""));
     }
+
+    /// One that isn't left out fails only in CI: a Mac doesn't run this clippy.
+    #[test]
+    fn crates_with_gtks_libraries_are_left_out() {
+        let mut found = Vec::new();
+        for entry in std::fs::read_dir(crate::workspace_root().join("crates")).unwrap() {
+            let folder = entry.unwrap();
+            let Ok(manifest) = std::fs::read_to_string(folder.path().join("Cargo.toml")) else {
+                continue;
+            };
+            let draws = manifest.lines().any(|line| {
+                line.contains("package = \"gtk4\"")
+                    || ["gtk4", "cairo-rs", "pango"]
+                        .iter()
+                        .any(|name| line.starts_with(name))
+            });
+            if draws {
+                found.push(folder.file_name().into_string().unwrap());
+            }
+        }
+        found.sort();
+        let mut left_out = crate::GTK_CRATES.map(String::from).to_vec();
+        left_out.sort();
+        assert_eq!(found, left_out);
+    }
 }

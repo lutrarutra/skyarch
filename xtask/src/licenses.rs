@@ -18,10 +18,12 @@ const FILE: &str = "packaging/licenses/rust-crates.txt";
 const TARGETS: [&str; 2] = ["aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu"];
 
 /// What the packages build (packaging/arch/skyarch-git, skyarch-installer).
-const PROGRAMS: [&str; 9] = [
+const PROGRAMS: [&str; 11] = [
     "skyarchd",
     "skyarch",
     "skyarch-shell",
+    "skyarch-greeter",
+    "skyarch-login",
     "skyarch-settings",
     "skyarch-idle",
     "skyarch-flatpak",
