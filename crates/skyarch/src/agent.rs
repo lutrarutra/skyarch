@@ -102,7 +102,7 @@ pub enum AgentCommand {
         then: Option<String>,
         rest: Vec<OsString>,
     },
-    /// By which Claude Code and OpenCode tell that their own turn is over, or goes on.
+    /// By which Claude Code and OpenCode tell that their own turn is over, goes on, or waits for the person.
     #[command(hide = true)]
     Turn { which: String },
 }

@@ -79,6 +79,13 @@ What asks: paying, deleting, passwords, terminal commands, installing, system se
   and `listen_on` lines turns that off, and it goes by pictures.
 - Two windows of one kitty with the same title can't be told apart.
 
+### Developer agents in the bar
+
+- **In kitty** all of them show how they stand. **In other terminals,** VS Code's among them, Claude Code and OpenCode do. Codex, Pi and Antigravity only
+  show that they run, with a small gray dot.
+- **VS Code with several windows:** an agent in its terminal shows only while all of them are on one workspace.
+- **VS Code as a Flatpak:** every agent in its terminal has only the gray dot, as skyarch can't be reached from the sandbox. VS Code as a normal package works.
+
 ## Chats
 
 - **Every agent is told of the other chats,** whatever its model: what they were asked, which apps they use, and 160 characters of the answer, until 10 minutes after they

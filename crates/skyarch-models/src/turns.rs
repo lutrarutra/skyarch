@@ -1,8 +1,9 @@
 //! Developer agents in the person's terminal telling when their own turn is over, for the logos in the bar
 //! (docs/architecture.md, "How developer agents stand"): Claude Code and OpenCode, which say to the terminal only that they
-//! work for as long as a helper or a command of theirs does.
+//! work for as long as a helper or a command of theirs does. In a terminal that keeps no reports also that they wait for
+//! the person, or stopped with an error.
 //!
-//! Each reads what the system has for all its users: skyarch's package puts two hooks for Claude Code into
+//! Each reads what the system has for all its users: skyarch's package puts hooks for Claude Code into
 //! `/etc/claude-code/managed-settings.d` and a plugin for OpenCode into `/etc/opencode/plugins` (config/claude-code,
 //! config/opencode), and takes them away with itself. Nothing is written into the person's own settings. They start
 //! `skyarch agent turn` with one of [`WORDS`], which says all: that program reads nothing of what it is handed, which are
@@ -23,9 +24,29 @@ use crate::{Catalog, Error, Paths, Result};
 
 /// What `skyarch agent turn` is given: its own turn goes `on`, is `over`, or `failed`; with `-more` something else of it
 /// still runs, where it tells that.
-pub const WORDS: [&str; 5] = ["on", "over", "over-more", "failed", "failed-more"];
+///
+/// The last four are for terminals that keep no reports, and count only there: it `waits` for the person, `goes` on after
+/// that, `rests` with nothing to read, or its turn `broke` off with an error.
+pub const WORDS: [&str; 9] = [
+    "on",
+    "over",
+    "over-more",
+    "failed",
+    "failed-more",
+    "waits",
+    "goes",
+    "rests",
+    "broke",
+];
 /// Claude Code's events, and the word for each.
 const EVENTS: [(&str, &str); 2] = [("Stop", "over"), ("UserPromptSubmit", "on")];
+/// Those that only the package has, and never a switch in the person's settings.
+#[cfg(test)]
+const ELSEWHERE: [(&str, &str); 3] = [
+    ("SessionStart", "rests"),
+    ("StopFailure", "broke"),
+    ("PermissionRequest", "waits"),
+];
 /// Where the package has them for every Claude Code. The first there, so that any other wins.
 const FOR_ALL: &str = "/etc/claude-code/managed-settings.d/00-skyarch.json";
 
@@ -539,6 +560,17 @@ mod tests {
             assert_eq!(hook["command"], command(SKYARCH, turn));
             assert!(WORDS.contains(&turn));
         }
+        for (event, word) in ELSEWHERE {
+            let hook = &all["hooks"][event][0]["hooks"][0];
+            assert_eq!(hook["command"], command(SKYARCH, word));
+            assert!(WORDS.contains(&word));
+        }
+        // Claude Code takes nothing from one that runs beside it, so this can't decide anything.
+        let asks = &all["hooks"]["PermissionRequest"][0]["hooks"][0];
+        assert_eq!(asks["async"], true);
+        // A version that doesn't know an event would say so in a dialog at every start.
+        assert_eq!(all["hooks"].as_object().unwrap().len(), 5);
+
         let folder = tempfile::tempdir().unwrap();
         let file = folder.path().join("00-skyarch.json");
         assert!(!are_for_all(&file));
@@ -549,7 +581,7 @@ mod tests {
 
         let plugin = include_str!("../../../config/opencode/skyarch/tui.js");
         assert!(plugin.contains(&format!("\"{SKYARCH}\"")));
-        for word in ["on", "over", "failed", "-more"] {
+        for word in ["on", "over", "failed", "-more", "waits", "goes", "rests"] {
             assert!(plugin.contains(&format!("\"{word}\"")), "{word}");
         }
     }

@@ -1,5 +1,6 @@
 // Tells skyarch when OpenCode's own turn is over, for its logo in the bar (skyarch's docs/architecture.md, "How developer
-// agents stand"): to the terminal it says that it works for as long as a helper does. Nothing of what is asked or answered
+// agents stand"): to the terminal it says that it works for as long as a helper does. And how it stands, for terminals that
+// keep nothing of what is said to them: whether it waits for the person, and rests. Nothing of what is asked or answered
 // is read or passed on: skyarch gets one word, and decides by the process that said it whose that is.
 //
 // To do without, put "-skyarch.turns" into "plugins" in your opencode.json.
@@ -14,10 +15,13 @@ export default {
     const seen = new Set()
     let own
     let said = "on"
+    // The last of the words for those terminals; the others mean "goes" there.
+    let stands
     let timer
     let telling = Promise.resolve()
 
     const tell = (word) => {
+      stands = ["waits", "rests"].includes(word) ? word : "goes"
       // One after the other, or an older word could come last.
       telling = telling.then(
         () =>
@@ -40,14 +44,20 @@ export default {
         const helpers = data.session.family(id).filter((one) => one !== id)
         return (data.job?.list(id).length ?? 0) > 0 || helpers.some(running)
       })
-      const word = own && !all.some(running) ? own + (more ? "-more" : "") : "on"
-      if (word === said) return
-      said = word
-      tell(word)
+      const works = all.some(running)
+      const word = own && !works ? own + (more ? "-more" : "") : "on"
+      if (word !== said) tell((said = word))
+      const asks = (id) => {
+        const { permission, form } = data.session
+        return (permission?.list(id)?.length ?? 0) > 0 || (form?.list(id)?.length ?? 0) > 0
+      }
+      const waits = all.some((id) => data.session.family(id).some(asks))
+      const now = waits ? "waits" : works || own ? "goes" : "rests"
+      if (now !== stands) tell(now)
     }
 
     const stop = data.listen(({ details }) => {
-      if (!/^(session\.(execution|inbox|viewed|deleted)|shell\.|job\.)/.test(details.type)) return
+      if (!/^(session\.(execution|inbox|viewed|deleted)|permission\.|form\.|shell\.|job\.)/.test(details.type)) return
       const route = ui.router.current()
       if (route.type === "session") seen.add(data.session.root(route.sessionID))
       const id = details.data?.sessionID
@@ -63,6 +73,7 @@ export default {
       clearTimeout(timer)
       timer = setTimeout(look, 50)
     })
+    look()
     return () => {
       clearTimeout(timer)
       stop()

@@ -4088,14 +4088,14 @@ numbers, compares the windows' titles once (below), and writes none of it anywhe
   (looked at with 2.1.358 and 2.6.7). Titles, messages and the order of the records aren't meant to tell more, and aren't used. So the person's own
   copies of the two tell skyarch when their own turn is over, by default and without a switch, with what each documents for all users of a computer:
   - *Claude Code:* `/etc/claude-code/managed-settings.d/00-skyarch.json` (config/claude-code) with the hooks `Stop` and `UserPromptSubmit`; the
-    second runs also when a helper or a command that ended wakes it.
+    second runs also when a helper or a command that ended wakes it. The three others there are for other terminals, below.
   - *OpenCode:* the plugin `/etc/opencode/plugins/skyarch` (config/opencode), which listens to the events of its sessions, commands and jobs.
   Both run `skyarch agent turn` with one word: `on`, `over`, `failed`, and `-more` where something still runs. It reads nothing of the request and the
   answer that a hook is handed, says nothing, ends within half a second and is never an error, also without the daemon. The daemon takes the
   word (`Turn`) only from that program, and as said of the nearest agent that started it: nobody speaks for another. It is of one answer, until the next.
 - *Why there:* the package brings and removes these files, and nothing of the person's is written to. Their own settings and hooks go on beside
   them. Hooks passed at the start would miss an agent that the person starts by its name. What it changes for Claude Code: `/status` names
-  "Enterprise managed settings (drop-ins)", and the person's `disableAllHooks` doesn't switch these two off. An organisation's own files there are
+  "Enterprise managed settings (drop-ins)", and the person's `disableAllHooks` doesn't switch these off. An organisation's own files there are
   merged with it and win where they differ; settings from its server replace all of them, and then the ring stays gray until all is over. `parentSettingsBehavior: merge` keeps what a
   program that embeds Claude Code passes to it, which any such file would otherwise shut out. To do without: `{}` in that file, or
   `"-skyarch.turns"` in `plugins` of `opencode.json`; an update keeps the changed file.
@@ -4109,8 +4109,36 @@ numbers, compares the windows' titles once (below), and writes none of it anywhe
 - *The others:* Codex and Pi say of their own turn all but whether something else runs. Pi has nothing of its own that does. Codex has helpers, and tells
   nobody how many still work: its hooks `SubagentStart` and `SubagentStop` don't come in pairs. So after its turn its mark is a circle. Antigravity says
   `working` until its helpers are over, too, and takes hooks only from the person's own files: its ring stays gray until all is over.
-- *In another terminal* Claude Code is asked for its own list (`claude agents --json`, at most every 5 s, only process and status are
-  read), which knows no error. The others are gray there, and so is one behind tmux or ssh, if it is found at all.
+
+**In other terminals** (2026-12-26), such as VS Code's, Ghostty, Alacritty or foot, nothing keeps what an agent reports, so it has to
+tell skyarch itself. Of a kitty that listens nothing of this is heeded (`Coder::in_kitty`, `Else`), and there all is as above.
+
+| | How it is known there | What shows |
+| --- | --- | --- |
+| Claude Code | its own list, and hooks | all the marks |
+| OpenCode | skyarch's plugin | all the marks |
+| Codex, Pi, Antigravity | - | the small gray dot |
+
+- *Claude Code's list* (`claude agents --json`, [made for a status bar](https://code.claude.com/docs/en/agent-view#read-session-state-from-a-script); only process and
+  status are read) decides whether it works, waits or rests. It is asked at most every 5 s, at once after a word of a hook, and with every look while Claude Code
+  waits and the person is in its window. So yellow comes at once and ends within about 2 s of an answer, a "no" or Escape too: none of the
+  [hooks](https://code.claude.com/docs/en/hooks) tells of the answer itself.
+- *Its hooks* there: `PermissionRequest` (`waits`: only a reason to ask the list, as it also runs where another hook answers), `StopFailure` (`broke`: the
+  list knows no error) and `SessionStart` (`rests`: a terminal whose title doesn't change gives no other sign that an agent started). The first and the last run beside
+  it (`async`), and Claude Code takes no decision from such a hook. `Interrupt` isn't used: a version before 2.1.335 would name it in a dialog at every start.
+- *OpenCode's plugin* looks at the open requests for a permission and the forms of its sessions and their helpers, and says `waits`, `goes` or `rests` when that
+  changes. Whatever comes after `waits` ends it. If the daemon is started anew, it knows nothing of an OpenCode until that says something again.
+- *Codex* has hooks for all users of a computer (`/etc/codex/hooks.json`), but they can't be used: since its sessions run in one background
+  server, that starts the hooks of all of them (looked at with 0.180.0). It isn't in a terminal and outlives the Codex that started it, so who
+  called `skyarch agent turn` no longer tells which Codex it is about.
+- *Pi* takes extensions only from the person's folder, the project's, their settings, or its command line. *Antigravity* takes hooks only from the person's own files.
+- *VS Code* is one process with all its windows, and which of them a terminal is in can't be told from outside. With one window the logo is on it; with several it
+  shows while all are on one workspace, and else not at all. An extension of VS Code could tell the window of each terminal, and bring the right one to the front.
+- *An application in a Flatpak* that has a terminal, as VS Code from Flathub: an agent in it has its logo with the gray dot, and no more. Its sandbox has an `/etc` of its own without
+  the hooks and the plugin, no `skyarch`, a filtered bus and other process numbers, so that Claude Code's list doesn't have it either. One started from there on
+  the host (`flatpak-spawn --host`) belongs to no window and isn't shown. `flatpak enter` could ask in the sandbox, but what it starts there lacks the sandbox's
+  filter of system calls, and the program would be one that the sandbox chose. VS Code as a normal package has none of this.
+- One behind tmux or ssh is gray, if it is found at all.
 
 **Which window.** One kitty can have several windows, and says no number that Hyprland knows. `pair` takes a pair only where it is
 sure: one window on both sides, the one with the focus on both sides, a title that only one has, or the last one left; the lists

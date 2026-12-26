@@ -10,7 +10,8 @@
 //!     one that all windows of its terminal are on;
 //!   - `front`: its pane is the one that shows in that window; `alone`: nothing but developer agents is in it.
 //! - `Show(pid)`: has its pane show in its window, which the shell has given the focus. Only for the shell.
-//! - `Turn(word)`: how its own turn goes, one of [`skyarch_models::turns::WORDS`]. Only for `skyarch agent turn`, which the
+//! - `Turn(word)`: how its own turn goes, and for terminals that keep no reports how it stands, one of
+//!   [`skyarch_models::turns::WORDS`]. Only for `skyarch agent turn`, which the
 //!   hooks and the plugin of skyarch's package start: it is taken as said of the agent that the caller belongs to, and of
 //!   no other.
 //!

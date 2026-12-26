@@ -22,6 +22,41 @@
           }
         ]
       }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ ! -x /usr/bin/skyarch ] || /usr/bin/skyarch agent turn rests >/dev/null 2>&1 || :",
+            "timeout": 5,
+            "async": true
+          }
+        ]
+      }
+    ],
+    "StopFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ ! -x /usr/bin/skyarch ] || /usr/bin/skyarch agent turn broke >/dev/null 2>&1 || :",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ ! -x /usr/bin/skyarch ] || /usr/bin/skyarch agent turn waits >/dev/null 2>&1 || :",
+            "timeout": 5,
+            "async": true
+          }
+        ]
+      }
     ]
   }
 }

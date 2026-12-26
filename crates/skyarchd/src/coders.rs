@@ -7,8 +7,12 @@
 //!
 //! **How it stands** it says itself, to its terminal, by the Program Status Protocol (OSC 7501); kitty keeps that and
 //! tells it with `ls`. Of what kitty says only the reports' app, state and ID
-//! are kept, never their words, a title or the environment. In other terminals Claude Code is asked for its list,
-//! which is made for that (`claude agents --json`); of the others it is only known that they run.
+//! are kept, never their words, a title or the environment.
+//!
+//! **In other terminals** Claude Code is asked for its list, which is made for that (`claude agents --json`), and that
+//! decides; its hooks only have it looked and asked at once, and tell of an error, which the list doesn't know.
+//! OpenCode's plugin tells all of it ([`Else`]). Of the others it is only known that they run. In a kitty none of that
+//! counts.
 //!
 //! **Its own turn** Claude Code and OpenCode tell by hooks and a plugin that skyarch's package has for them
 //! ([`skyarch_models::turns`]): to the terminal they say that they work for as long as anything of their own runs in the
@@ -198,10 +202,44 @@ fn over() -> MutexGuard<'static, (Over, u64)> {
     OVER.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// What an agent said last, for a terminal that keeps no reports. In a kitty it isn't heeded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Else {
+    /// It works, or what [`Over`] has of it is all there is to say.
+    Goes,
+    /// For the person.
+    Waits,
+    /// It does nothing, and there is nothing to read.
+    Rests,
+    /// Its turn ended in an error: only Claude Code says it so.
+    Broke,
+}
+
+impl Else {
+    /// The last word counts: whatever comes after `waits`, it waits no longer.
+    fn of(word: &str) -> Option<Else> {
+        Some(match word {
+            "waits" => Else::Waits,
+            "rests" => Else::Rests,
+            "broke" => Else::Broke,
+            "goes" | "on" | "over" | "over-more" | "failed" | "failed-more" => Else::Goes,
+            _ => return None,
+        })
+    }
+}
+
+type Elsewhere = HashMap<Id, Else>;
+
+static ELSEWHERE: LazyLock<Mutex<Elsewhere>> = LazyLock::new(Mutex::default);
+
+fn elsewhere() -> MutexGuard<'static, Elsewhere> {
+    ELSEWHERE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// The agents that tell of their own turn.
 const TELL: [&str; 2] = [claude_code::ID, opencode::ID];
 
-/// What the agent that `caller` belongs to says of its own turn, one of [`turns::WORDS`]. Of one that another agent started,
+/// What the agent that `caller` belongs to says of itself, one of [`turns::WORDS`]. Of one that another agent started,
 /// that isn't the main one's: it is nobody's in the bar.
 pub fn turn(caller: u64, word: &str) {
     let named = |process: &Process| {
@@ -214,8 +252,18 @@ pub fn turn(caller: u64, word: &str) {
         Some((agent.id, (process.pid, processes::started(process.pid)?)))
     });
     let Some((agent, id)) = told else { return };
-    if hear(&mut over(), agent, id, word) {
-        ring();
+    let Some(said) = Else::of(word) else { return };
+    // Whether Claude Code waits, and until when, its list says: a hook runs also where nobody is asked in the end, and
+    // none tells of the answer.
+    if agent != claude_code::ID || said != Else::Waits {
+        elsewhere().insert(id, said);
+    }
+    let own = hear(&mut over(), agent, id, word);
+    if own {
+        ring(Bell::Windows);
+    }
+    if !own || agent == claude_code::ID {
+        ring(Bell::Elsewhere(id));
     }
 }
 
@@ -253,9 +301,9 @@ fn hear((words, last): &mut (Over, u64), agent: &str, id: Id, word: &str) -> boo
 }
 
 /// Has it looked again at once.
-fn ring() {
+fn ring(why: Bell) {
     if let Some(ring) = RING.get() {
-        let _ = ring.send(Bell::Windows);
+        let _ = ring.send(why);
     }
 }
 
@@ -275,8 +323,10 @@ struct Coder {
     word: u64,
     /// And of the last whose answer was read, whatever it said in between.
     word_read: u64,
-    /// It has said to its terminal how it stands.
+    /// It has said how it stands: to its terminal, or by [`Else`] in one that keeps no reports.
     speaks: bool,
+    /// Its terminal is a kitty that listens.
+    in_kitty: bool,
     /// How often in a row its terminal hasn't answered.
     silent: u32,
 }
@@ -406,7 +456,7 @@ impl Way {
             if window.focused {
                 kitty.bring(self.pane)?;
                 // They see it now.
-                ring();
+                ring(Bell::Windows);
                 return Ok(());
             }
             if Instant::now() >= until {
@@ -465,6 +515,8 @@ struct Look {
     claude: Option<HashMap<u64, Says>>,
     /// Whose own turn was over before any of that was asked.
     over: Over,
+    /// What was said by then for terminals that keep no reports.
+    elsewhere: Elsewhere,
 }
 
 impl Look {
@@ -498,6 +550,8 @@ struct Coders {
     pairs: HashMap<i64, BTreeMap<u64, Address>>,
     /// Words of [`Over`] that no longer hold, as the agent stands otherwise since.
     past: Vec<(Id, Word)>,
+    /// Those that went on after [`Else::Broke`] without a word.
+    mended: Vec<Id>,
 }
 
 impl Coders {
@@ -519,10 +573,15 @@ impl Coders {
                     word: 0,
                     word_read: 0,
                     speaks: false,
+                    in_kitty: false,
                     silent: 0,
                 },
             });
         }
+    }
+
+    fn is_in_kitty(&self, id: Id) -> bool {
+        (self.all.iter()).any(|coder| coder.id == id && coder.in_kitty)
     }
 
     /// Forgets the words that no longer hold, unless there is a newer one, and those of agents that ended.
@@ -532,6 +591,12 @@ impl Coders {
         over()
             .0
             .retain(|id, word| runs(id) && !past.contains(&(*id, *word)));
+        let mended = std::mem::take(&mut self.mended);
+        // One that has just started may have said something before it was found.
+        elsewhere().retain(|id, said| {
+            let gone_on = *said == Else::Broke && mended.contains(id);
+            !gone_on && processes::started(id.0) == Some(id.1)
+        });
     }
 
     /// What is to be shown after this look, and the ways there.
@@ -590,6 +655,15 @@ impl Coders {
             };
             let parts =
                 speaks.is_some_and(|(_, pane)| has_background(coder.agent.id, &pane.reports));
+            coder.in_kitty = asked.is_some();
+            let other = look.elsewhere.get(&coder.id).copied();
+            let other = other.filter(|_| !coder.in_kitty);
+            let told = match (coder.agent.id, other) {
+                (opencode::ID, Some(Else::Goes)) => Some(Says::Working),
+                (opencode::ID, Some(Else::Waits)) => Some(Says::Blocked),
+                (opencode::ID, Some(Else::Rests)) => Some(Says::Idle),
+                _ => told,
+            };
             let word = look.over.get(&coder.id).copied();
             // In a terminal that keeps no reports.
             let listed = look.claude.as_ref().and_then(|list| list.get(&coder.id.0));
@@ -619,9 +693,20 @@ impl Coders {
                 }
                 None => told,
             };
+            // What its list doesn't tell. One that works again without a word, after it had come to rest, has gone on.
+            let mut broke = coder.agent.id == claude_code::ID && other == Some(Else::Broke);
+            if broke
+                && listed == Some(&Says::Working)
+                && coder.course.stands == Stands::Failed
+                && !coder.background
+            {
+                self.mended.push(coder.id);
+                broke = false;
+            }
             coder.speaks |= told.is_some() && listed.is_none();
             if listed.is_some() || coder.speaks && !unanswered {
-                let more = answered.is_some_and(|word| word.more || listed.is_some());
+                let more = answered.is_some_and(|word| word.more || listed.is_some())
+                    || broke && listed == Some(&Says::Working);
                 coder.background = parts || more;
             }
             coder.silent = if unanswered { coder.silent + 1 } else { 0 };
@@ -636,9 +721,17 @@ impl Coders {
             } else if coder.agent.id == claude_code::ID {
                 match &look.claude {
                     Some(list) => match list.get(&coder.id.0) {
+                        Some(says) if broke && *says != Says::Blocked => {
+                            coder.course.next(Some(Says::Error), seen)
+                        }
                         Some(says) => coder.course.next(told.or(Some(*says)), seen),
                         None => Course::NEW,
                     },
+                    None if broke
+                        && !matches!(coder.course.stands, Stands::Unknown | Stands::Waits) =>
+                    {
+                        coder.course.next(Some(Says::Error), seen)
+                    }
                     // It isn't asked with every look, but may be read by now.
                     None if coder.course.stands == Stands::Done => coder.course.next(None, seen),
                     None => coder.course,
@@ -736,6 +829,8 @@ enum Bell {
     Title,
     /// The windows or the focus are others.
     Windows,
+    /// An agent said something for terminals that keep no reports. Claude Code is asked for its list then.
+    Elsewhere(Id),
 }
 
 impl Bell {
@@ -772,6 +867,7 @@ pub fn start(connection: &Connection, hyprland: &Instance, locked: &Locked) -> s
         locked: locked.clone(),
         coders: Coders::default(),
         asked: None,
+        again: 0,
         scanned: 0,
     };
     thread::Builder::new()
@@ -803,6 +899,8 @@ struct Watch {
     coders: Coders,
     /// When Claude Code was last asked for its list.
     asked: Option<Instant>,
+    /// With how many of the next looks it is asked, whenever that was: its list has it a moment after the hook began.
+    again: u32,
     /// How many looks ago the processes were gone through.
     scanned: u32,
 }
@@ -825,8 +923,14 @@ impl Watch {
                     None => bells.recv().map_err(|_| RecvTimeoutError::Disconnected),
                     Some(due) => bells.recv_timeout(due.saturating_duration_since(Instant::now())),
                 };
+                if let Ok(Bell::Elsewhere(id)) = bell {
+                    if self.coders.is_in_kitty(id) {
+                        continue;
+                    }
+                    self.again = 2;
+                }
                 let soon = match bell {
-                    Ok(Bell::Windows) if !dark => Instant::now() + SETTLES,
+                    Ok(Bell::Windows | Bell::Elsewhere(_)) if !dark => Instant::now() + SETTLES,
                     Ok(_) if dark && !self.coders.all.is_empty() => continue,
                     // Not more often than it is asked anyway.
                     Ok(_) => (Instant::now() + SETTLES).max(looked + EVERY),
@@ -872,11 +976,12 @@ impl Watch {
             .filter_map(|coder| Some(terminal(&before, &coder.line)?.0))
             .collect();
         let over = over().0.clone();
+        let elsewhere = elsewhere().clone();
         let kitties: HashMap<i64, Option<Vec<Held>>> = terminals
             .into_iter()
             .filter_map(|pid| Some((pid, Kitty::of_process(pid)?.held().ok())))
             .collect();
-        let claude = self.claude(&kitties).then(claude);
+        let claude = self.claude(&kitties, &before).then(claude);
         let Ok(after) = self.hyprland.windows() else {
             return false;
         };
@@ -888,6 +993,7 @@ impl Watch {
             // Asked and no answer: nothing is known of any.
             claude: claude.map(Option::unwrap_or_default),
             over,
+            elsewhere,
         };
         let (shown, ways) = self.coders.see(&look);
         self.coders.tidy();
@@ -896,7 +1002,8 @@ impl Watch {
     }
 
     /// Whether Claude Code is to be asked itself now, as one runs whose terminal doesn't have it say how it stands.
-    fn claude(&mut self, kitties: &HashMap<i64, Option<Vec<Held>>>) -> bool {
+    /// While one waits and the person is in its window, they may answer any moment: then with every look.
+    fn claude(&mut self, kitties: &HashMap<i64, Option<Vec<Held>>>, windows: &[Window]) -> bool {
         let reports = |held: &Vec<Held>, coder: &Coder| {
             let pane = pane(held, &coder.line);
             pane.is_some_and(|(_, pane)| says(coder.agent.id, &pane.reports).is_some())
@@ -906,8 +1013,15 @@ impl Watch {
             let speaks = coder.speaks || told.any(|held| reports(held, coder));
             coder.agent.id == claude_code::ID && !speaks
         };
-        let due = self.asked.is_none_or(|at| at.elapsed() >= ASKS);
-        let asks = due && self.coders.all.iter().any(silent);
+        let answers = |coder: &Coder| {
+            let its = terminal(windows, &coder.line);
+            let there = its.is_some_and(|(_, its)| its.iter().any(|w| w.has_focus()));
+            coder.course.stands == Stands::Waits && !coder.in_kitty && there
+        };
+        let due = self.again > 0 || self.asked.is_none_or(|at| at.elapsed() >= ASKS);
+        self.again = self.again.saturating_sub(1);
+        let all = &self.coders.all;
+        let asks = all.iter().any(|c| silent(c) && (due || answers(c)));
         if asks {
             self.asked = Some(Instant::now());
         }
@@ -990,6 +1104,7 @@ mod tests {
             kitties: kitties.into_iter().collect(),
             claude: None,
             over: Over::new(),
+            elsewhere: Elsewhere::new(),
         }
     }
 
@@ -1474,6 +1589,215 @@ mod tests {
         assert_eq!(stands(Some(&idle))[0], Stands::Done);
         assert_eq!(stands(None)[0], Stands::Done);
         assert_eq!(stands(Some("no such command"))[0], Stands::Unknown);
+    }
+
+    /// Every word, for an agent in a kitty: what is shown is what the present words alone make of it.
+    #[test]
+    fn in_kitty_what_is_said_for_other_terminals_changes_nothing() {
+        let all = [Else::Goes, Else::Waits, Else::Rests, Else::Broke];
+        for agent in ["claude-code", "opencode", "codex", "pi", "antigravity"] {
+            for other in all {
+                let mut with = running(&[(12, agent, &[11, 10])]);
+                let mut without = running(&[(12, agent, &[11, 10])]);
+                let part = |state: &str| Report {
+                    app: agent.into(),
+                    id: "a1".into(),
+                    state: state.into(),
+                };
+                // What it reports of the whole and of a part, its word, whether kitty answers and the person looks.
+                let course = [
+                    ("", "", None, true, false),
+                    ("idle", "", None, true, false),
+                    ("working", "", None, true, false),
+                    ("blocked", "", None, true, false),
+                    ("working", "working", None, true, false),
+                    (
+                        "working",
+                        "working",
+                        Some(word(1, false, true)),
+                        true,
+                        false,
+                    ),
+                    (
+                        "working",
+                        "working",
+                        Some(word(1, false, true)),
+                        false,
+                        false,
+                    ),
+                    ("working", "", None, true, false),
+                    ("done", "", Some(word(2, false, false)), true, false),
+                    ("done", "", None, true, true),
+                    ("", "", None, true, false),
+                    ("error", "", Some(word(3, true, false)), true, false),
+                    ("", "", None, false, false),
+                    ("", "", None, false, false),
+                    ("", "", None, false, false),
+                ];
+                for (step, (whole, half, over, answers, looks)) in course.into_iter().enumerate() {
+                    let see = |coders: &mut Coders, said: Option<Else>| {
+                        let mut pane = told(1, 11, 12, agent, whole, true);
+                        let half = Some(half).filter(|half| !half.is_empty());
+                        pane.reports.extend(half.map(part));
+                        let held = answers.then(|| vec![held(1, "x", false, vec![pane])]);
+                        let focus = if looks { 0 } else { 3 };
+                        let mut look =
+                            look(vec![window(0xa, 10, "x", "1", focus)], vec![(10, held)]);
+                        // Until it has said something Claude Code is asked for its list in kitty too.
+                        look.claude = (step == 0).then(|| HashMap::from([(12, Says::Working)]));
+                        look.over = over.map(|word| ((12, 1), word)).into_iter().collect();
+                        look.elsewhere = said.map(|said| ((12, 1), said)).into_iter().collect();
+                        let shown = coders.see(&look).0;
+                        assert!(coders.mended.is_empty() && coders.is_in_kitty((12, 1)));
+                        (shown, std::mem::take(&mut coders.past))
+                    };
+                    let (said, not) = (see(&mut with, Some(other)), see(&mut without, None));
+                    assert_eq!(said, not, "{agent}, {other:?}, step {step}");
+                }
+            }
+        }
+    }
+
+    /// Two agents in a terminal without reports, as VS Code's: one window, and a shell between.
+    fn elsewhere_as(
+        agent: &str,
+    ) -> impl FnMut(Option<Else>, Option<Word>, Option<Says>, bool) -> (Stands, bool) {
+        let mut coders = running(&[(12, agent, &[11, 10])]);
+        move |said, over, listed, looks| {
+            let focus = if looks { 0 } else { 3 };
+            let mut look = look(vec![window(0xa, 10, "x", "1", focus)], Vec::new());
+            look.claude = listed.map(|says| HashMap::from([(12, says)]));
+            look.over = over.map(|word| ((12, 1), word)).into_iter().collect();
+            look.elsewhere = said.map(|said| ((12, 1), said)).into_iter().collect();
+            let shown = coders.see(&look).0;
+            assert_eq!(shown[0].window, Some(Address(0xa)));
+            (shown[0].stands, shown[0].background)
+        }
+    }
+
+    #[test]
+    fn opencode_tells_all_of_it_where_no_reports_are_kept() {
+        let mut see = elsewhere_as("opencode");
+        let mut see = |said, over, looks| see(said, over, None, looks);
+        let (goes, waits, rests) = (Some(Else::Goes), Some(Else::Waits), Some(Else::Rests));
+        // One that has no plugin, or an older one that hasn't said anything.
+        assert_eq!(see(None, None, false), (Stands::Unknown, false));
+        assert_eq!(see(rests, None, false), (Stands::Ready, false));
+        assert_eq!(see(goes, None, false), (Stands::Works, false));
+        assert_eq!(see(waits, None, false), (Stands::Waits, false));
+        assert_eq!(
+            see(waits, None, true),
+            (Stands::Waits, false),
+            "seen is no answer"
+        );
+        assert_eq!(see(goes, None, false), (Stands::Works, false));
+        // Its answer is there and a helper works on, which asks for something.
+        let (more, end) = (Some(word(1, false, true)), Some(word(1, false, false)));
+        assert_eq!(see(goes, more, false), (Stands::Done, true));
+        assert_eq!(see(waits, more, false), (Stands::Waits, false));
+        assert_eq!(see(goes, more, false), (Stands::Done, true));
+        assert_eq!(see(goes, end, true), (Stands::Ready, false));
+        assert_eq!(see(goes, end, false), (Stands::Ready, false));
+        // An error stays; stopped by the person there is nothing to read.
+        assert_eq!(see(goes, None, false), (Stands::Works, false));
+        assert_eq!(
+            see(goes, Some(word(2, true, false)), true),
+            (Stands::Failed, false)
+        );
+        assert_eq!(
+            see(goes, Some(word(2, true, false)), false),
+            (Stands::Failed, false)
+        );
+        assert_eq!(see(goes, None, false), (Stands::Works, false));
+        assert_eq!(see(waits, None, false), (Stands::Waits, false));
+        assert_eq!(see(rests, None, false), (Stands::Ready, false));
+    }
+
+    #[test]
+    fn whether_claude_code_waits_only_its_list_says() {
+        let mut see = elsewhere_as("claude-code");
+        let mut see = |said, listed| see(said, None, listed, false).0;
+        assert_eq!(see(None, Some(Says::Working)), Stands::Works);
+        // It isn't even kept.
+        assert_eq!(see(Some(Else::Waits), None), Stands::Works);
+        assert_eq!(see(None, Some(Says::Blocked)), Stands::Waits);
+        assert_eq!(see(None, None), Stands::Waits);
+        // Allowed, and declined.
+        assert_eq!(see(None, Some(Says::Working)), Stands::Works);
+        assert_eq!(see(None, Some(Says::Blocked)), Stands::Waits);
+        assert_eq!(see(Some(Else::Goes), Some(Says::Rests)), Stands::Done);
+    }
+
+    #[test]
+    fn claude_code_tells_of_an_error_in_any_terminal() {
+        let mut see = elsewhere_as("claude-code");
+        let mut see = |said, listed| see(said, None, listed, false);
+        let (goes, broke) = (Some(Else::Goes), Some(Else::Broke));
+        // Not in the list, as one that has its settings elsewhere: nothing is known of it.
+        assert_eq!(see(broke, Some(Says::Rests)), (Stands::Failed, false));
+        assert_eq!(see(goes, Some(Says::Working)), (Stands::Works, false));
+        // The hook is heard before the list is asked.
+        assert_eq!(see(broke, None), (Stands::Failed, false));
+        assert_eq!(see(broke, Some(Says::Rests)), (Stands::Failed, false));
+        assert_eq!(see(broke, None), (Stands::Failed, false));
+        // A helper of it works on, and asks for something.
+        assert_eq!(see(goes, Some(Says::Working)), (Stands::Works, false));
+        assert_eq!(see(broke, Some(Says::Working)), (Stands::Failed, true));
+        assert_eq!(see(broke, Some(Says::Blocked)).0, Stands::Waits);
+        assert_eq!(see(broke, Some(Says::Working)), (Stands::Failed, true));
+        assert_eq!(see(broke, Some(Says::Rests)), (Stands::Failed, false));
+    }
+
+    #[test]
+    fn claude_code_that_goes_on_by_itself_after_an_error_works() {
+        let mut coders = running(&[(12, "claude-code", &[11, 10])]);
+        let mut see = |said: Option<Else>, listed| {
+            let mut look = look(vec![window(0xa, 10, "x", "1", 3)], Vec::new());
+            look.claude = Some(HashMap::from([(12, listed)]));
+            look.elsewhere = said.map(|said| ((12, 1), said)).into_iter().collect();
+            let stands = coders.see(&look).0[0].stands;
+            (stands, std::mem::take(&mut coders.mended).len())
+        };
+        assert_eq!(see(None, Says::Working), (Stands::Works, 0));
+        assert_eq!(see(Some(Else::Broke), Says::Rests), (Stands::Failed, 0));
+        assert_eq!(see(Some(Else::Broke), Says::Working), (Stands::Works, 1));
+        assert_eq!(see(None, Says::Rests), (Stands::Done, 0));
+    }
+
+    #[test]
+    fn a_terminal_with_several_windows_is_shown_where_all_are_on_one_workspace() {
+        // VS Code: one process, whichever window the terminal is in.
+        let mut coders = running(&[(12, "opencode", &[11, 10])]);
+        let mut see = |second: &str| {
+            let windows = vec![
+                window(0xa, 10, "a", "1", 0),
+                window(0xb, 10, "b", second, 1),
+            ];
+            let mut look = look(windows, Vec::new());
+            look.elsewhere = Elsewhere::from([((12, 1), Else::Waits)]);
+            let shown = coders.see(&look).0;
+            shown.first().map(|s| (s.window, s.workspace, s.stands))
+        };
+        assert_eq!(see("1"), Some((None, Some(1), Stands::Waits)));
+        assert_eq!(see("2"), None);
+    }
+
+    #[test]
+    fn a_word_for_other_terminals_holds_until_the_next() {
+        for word in skyarch_models::turns::WORDS {
+            assert!(Else::of(word).is_some(), "{word}");
+        }
+        assert_eq!(Else::of("waits"), Some(Else::Waits));
+        for word in ["on", "over", "over-more", "failed", "failed-more", "goes"] {
+            assert_eq!(Else::of(word), Some(Else::Goes), "{word}");
+        }
+        assert_eq!(Else::of("something"), None);
+        // Those of the own turn stay what they were.
+        let mut over = (Over::new(), 0);
+        for word in ["waits", "goes", "rests", "broke"] {
+            assert!(!hear(&mut over, claude_code::ID, (12, 1), word));
+        }
+        assert_eq!(over, (Over::new(), 0));
     }
 
     #[test]
