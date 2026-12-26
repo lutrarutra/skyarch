@@ -219,7 +219,12 @@ mod tests {
         let alone = || rustix::fs::flock(&other, FlockOperation::NonBlockingLockExclusive);
         assert!(alone().is_err());
         drop(temporary);
-        assert!(alone().is_ok());
+        // A program that another test starts at this moment has the lock too, until it runs.
+        let freed = (0..500).any(|_| {
+            thread::sleep(Duration::from_millis(10));
+            alone().is_ok()
+        });
+        assert!(freed);
         fs::remove_dir(&folder).unwrap();
         // Unless there are others.
         let _ = fs::remove_dir(temporary::folder().unwrap());
