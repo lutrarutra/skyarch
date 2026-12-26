@@ -997,12 +997,14 @@ fn free_size(monitor: &Monitor) -> (i32, i32) {
     (width - left - right, height - top - bottom)
 }
 
-/// How much is free under `widget`, down to the bar, the dock or the screen's edge. None when Hyprland doesn't say.
-pub fn room_below(widget: &impl IsA<gtk::Widget>) -> Option<i32> {
-    let (bottom, name) = cover::bottom(widget)?;
+/// How much is free over `widget` and under it, up to the bar, the dock or the screen's edge. None when Hyprland doesn't
+/// say.
+pub fn room_around(widget: &impl IsA<gtk::Widget>) -> Option<(i32, i32)> {
+    let (top, bottom, name) = cover::top_and_bottom(widget)?;
     let monitors = Instance::find().ok()?.monitors().ok()?;
     let monitor = monitors.into_iter().find(|m| m.name == name.as_str())?;
-    Some(monitor.y + monitor.reserved[1] + free_size(&monitor).1 - bottom)
+    let first = monitor.y + monitor.reserved[1];
+    Some((top - first, first + free_size(&monitor).1 - bottom))
 }
 
 /// The monitor the pointer is on.

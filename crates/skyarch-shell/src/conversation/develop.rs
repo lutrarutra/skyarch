@@ -28,7 +28,7 @@ use skyarch_skills::SkillKind;
 use skyarch_system::agents::SKYARCH;
 use skyarch_ui::{self as ui, Size, Variant, icon};
 
-use super::card::room_below;
+use super::card::room_around;
 use super::view::LIST_ONE;
 use crate::fits::InLines;
 use crate::shortcuts;
@@ -46,10 +46,13 @@ const SEARCHED: usize = 9;
 /// The most of the list of models that is seen at once, in pixels at the usual size of text; all of the menu has to fit on
 /// the screen with large text too.
 const LIST_MOST: f64 = 264.0;
+/// What comes over that list where it is a long one: the field to search it, and the model that is chosen.
+const BESIDE_LIST: f64 = 90.0;
 /// How tall a menu may be where nobody says how much room there is.
 const LIST_LOW: i32 = 240;
-/// What a menu has around its list, with the gap to its button and to what is below, in pixels.
-const AROUND: i32 = 12;
+/// What a menu has around its list, with the gap to the bar or the screen's edge, in pixels. With 12 a menu under its button
+/// is turned over at the edge.
+const AROUND: i32 = 18;
 
 /// A developer agent that programs for the person.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -848,13 +851,16 @@ impl Develop {
         self.shows.replace(Some((one.clone(), models.clone())));
         self.model.offers(&list);
 
+        models.append(&said(&format!("Asking {} for its models…", one.name)));
+        self.offer_another(&models);
+        // They may come while it is open, and it stays where it is: so there is room for them already, and it opens on the
+        // same side each time.
+        self.model.fits(&list, list_most() + scaled(BESIDE_LIST));
         let key = (one.id.clone(), one.own);
         let listed = self.listed.borrow().get(&key).cloned();
         if let Some((_, told)) = listed.filter(|(at, _)| at.elapsed() < LISTED_FOR) {
             return self.show_models(&models, &told);
         }
-        models.append(&said(&format!("Asking {} for its models…", one.name)));
-        self.offer_another(&models);
         if self.asked.borrow().contains(&one) {
             return;
         }
@@ -934,13 +940,16 @@ impl Develop {
             scroller.set_propagate_natural_height(true);
             scroller.set_propagate_natural_width(true);
             scroller.set_overlay_scrolling(false);
-            scroller.set_max_content_height((LIST_MOST * ui::text_scale().min(1.5)) as i32);
+            scroller.set_max_content_height(list_most());
             scroller.set_child(Some(&list));
             models.append(&scroller);
             leaves_room_for_bar(&scroller, &list);
         }
         if told.takes {
             self.offer_another(models);
+        }
+        if let Some(list) = models.parent().and_downcast::<gtk::Box>() {
+            self.model.has_bar(&list);
         }
         if had {
             models.child_focus(gtk::DirectionType::TabForward);
@@ -1271,21 +1280,36 @@ impl Chip {
         }
     }
 
-    /// Puts `list` in the menu, which is about to open: under the button, where it hides neither the field nor the chats.
-    /// Where that is too low for all of it, it scrolls; GTK would open it upwards.
+    /// Puts `list` in the menu, which is about to open.
     fn offers(&self, list: &gtk::Box) {
-        let room = room_below(&self.root).map_or(LIST_LOW, |room| room - AROUND);
         let scroller = gtk::ScrolledWindow::new();
         scroller.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
         scroller.set_propagate_natural_height(true);
         scroller.set_propagate_natural_width(true);
         // Seen where there is more, which nothing else tells.
         scroller.set_overlay_scrolling(false);
-        let most = room.max(LIST_ONE);
-        scroller.set_max_content_height(most);
         scroller.set_child(Some(list));
         self.menu.set_child(Some(&scroller));
-        if list.measure(Orientation::Vertical, -1).1 > most {
+        self.fits(list, 0);
+    }
+
+    /// Has the menu, which is about to open, do so where `list` fits, also once it is `more` higher; else it scrolls.
+    fn fits(&self, list: &gtk::Box, more: i32) {
+        let Some(scroller) = self.menu.child().and_downcast::<gtk::ScrolledWindow>() else {
+            return;
+        };
+        let needs = list.measure(Orientation::Vertical, -1).1;
+        let (side, most) = opens(needs + more, room_around(&self.root));
+        self.menu.set_position(side);
+        scroller.set_max_content_height(most);
+        self.has_bar(list);
+    }
+
+    /// Leaves room for the menu's bar where all of `list`, which is in it, is higher than the menu may be.
+    fn has_bar(&self, list: &gtk::Box) {
+        if let Some(scroller) = self.menu.child().and_downcast::<gtk::ScrolledWindow>()
+            && list.measure(Orientation::Vertical, -1).1 > scroller.max_content_height()
+        {
             leaves_room_for_bar(&scroller, list);
         }
     }
@@ -1296,6 +1320,30 @@ impl Chip {
         self.root
             .update_property(&[gtk::accessible::Property::Label(words)]);
     }
+}
+
+/// On which side of its button a menu opens whose list `needs` this height, with so much `room` over the button and under
+/// it, and how high the list can be there. Under it where all of it fits, as it hides neither the field nor the chats
+/// there; else where there is more room. GTK would turn a menu that is too high for its side over, but not make it higher.
+fn opens(needs: i32, room: Option<(i32, i32)>) -> (gtk::PositionType, i32) {
+    let Some((over, under)) = room.map(|(over, under)| (over - AROUND, under - AROUND)) else {
+        return (gtk::PositionType::Bottom, LIST_LOW);
+    };
+    if needs <= under || over <= under {
+        (gtk::PositionType::Bottom, under.max(LIST_ONE))
+    } else {
+        (gtk::PositionType::Top, over.max(LIST_ONE))
+    }
+}
+
+/// The most height of the list of models.
+fn list_most() -> i32 {
+    scaled(LIST_MOST)
+}
+
+/// This height at the person's size of text.
+fn scaled(height: f64) -> i32 {
+    (height * ui::text_scale().min(1.5)) as i32
 }
 
 /// Has `scroller` be wide enough for all of `list` and its bar: GTK takes the bar's width from the list.
@@ -1409,6 +1457,33 @@ mod tests {
             assert_eq!(named(within, wrong), None, "{wrong:?}");
         }
         assert_eq!(named(Path::new("/etc"), "passwd"), None);
+    }
+
+    /// The first menu with two folders, that of the agents, and that of the models before they are listed, beside a
+    /// button that has this much room over and under it.
+    #[test]
+    fn a_menu_opens_where_it_fits() {
+        use gtk::PositionType::{Bottom, Top};
+
+        let (folders, agents) = (388, 140);
+        let models = 120 + (LIST_MOST + BESIDE_LIST) as i32;
+        // A new card in the middle of 1440x900 and 1728x1080, one low on the screen, and one with an open chat.
+        for room in [(545, 289), (615, 399), (760, 70), (740, 95)] {
+            for needs in [folders, models] {
+                let (side, most) = opens(needs, Some(room));
+                assert_eq!(side, Top, "{needs} in {room:?}");
+                assert!(needs <= most, "{needs} in {room:?}");
+            }
+        }
+        // It hides nothing where all of it fits below.
+        assert_eq!(opens(agents, Some((545, 289))), (Bottom, 289 - AROUND));
+        assert_eq!(opens(folders, Some((800, 388 + AROUND))), (Bottom, folders));
+        assert_eq!(opens(folders, Some((800, 387 + AROUND))).0, Top);
+        // Where it fits on neither side it scrolls on the one with more room.
+        assert_eq!(opens(folders, Some((100, 300))), (Bottom, 300 - AROUND));
+        assert_eq!(opens(folders, Some((300, 100))), (Top, 300 - AROUND));
+        assert_eq!(opens(folders, Some((5, 5))), (Bottom, LIST_ONE));
+        assert_eq!(opens(folders, None), (Bottom, LIST_LOW));
     }
 
     /// Pictures of what a developer agent can be started for, as the usage gallery's: with `GALLERY_PNG`, and a home that

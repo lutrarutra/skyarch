@@ -375,8 +375,9 @@ fn connector(window: &gtk::Window) -> Option<gtk::glib::GString> {
     monitor.connector()
 }
 
-/// How far down on the layout `widget` ends, which is in one of the shell's layers, and the connector of its monitor.
-pub fn bottom(widget: &impl IsA<gtk::Widget>) -> Option<(i32, gtk::glib::GString)> {
+/// How far down on the layout `widget` begins and ends, which is in one of the shell's layers, and the connector of its
+/// monitor.
+pub fn top_and_bottom(widget: &impl IsA<gtk::Widget>) -> Option<(i32, i32, gtk::glib::GString)> {
     use gtk4_layer_shell::LayerShell;
 
     let window: gtk::Window = widget.root().and_downcast()?;
@@ -384,7 +385,8 @@ pub fn bottom(widget: &impl IsA<gtk::Widget>) -> Option<(i32, gtk::glib::GString
     let layers = Screen::now()?.layers;
     let (surface, _) = ours(&layers, &window.namespace()?, Some(&monitor))?;
     let area = Area::of(widget, &window)?.moved(surface.x, surface.y);
-    Some(((area.y + area.height).ceil() as i32, monitor))
+    let (top, bottom) = (area.y.floor(), (area.y + area.height).ceil());
+    Some((top as i32, bottom as i32, monitor))
 }
 
 /// Where `window`, one of the shell's layers, has `drawn`, the part of it that isn't clear, and its
