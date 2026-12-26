@@ -30,7 +30,6 @@ mod dock;
 mod drops;
 mod fits;
 mod icons;
-mod later;
 mod launcher;
 mod level;
 mod load;
@@ -68,6 +67,7 @@ use gtk::prelude::*;
 use gtk::{Application, gdk, gio, glib};
 use skyarch_apps::coding::Aim;
 use skyarch_apps::{Apps, LINK_OPENER, types};
+use skyarch_pages::later;
 use skyarch_setup::first::SetupPage;
 use skyarch_setup::flow::Page;
 use skyarch_setup::tour::Surface;
@@ -114,7 +114,11 @@ pub fn is_dark() -> bool {
 
 /// Puts the look on the default display: once, after GTK is initialised.
 fn dress() -> skyarch_ui::Theme {
-    let theme = skyarch_ui::Theme::install(&format!("{}{THEME}", skyarch_settings::STYLE));
+    let theme = skyarch_ui::Theme::install(&format!(
+        "{}{}{THEME}",
+        skyarch_settings::STYLE,
+        skyarch_pages::STYLE
+    ));
     skyarch_settings::logo::use_own_pictures();
     skyarch_settings::logo::follow_scheme();
     theme
@@ -1295,7 +1299,11 @@ mod tests {
     fn text_sizes_grow_with_the_setting() {
         // In px they wouldn't. The count on a task's icon says why it is.
         let fixed = |line: &&str| line.contains("font-size") && line.contains("px;");
-        let fixed: Vec<&str> = super::THEME.lines().filter(fixed).collect();
+        let fixed: Vec<&str> = super::THEME
+            .lines()
+            .chain(skyarch_pages::STYLE.lines())
+            .filter(fixed)
+            .collect();
         assert!(
             fixed.iter().all(|line| line.contains("/* px:")),
             "{fixed:?}"

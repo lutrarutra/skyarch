@@ -23,6 +23,9 @@ All run as `greeter`. The password goes from the field over greetd's socket to P
 isn't written anywhere, its memory is overwritten, and other programs of `greeter` can't read the greeter's memory.
 Hyprland doesn't get greetd's socket. skyarchd isn't involved.
 
+A computer that came with skyarch on its disk has no account at first. There the same script and the same watch bring
+[another window](first-start.md), which makes one.
+
 ## When it fails
 
 | What happens | Then |

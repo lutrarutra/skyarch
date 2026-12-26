@@ -166,6 +166,11 @@ impl Passwords {
         self.login.problem().is_none() && (!self.is_apart() || self.disk.problem().is_none())
     }
 
+    /// The field with the password for the login, for whoever sends it otherwise than through a pipe.
+    pub fn login(&self) -> &gtk::PasswordEntry {
+        &self.login.first
+    }
+
     /// The pipe for the service, with them in it.
     pub fn secrets(&self) -> io::Result<OwnedFd> {
         let password = self.login.first.text();
@@ -190,7 +195,7 @@ impl Passwords {
         self.disk.clear();
     }
 
-    #[cfg(test)]
+    /// For pictures.
     pub fn fill(&self, words: &str) {
         self.login.first.set_text(words);
         self.login.second.set_text(words);

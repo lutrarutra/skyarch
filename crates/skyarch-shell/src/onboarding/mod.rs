@@ -18,7 +18,6 @@ mod graphics;
 mod install;
 mod notice;
 mod offer;
-mod passwords;
 mod safety;
 mod setup;
 mod speech;

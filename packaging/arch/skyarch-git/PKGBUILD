@@ -19,6 +19,8 @@ license=(MIT ISC BSD-3-Clause GPL-3.0-only)
 depends=(gcc-libs glibc hyprland kitty libxkbcommon gtk4 gtk4-layer-shell hyprlock inter-font flatpak
          # skyarch-pkgd: libalpm, and who may install. polkit also asks for passwords in the shell.
          pacman polkit
+         # skyarch-first-startd: hashes the first account's password.
+         libxcrypt
          # What skyarch's themes for GTK 3's programs, such as the file dialog, are laid over.
          adw-gtk-theme
          # rsvg-convert, with which a coding agent looks at the icons it draws.
@@ -80,7 +82,8 @@ build() {
   _cargo_environment
   cargo build --frozen --release --package skyarchd --package skyarch --package skyarch-shell \
     --package skyarch-settings --package skyarch-idle --package skyarch-flatpak --package skyarch-pkgd \
-    --package skyarch-links --package skyarch-login --package skyarch-greeter --features skyarchd/speech
+    --package skyarch-links --package skyarch-login --package skyarch-greeter --package skyarch-install \
+    --features skyarchd/speech
 }
 
 check() {
@@ -99,6 +102,14 @@ package() {
   # The login screen and what watches over it, started by greetd as skyarch-config sets it up.
   install -Dm755 target/release/skyarch-login "$pkgdir/usr/lib/skyarch/skyarch-login"
   install -Dm755 target/release/skyarch-greeter "$pkgdir/usr/lib/skyarch/skyarch-greeter"
+  # The first start of a computer that came with skyarch on its disk (docs/first-start.md): the window, and the service
+  # that makes the account. It does nothing without /etc/skyarch/first-start. skyarch-installd, of the same crate, isn't here.
+  install -Dm755 target/release/skyarch-first-start "$pkgdir/usr/lib/skyarch/skyarch-first-start"
+  install -Dm755 target/release/skyarch-first-startd "$pkgdir/usr/lib/skyarch/skyarch-first-startd"
+  install -Dm644 config/systemd/skyarch-first-start.service \
+    "$pkgdir/usr/lib/systemd/system/skyarch-first-start.service"
+  install -Dm644 config/polkit/50-skyarch-first-start.rules \
+    "$pkgdir/usr/share/polkit-1/rules.d/50-skyarch-first-start.rules"
   # The system's service that installs from Arch's repositories and upgrades: started by the system
   # bus when skyarchd asks for something, and polkit is asked about each job.
   install -Dm755 target/release/skyarch-pkgd "$pkgdir/usr/lib/skyarch/skyarch-pkgd"

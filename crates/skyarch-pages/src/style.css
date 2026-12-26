@@ -1,0 +1,35 @@
+/* Install skyarch, Set up skyarch and the first start: the line of steps, a page, the way on. All have
+   the same 20px at their sides, which frame.rs counts on, so that they stand on one edge. */
+.onboarding .steps {
+  padding: 16px 20px 0;
+}
+
+/* From side to side of the window, its buttons at the right edge. */
+.onboarding > .foot {
+  padding: 12px 20px;
+  border-top: 1px solid var(--border);
+}
+
+/* As tall as those with an outline: the footer is the same height with it alone. */
+.onboarding > .foot button.ui-button.solid {
+  border: 1px solid transparent;
+}
+
+.onboarding .page {
+  padding: 18px 20px 24px;
+}
+
+.onboarding .failure {
+  padding: 0 20px 12px;
+}
+
+/* What the keys are held for: a line of the card's own, on its edge. */
+.onboarding .asked > .ui-row {
+  padding: 0;
+}
+
+.onboarding .keys > .ui-key {
+  min-height: 24px;
+  padding: 0 8px;
+  font-size: 9.75pt;
+}

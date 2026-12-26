@@ -365,8 +365,19 @@ fn status(bus: &Connection, service: &str) -> Option<Status> {
 /// The reading end of a pipe that holds the passwords, already written and closed: what
 /// [`Install1::start`] sends. The copy made here is wiped.
 pub fn secrets(password: &str, passphrase: Option<&str>) -> io::Result<OwnedFd> {
+    // A pipe holds 64 KiB, so writing doesn't wait for the reader.
+    let (reader, mut writer) = io::pipe()?;
+    writer.write_all(&secrets_json(password, passphrase)?)?;
+    Ok(reader.into())
+}
+
+/// What goes through the pipe.
+pub(crate) fn secrets_json(
+    password: &str,
+    passphrase: Option<&str>,
+) -> io::Result<Zeroizing<Vec<u8>>> {
     // The longest two escaped passwords and the words around them: it never grows, which would
-    // leave a copy behind. A pipe holds 64 KiB, so writing doesn't wait for the reader.
+    // leave a copy behind.
     const ROOM: usize = 32 * 1024;
     let mut json = Zeroizing::new(Vec::with_capacity(ROOM));
     json.extend_from_slice(br#"{"password":"#);
@@ -379,9 +390,7 @@ pub fn secrets(password: &str, passphrase: Option<&str>) -> io::Result<OwnedFd> 
     if json.len() > ROOM {
         return Err(io::Error::other("the passwords are too long"));
     }
-    let (reader, mut writer) = io::pipe()?;
-    writer.write_all(&json)?;
-    Ok(reader.into())
+    Ok(json)
 }
 
 #[cfg(test)]

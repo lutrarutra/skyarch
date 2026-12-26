@@ -1,9 +1,8 @@
-//! What stands on the sky: the time above the sun; on the sea who logs in and the field; in the corner the
-//! keyboard's layout, accessibility and power.
+//! What stands on the sky: the time above the sun; on the sea who logs in and the field; in the corner what
+//! `corner.rs` has.
 
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -11,13 +10,15 @@ use gtk::accessible::{Property, State};
 use gtk::prelude::*;
 use gtk::{Align, Label, Orientation, gdk, glib, pango};
 
-use crate::greetd::{Ask, Greetd, Told};
-use crate::keyboard::{self, Keys};
-use crate::people::{self, Look, Person};
-use crate::power::Power;
-use crate::secret::Secret;
-use crate::sessions::{self, Session};
-use crate::{Paths, tell};
+use gtk4_layer_shell::{KeyboardMode, Layer, LayerShell};
+use skyarch_greeter::corner::{Corner, Heard, Menu};
+use skyarch_greeter::greetd::{Ask, Greetd, Told};
+use skyarch_greeter::people::{self, Person};
+use skyarch_greeter::screens::{Front, tell, text_with_f1};
+use skyarch_greeter::secret::Secret;
+use skyarch_greeter::sessions::{self, Session};
+
+use crate::Paths;
 
 /// The horizon and the lines of the sun's reflection, as shares of the height (skyarch-wallpaper).
 const HORIZON: f64 = 640.0 / 1080.0;
@@ -31,13 +32,10 @@ const FACES: f64 = 0.675;
 /// The most faces side by side. Whoever isn't among them types their name.
 const MOST: usize = 6;
 const WIDTH: i32 = 340;
-/// What is chosen under Accessibility.
-const LARGE: f64 = 1.5;
-const READER: &str = "orca";
 
 const PASSWORD: &str = "Password";
 
-type Heard = RefCell<Option<Box<dyn Fn()>>>;
+type Redraw = RefCell<Option<Box<dyn Fn()>>>;
 
 pub struct Form {
     clock: gtk::Box,
@@ -54,11 +52,8 @@ pub struct Form {
     note: gtk::Box,
     note_icon: gtk::Image,
     note_text: Label,
-    corner: gtk::Box,
-    layout: gtk::MenuButton,
-    layout_name: Label,
+    corner: Rc<Corner>,
 
-    theme: skyarch_ui::Theme,
     greetd: Greetd,
     people: Vec<Person>,
     sessions: Vec<Session>,
@@ -67,20 +62,14 @@ pub struct Form {
     /// The one before somebody wanted to type a name: Escape goes back there.
     listed: Cell<Option<usize>>,
     session: Cell<usize>,
-    /// The windows it dresses: one on each screen.
-    windows: RefCell<Vec<glib::WeakRef<gtk::ApplicationWindow>>>,
     over: RefCell<Option<gtk::Overlay>>,
-    look: Cell<Look>,
-    help: Cell<Help>,
-    reader: RefCell<Option<Child>>,
-    keys: RefCell<Keys>,
     step: Cell<Step>,
     /// Who the running login is for.
     asked: RefCell<String>,
     /// What PAM said since the last try, and what is wrong.
     said: RefCell<Vec<String>>,
     wrong: RefCell<Option<String>>,
-    redraw: Heard,
+    redraw: Redraw,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,35 +82,6 @@ enum Step {
     Question,
     /// The session starts.
     Gone,
-}
-
-/// The choices under Accessibility. They are kept for the next time: whoever needs them can't look for them each time.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-struct Help {
-    large: bool,
-    contrast: bool,
-    reader: bool,
-}
-
-impl Help {
-    fn read(text: &str) -> Help {
-        let has = |word: &str| text.lines().any(|line| line.trim() == word);
-        Help {
-            large: has("large"),
-            contrast: has("contrast"),
-            reader: has("reader"),
-        }
-    }
-
-    fn write(self) -> String {
-        let all = [
-            (self.large, "large"),
-            (self.contrast, "contrast"),
-            (self.reader, "reader"),
-        ];
-        let on = all.iter().filter(|(on, _)| *on);
-        on.map(|(_, word)| format!("{word}\n")).collect()
-    }
 }
 
 impl Form {
@@ -198,30 +158,7 @@ impl Form {
             column.append(part);
         }
 
-        let corner = gtk::Box::new(Orientation::Horizontal, 8);
-        let chip = |icon: &str, spoken: &str| {
-            let content = gtk::Box::new(Orientation::Horizontal, 8);
-            content.append(&skyarch_ui::icon(icon));
-            let button = gtk::MenuButton::new();
-            button.set_child(Some(&content));
-            button.set_direction(gtk::ArrowType::Up);
-            button.add_css_class("chip");
-            button.update_property(&[Property::Label(spoken)]);
-            corner.append(&button);
-            (button, content)
-        };
-        let (layout, layout_content) = chip("lucide-keyboard-symbolic", "Keyboard layout");
-        let layout_name = Label::new(None);
-        layout_content.append(&layout_name);
-        layout.set_visible(false);
-        let (access, _) = chip("lucide-accessibility-symbolic", "Accessibility");
-        let (power, _) = chip("lucide-power-symbolic", "Power and more");
-
-        let help = paths
-            .state
-            .as_ref()
-            .map(|folder| folder.join("accessibility"));
-        let help = help.and_then(|file| std::fs::read_to_string(file).ok());
+        let corner = Corner::new(paths.state.as_deref(), theme);
         let form = Rc::new(Form {
             clock,
             time,
@@ -237,9 +174,6 @@ impl Form {
             note_icon,
             note_text,
             corner,
-            layout,
-            layout_name,
-            theme,
             greetd,
             sessions: sessions::all(&paths.sessions),
             people,
@@ -247,12 +181,7 @@ impl Form {
             chosen: Cell::new(None),
             listed: Cell::new(first),
             session: Cell::new(0),
-            windows: RefCell::default(),
             over: RefCell::default(),
-            look: Cell::default(),
-            help: Cell::new(Help::read(&help.unwrap_or_default())),
-            reader: RefCell::default(),
-            keys: RefCell::default(),
             step: Cell::new(Step::Typing),
             asked: RefCell::default(),
             said: RefCell::default(),
@@ -263,28 +192,30 @@ impl Form {
         form.tick();
         form.listen(told);
         form.connect(&go);
-        form.access_menu(&access);
-        form.power_menu(&power);
+        form.power_menu();
         form.choose(first);
-        if let Some(display) = gdk::Display::default() {
-            let weak = Rc::downgrade(&form);
-            keyboard::follow(&display, move |keys| {
-                if let Some(form) = weak.upgrade() {
-                    form.show_keys(keys);
-                }
-            });
-        }
+        let weak = Rc::downgrade(&form);
+        form.corner.connect(move |heard| {
+            let Some(form) = weak.upgrade() else { return };
+            match heard {
+                Heard::Closed => form.focus(),
+                Heard::Look => form.draw_sky(),
+                Heard::Keys => form.show_note(),
+                Heard::Failed(words) => form.set_wrong(Some(words)),
+            }
+        });
+        form.show_note();
         form
     }
 
     // Where it is.
 
     /// Puts it on the picture of a screen.
-    pub fn enter(self: &Rc<Self>, over: &gtk::Overlay) {
+    fn enter(self: &Rc<Self>, over: &gtk::Overlay) {
         let parts = [
             self.clock.upcast_ref::<gtk::Widget>(),
             self.column.upcast_ref(),
-            self.corner.upcast_ref(),
+            self.corner.root().upcast_ref(),
         ];
         for part in parts {
             over.add_overlay(part);
@@ -295,7 +226,7 @@ impl Form {
             let (width, height) = (over.width(), over.height());
             let (_, natural) = part.preferred_size();
             let wide = natural.width().min(width);
-            let (x, y) = if part == &form.corner {
+            let (x, y) = if part == form.corner.root() {
                 (width - wide - 24, height - natural.height() - 22)
             } else if part == &form.column {
                 ((width - wide) / 2, form.column_top(height))
@@ -328,37 +259,12 @@ impl Form {
         });
     }
 
-    /// Takes it off the picture of a screen that is gone, if it is there.
-    pub fn leave(&self, over: &gtk::Overlay) {
-        if self.over.borrow().as_ref() != Some(over) {
-            return;
-        }
-        over.remove_overlay(&self.clock);
-        over.remove_overlay(&self.column);
-        over.remove_overlay(&self.corner);
-        *self.over.borrow_mut() = None;
-    }
-
-    pub fn is_placed(&self) -> bool {
-        self.over.borrow().is_some()
-    }
-
     fn column_top(&self, height: i32) -> i32 {
         let share = if self.faces.is_visible() { FACES } else { NAME };
         let (_, natural) = self.column.preferred_size();
         let wanted = (f64::from(height) * share) as i32;
         // On a low screen, or with large text, it goes up rather than out.
         wanted.min(height - natural.height() - 12)
-    }
-
-    /// How many lines of the sun's reflection there is room for on this screen.
-    pub fn lines(&self, over: &gtk::Overlay, height: i32) -> usize {
-        if self.over.borrow().as_ref() != Some(over) {
-            return skyarch_wallpaper::LINES;
-        }
-        let top = f64::from(self.column_top(height)) / f64::from(height.max(1));
-        let room = (top - HORIZON) / LINE - 0.8;
-        room.max(0.0) as usize
     }
 
     fn size_time(&self, width: i32, height: i32) {
@@ -369,33 +275,6 @@ impl Form {
         attributes.insert(pango::AttrFontFeatures::new("tnum"));
         attributes.insert(pango::AttrInt::new_line_height_absolute(size));
         self.time.set_attributes(Some(&attributes));
-    }
-
-    pub fn dress(&self, window: &gtk::ApplicationWindow) {
-        self.windows.borrow_mut().push(window.downgrade());
-        let keys = gtk::EventControllerKey::new();
-        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
-        keys.connect_key_pressed(|_, key, _, _| {
-            if key == gdk::Key::F1 {
-                tell("text");
-                return glib::Propagation::Stop;
-            }
-            glib::Propagation::Proceed
-        });
-        window.add_controller(keys);
-        self.show_look();
-        if self.help.get().contrast {
-            window.add_css_class("contrast");
-        }
-    }
-
-    pub fn is_dark(&self) -> bool {
-        self.look.get().dark
-    }
-
-    /// Told when the picture has to be drawn anew.
-    pub fn connect_look(&self, heard: impl Fn() + 'static) {
-        *self.redraw.borrow_mut() = Some(Box::new(heard));
     }
 
     fn draw_sky(&self) {
@@ -414,12 +293,6 @@ impl Form {
         if let Some(text) = text.and_downcast::<gtk::Text>() {
             text.grab_focus_without_selecting();
         }
-    }
-
-    /// The first picture is there: now what can wait.
-    pub fn settled(self: &Rc<Self>) {
-        self.focus();
-        self.read_out(self.help.get().reader);
     }
 
     // The time.
@@ -491,7 +364,8 @@ impl Form {
         self.other_field.set_visible(known.is_none());
         if let Some(person) = known {
             self.name.set_text(&person.called);
-            self.look.set(people::look(&self.paths.looks, person.id));
+            self.corner
+                .set_look(people::look(&self.paths.looks, person.id));
         }
         let mut face = self.faces.first_child();
         for at in 0..MOST {
@@ -501,7 +375,6 @@ impl Form {
             }
             face = widget.next_sibling();
         }
-        self.show_look();
         self.draw_sky();
     }
 
@@ -513,32 +386,6 @@ impl Form {
             && self.step.get() == Step::Typing
         {
             self.choose(Some(now.saturating_add_signed(by).min(many - 1)));
-        }
-    }
-
-    fn show_look(&self) {
-        let look = self.look.get();
-        self.theme.scheme(if look.dark { "dark" } else { "light" });
-        let help = self.help.get();
-        let larger = if help.large {
-            look.text.max(LARGE)
-        } else {
-            look.text
-        };
-        if let Some(settings) = gtk::Settings::default() {
-            settings.set_gtk_xft_dpi((96.0 * 1024.0 * larger) as i32);
-        }
-        for window in self
-            .windows
-            .borrow()
-            .iter()
-            .filter_map(glib::WeakRef::upgrade)
-        {
-            if help.contrast {
-                window.add_css_class("contrast");
-            } else {
-                window.remove_css_class("contrast");
-            }
         }
     }
 
@@ -719,7 +566,7 @@ impl Form {
 
     fn show_note(&self) {
         let wrong = self.wrong.borrow();
-        let caps = self.keys.borrow().caps && wrong.is_none();
+        let caps = self.corner.has_caps() && wrong.is_none();
         let words = match &*wrong {
             Some(words) => words.as_str(),
             None if caps => "Caps Lock is on",
@@ -743,116 +590,13 @@ impl Form {
         }
     }
 
-    fn show_keys(self: &Rc<Self>, keys: &Keys) {
-        let old = self.keys.replace(keys.clone());
-        self.show_note();
-        self.layout.set_visible(!keys.layouts.is_empty());
-        let name = keys.layouts.get(keys.active).map_or("", String::as_str);
-        self.layout_name.set_text(name);
-        self.layout
-            .update_property(&[Property::Label(&format!("Keyboard layout: {name}"))]);
-        if old.layouts != keys.layouts || self.layout.popover().is_none() {
-            let menu = Menu::new();
-            for (index, name) in keys.layouts.iter().enumerate() {
-                menu.item(None, name, move || keyboard::switch(index));
-            }
-            self.attach(&self.layout, &menu);
-        }
+    /// What the login screen has in the menu, beyond what every one has.
+    fn power_menu(self: &Rc<Self>) {
+        self.corner
+            .set_power_menu(|menu| self.fill_power_menu(menu));
     }
 
-    // The corner's menus.
-
-    fn attach(self: &Rc<Self>, button: &gtk::MenuButton, menu: &Menu) {
-        button.set_popover(Some(&menu.popover));
-        let weak = Rc::downgrade(self);
-        menu.popover.connect_closed(move |_| {
-            // After GTK, which gives it back to the menu's button.
-            let weak = weak.clone();
-            glib::idle_add_local_once(move || {
-                if let Some(form) = weak.upgrade() {
-                    form.focus();
-                }
-            });
-        });
-    }
-
-    fn access_menu(self: &Rc<Self>, button: &gtk::MenuButton) {
-        let menu = Menu::new();
-        let has_reader = glib::find_program_in_path(READER).is_some();
-        type Field = fn(&mut Help) -> &mut bool;
-        let choices: [(&str, bool, Field); 3] = [
-            ("Large text", true, |help| &mut help.large),
-            ("High contrast", true, |help| &mut help.contrast),
-            ("Screen reader", has_reader, |help| &mut help.reader),
-        ];
-        for (words, there, of) in choices {
-            if !there {
-                continue;
-            }
-            let check = gtk::Image::from_icon_name("lucide-check-symbolic");
-            let on = *of(&mut self.help.get());
-            check.set_opacity(f64::from(u8::from(on)));
-            let weak = Rc::downgrade(self);
-            let mark = check.clone();
-            menu.item(Some(check), words, move || {
-                let Some(form) = weak.upgrade() else { return };
-                let mut help = form.help.get();
-                let on = of(&mut help);
-                *on = !*on;
-                mark.set_opacity(f64::from(u8::from(*on)));
-                form.set_help(help);
-            });
-        }
-        self.attach(button, &menu);
-    }
-
-    fn set_help(&self, help: Help) {
-        let before = self.help.replace(help);
-        if let Some(folder) = &self.paths.state
-            && let Err(e) = std::fs::write(folder.join("accessibility"), help.write())
-        {
-            eprintln!("skyarch-greeter: the choice isn't kept: {e}");
-        }
-        self.show_look();
-        self.draw_sky();
-        if before.reader != help.reader {
-            self.read_out(help.reader);
-        }
-    }
-
-    /// Starts or ends the screen reader.
-    fn read_out(&self, on: bool) {
-        if let Some(mut child) = self.reader.borrow_mut().take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-        if on {
-            // Its output isn't ours: skyarch-login listens to that.
-            let quiet = Command::new(READER)
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .spawn();
-            *self.reader.borrow_mut() = quiet.ok();
-        }
-    }
-
-    fn power_menu(self: &Rc<Self>, button: &gtk::MenuButton) {
-        let menu = Menu::new();
-        for power in Power::ALL {
-            let weak = Rc::downgrade(self);
-            let icon = gtk::Image::from_icon_name(power.icon());
-            let item = menu.item(Some(icon), power.words(), move || {
-                let weak = weak.clone();
-                glib::spawn_future_local(async move {
-                    if let (Err(e), Some(form)) = (power.go().await, weak.upgrade()) {
-                        form.set_wrong(Some(format!("{}: {}", power.words(), e.message())));
-                    }
-                });
-            });
-            item.set_visible(false);
-            glib::spawn_future_local(async move { item.set_visible(power.can().await) });
-        }
-        menu.line();
+    fn fill_power_menu(self: &Rc<Self>, menu: &Menu) {
         let weak = Rc::downgrade(self);
         let icon = gtk::Image::from_icon_name("lucide-user-symbolic");
         menu.item(Some(icon), "Someone else…", move || {
@@ -884,99 +628,57 @@ impl Form {
                 });
             }
         }
-        self.attach(button, &menu);
     }
 }
 
-/// A menu of the corner.
-struct Menu {
-    popover: gtk::Popover,
-    items: gtk::Box,
-}
+impl Front for Form {
+    const TITLE: &'static str = "Log in to skyarch";
+    const LAYER: Layer = Layer::Top;
 
-impl Menu {
-    fn new() -> Menu {
-        let items = gtk::Box::new(Orientation::Vertical, 0);
-        let popover = gtk::Popover::builder()
-            .child(&items)
-            .has_arrow(false)
-            .build();
-        popover.set_offset(0, -6);
-        // It stands at the screen's edge.
-        popover.set_halign(Align::End);
-        // The arrows go through it, as in every menu.
-        let keys = gtk::EventControllerKey::new();
-        let list = items.downgrade();
-        keys.connect_key_pressed(move |_, key, _, _| {
-            let way = match key {
-                gdk::Key::Down => gtk::DirectionType::TabForward,
-                gdk::Key::Up => gtk::DirectionType::TabBackward,
-                _ => return glib::Propagation::Proceed,
-            };
-            if let Some(list) = list.upgrade() {
-                list.child_focus(way);
-            }
-            glib::Propagation::Stop
-        });
-        popover.add_controller(keys);
-        Menu { popover, items }
+    fn dress(&self, window: &gtk::ApplicationWindow) {
+        text_with_f1(window);
+        self.corner.dress(window);
     }
 
-    fn item(&self, icon: Option<gtk::Image>, words: &str, act: impl Fn() + 'static) -> gtk::Button {
-        let content = gtk::Box::new(Orientation::Horizontal, 8);
-        if let Some(icon) = icon {
-            icon.set_pixel_size(16);
-            content.append(&icon);
+    fn is_dark(&self) -> bool {
+        self.corner.is_dark()
+    }
+
+    fn connect_look(&self, heard: Box<dyn Fn()>) {
+        *self.redraw.borrow_mut() = Some(heard);
+    }
+
+    fn lines(&self, over: &gtk::Overlay, height: i32) -> usize {
+        if self.over.borrow().as_ref() != Some(over) {
+            return skyarch_wallpaper::LINES;
         }
-        content.append(&Label::new(Some(words)));
-        let button = gtk::Button::builder().child(&content).build();
-        button.add_css_class("item");
-        button.update_property(&[Property::Label(words)]);
-        let popover = self.popover.downgrade();
-        button.connect_clicked(move |_| {
-            if let Some(popover) = popover.upgrade() {
-                popover.popdown();
-            }
-            act();
-        });
-        self.items.append(&button);
-        button
+        let top = f64::from(self.column_top(height)) / f64::from(height.max(1));
+        let room = (top - HORIZON) / LINE - 0.8;
+        room.max(0.0) as usize
     }
 
-    fn line(&self) {
-        self.items
-            .append(&gtk::Separator::new(Orientation::Horizontal));
-    }
-
-    fn about(&self, words: &str) {
-        let label = Label::new(Some(words));
-        label.add_css_class("about");
-        label.set_xalign(0.0);
-        self.items.append(&label);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_choices_are_kept() {
-        for help in [
-            Help::default(),
-            Help {
-                large: true,
-                contrast: false,
-                reader: true,
-            },
-            Help {
-                large: false,
-                contrast: true,
-                reader: false,
-            },
-        ] {
-            assert_eq!(Help::read(&help.write()), help);
+    /// On the first of them. Where it is already it stays: somebody may be typing.
+    fn arrive(self: &Rc<Self>, window: &gtk::ApplicationWindow, over: &gtk::Overlay) {
+        if self.over.borrow().is_some() {
+            return;
         }
-        assert_eq!(Help::read("nonsense\n\n"), Help::default());
+        self.enter(over);
+        window.set_keyboard_mode(KeyboardMode::Exclusive);
+        self.focus();
+    }
+
+    fn leave(&self, over: &gtk::Overlay) {
+        if self.over.borrow().as_ref() != Some(over) {
+            return;
+        }
+        over.remove_overlay(&self.clock);
+        over.remove_overlay(&self.column);
+        over.remove_overlay(self.corner.root());
+        *self.over.borrow_mut() = None;
+    }
+
+    fn settled(self: &Rc<Self>) {
+        self.focus();
+        self.corner.settled();
     }
 }

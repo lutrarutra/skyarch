@@ -36,13 +36,13 @@ home folder or the keyring comes after.** Models, agents and their sign-ins are 
 is open, which the login password does. The medium runs from memory, so nothing downloaded there would
 survive the restart.
 
-**The user is created by the installer, not at the first boot.** `archinstall` does it as part of the
+**The user is created by the installer, not at the first boot,** where there is an installer. `archinstall` does it as part of the
 install, and the person is at the keyboard then anyway, for the disk. Creating it at the first boot
 would need a graphical session belonging to nobody, with rights to create an administrator, on every
-installed system, and a hand-over of the settings made in it. That is worth it only for computers sold
-or imaged with skyarch on them (and perhaps Macs, whose install path has no live medium). Such an image
-can later show the same "You" page at the first boot; the page therefore must not assume a disk step
-before it.
+installed system, and a hand-over of the settings made in it. That is worth it only for computers
+imaged with skyarch on them, as Macs are, whose install path has no live medium. Such an image shows the
+same pages, without those about the disk, at its first boot ([first-start.md](first-start.md)); a page
+therefore must not assume a disk step before it.
 
 Everything asked before the install is asked **before the first byte is written**. After the
 confirmation the computer can be left alone.

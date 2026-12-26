@@ -23,6 +23,7 @@ skyarch-icons = { version = "0.0.1", path = "../skyarch-icons" }
 skyarch-links = { version = "0.0.1", path = "../skyarch-links" }
 skyarch-nvidia = { version = "0.0.1", path = "../skyarch-nvidia" }
 skyarch-own = { version = "0.0.1", path = "../skyarch-own" }
+skyarch-pages = { version = "0.0.1", path = "../skyarch-pages" }
 skyarch-polkit = { version = "0.0.1", path = "../skyarch-polkit" }
 skyarch-settings = { version = "0.0.1", path = "../skyarch-settings" }
 skyarch-setup = { version = "0.0.1", path = "../skyarch-setup" }

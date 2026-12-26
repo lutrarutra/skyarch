@@ -3761,6 +3761,9 @@ dependencies = [
  "gtk4-layer-shell",
  "rustix",
  "serde_json",
+ "skyarch-pages",
+ "skyarch-settings",
+ "skyarch-setup",
  "skyarch-sky",
  "skyarch-ui",
  "skyarch-wallpaper",
@@ -3903,6 +3906,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "skyarch-pages"
+version = "0.0.1"
+dependencies = [
+ "gtk4",
+ "skyarch-hypr",
+ "skyarch-setup",
+ "skyarch-system",
+ "skyarch-ui",
+]
+
+[[package]]
 name = "skyarch-pkgd"
 version = "0.0.1"
 dependencies = [
@@ -3977,6 +3991,7 @@ dependencies = [
  "skyarch-links",
  "skyarch-nvidia",
  "skyarch-own",
+ "skyarch-pages",
  "skyarch-polkit",
  "skyarch-settings",
  "skyarch-setup",

@@ -17,12 +17,23 @@ impl Secret {
         Secret(Zeroizing::new(text.as_bytes().to_vec()))
     }
 
-    /// Takes what is in the field, and empties it. The field's own buffer is GTK's for passwords, which
-    /// keeps them out of the swap and overwrites them.
-    pub fn take(entry: &gtk::PasswordEntry) -> Secret {
+    /// What is in the field, which keeps it for another try.
+    pub fn copy(entry: &gtk::PasswordEntry) -> Secret {
         let mut text = entry.text();
         let secret = Secret::new(&text);
         wipe(&mut text);
+        secret
+    }
+
+    pub fn as_str(&self) -> &str {
+        // It was made of text.
+        std::str::from_utf8(&self.0).unwrap_or_default()
+    }
+
+    /// Takes what is in the field, and empties it. The field's own buffer is GTK's for passwords, which
+    /// keeps them out of the swap and overwrites them.
+    pub fn take(entry: &gtk::PasswordEntry) -> Secret {
+        let secret = Secret::copy(entry);
         entry.set_text("");
         secret
     }

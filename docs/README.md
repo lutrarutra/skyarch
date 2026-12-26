@@ -19,6 +19,7 @@ Many of these were written while skyarch was being built. Each says its date or 
 |---|---|
 | [own-builds.md](own-builds.md) | features of your own, beside the official version |
 | [onboarding.md](onboarding.md) | installing, and the first login |
+| [first-start.md](first-start.md) | the first account of a computer that came with skyarch on its disk |
 | [updates.md](updates.md) | how updates work |
 | [installing.md](installing.md) | packages, the live image and the installer |
 | [release.md](release.md) | how packages and the images to install from are signed and published |
@@ -63,12 +64,13 @@ Many of these were written while skyarch was being built. Each says its date or 
 | `crates/skyarch-hypr` | Hyprland IPC client: requests and the event stream |
 | `crates/skyarch-icons` | Sets of app icons: the pictures in them, checked, and the icon themes made of them |
 | `crates/skyarch-idle` | Turns the screens off, locks and suspends when nobody uses the computer |
-| `crates/skyarch-install` | skyarch-installd: installs skyarch on a disk, through archinstall (live medium only) |
+| `crates/skyarch-install` | skyarch-installd: installs skyarch on a disk, through archinstall (live medium only); skyarch-first-startd: makes the first account of a ready-made image |
 | `crates/skyarch-links` | Opens a link in the default browser on the workspace where it was clicked |
 | `crates/skyarch-model` | Model interfaces and the OpenAI-compatible chat client |
 | `crates/skyarch-models` | The models skyarch can use: local GGUF files, Hugging Face downloads, hosted APIs and their keys |
 | `crates/skyarch-own` | A person's own build of skyarch, beside the official one |
 | `crates/skyarch-packages` | Arch's packages without libalpm: pacman's settings, what a job comes to, who may ask for it, and the service that has it done |
+| `crates/skyarch-pages` | The frame and the questions that the installer, onboarding and the first start share, in GTK |
 | `crates/skyarch-pkgd` | The service that installs Arch's packages and upgrades the system, with libalpm |
 | `crates/skyarch-polkit` | polkit's authentication agent, without a window: what is asked, and the talk with polkit's helper |
 | `crates/skyarch-settings` | skyarch's settings: networks, Bluetooth, sound, display and the rest, in GTK 4 |

@@ -1,0 +1,19 @@
+[package]
+name = "skyarch-pages"
+description = "Windows that ask one thing after the other, and the pages that the installer and the first start share, in GTK 4"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+homepage.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+gtk = { package = "gtk4", version = "0.11", features = ["v4_14"] }
+skyarch-hypr = { version = "0.0.1", path = "../skyarch-hypr" }
+skyarch-setup = { version = "0.0.1", path = "../skyarch-setup" }
+skyarch-system = { version = "0.0.1", path = "../skyarch-system" }
+skyarch-ui = { version = "0.0.1", path = "../skyarch-ui" }

@@ -3,6 +3,7 @@
 //! themselves are the shell's (`skyarch-shell`, `onboarding`): this has no GTK, so that it can be
 //! tested anywhere.
 //!
+//! - [`first_start`]: the window that makes the first account, where skyarch came on the computer's disk.
 //! - [`flow`]: the order of a window's pages, and going back.
 //! - [`first`]: *Set up skyarch*, at the first login: its pages, what of them is done, and when the
 //!   window opens by itself.
@@ -18,6 +19,7 @@
 mod bus;
 pub mod disclaimer;
 pub mod first;
+pub mod first_start;
 pub mod flow;
 pub mod install;
 pub mod install1;

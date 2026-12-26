@@ -50,6 +50,8 @@ pub struct NetworkList {
     heard: RefCell<Vec<Heard>>,
     following: RefCell<Option<Following>>,
     portal: gtk::Box,
+    /// Opens the network's own page.
+    open: gtk::Button,
     limited: gtk::Box,
     wifi: gtk::Box,
     on: Switch,
@@ -190,6 +192,7 @@ impl NetworkList {
             heard: RefCell::default(),
             following: RefCell::default(),
             portal,
+            open,
             limited,
             wifi,
             on,
@@ -214,6 +217,11 @@ impl NetworkList {
     }
 
     /// Whether any network is connected.
+    /// There is no browser yet to open a network's own page with: it has to wait for the desktop.
+    pub fn hide_browser(&self) {
+        self.open.set_visible(false);
+    }
+
     pub fn is_connected(&self) -> bool {
         let now = self.now.borrow();
         now.wired.iter().any(|wired| wired.link == Link::On)

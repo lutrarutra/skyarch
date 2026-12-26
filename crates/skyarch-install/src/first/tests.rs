@@ -276,13 +276,14 @@ fn the_window_hears_which_page_is_wrong_and_can_ask_again() {
     let listener = UnixListener::bind(&socket).unwrap();
     let made = Cell::new(0);
     std::thread::scope(|scope| {
+        type Change<'a> = &'a dyn Fn(&mut Answers);
         let asks = scope.spawn(|| {
-            let ask = |change: &dyn Fn(&mut Answers), password: &str| {
+            let ask = |change: Change, password: &str| {
                 let mut answers = answers("ada");
                 change(&mut answers);
                 text::send(&socket, &answers, password).unwrap()
             };
-            let wrong: [(&str, &dyn Fn(&mut Answers)); 10] = [
+            let wrong: [(&str, Change); 10] = [
                 ("locale", (&|a: &mut Answers| a.locale = "xx".into())),
                 ("locale", &|a: &mut Answers| {
                     a.keyboard.layout = "--help".into()

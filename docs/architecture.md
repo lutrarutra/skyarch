@@ -1021,6 +1021,7 @@ package made on one Mac runs on the next, and as fast.
 greetd starts skyarch's own login screen in a Hyprland of its own, as the user `greeter`. `skyarch-greeter` draws it on the
 wallpaper's sky (`crates/skyarch-wallpaper`), and gives the password to PAM through greetd. `skyarch-login` watches both and
 brings tuigreet, the text login, where they fail. [login.md](login.md) has how, and how to switch.
+Where skyarch came ready-made on the disk, a window for the first account comes before it ([first-start.md](first-start.md)).
 
 ## Default apps
 

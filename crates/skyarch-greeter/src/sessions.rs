@@ -16,14 +16,19 @@ pub struct Session {
     pub start: Start,
 }
 
+/// skyarch's desktop.
+pub fn desktop() -> Start {
+    Start {
+        command: vec![DESKTOP.into()],
+        environment: vec!["XDG_SESSION_TYPE=wayland".into()],
+    }
+}
+
 /// The usual one first.
 pub fn all(folder: &Path) -> Vec<Session> {
     let mut sessions = vec![Session {
         name: "skyarch".into(),
-        start: Start {
-            command: vec![DESKTOP.into()],
-            environment: vec!["XDG_SESSION_TYPE=wayland".into()],
-        },
+        start: desktop(),
     }];
     let files = std::fs::read_dir(folder).into_iter().flatten().flatten();
     let mut files: Vec<_> = files.map(|entry| entry.path()).collect();

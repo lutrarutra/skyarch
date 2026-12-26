@@ -42,7 +42,7 @@ with a message instead of a conflict.
 | Login screen | `/etc/greetd/skyarch.toml`, `/etc/pam.d/skyarch-login`, a drop-in for `greetd.service` | greetd with [skyarch's login screen](login.md), and tuigreet where that can't come up; the login password opens the keyring |
 | Text consoles in UTF-8 | a drop-in for `systemd-vconsole-setup.service` | also when the language is `C`, for the login screen's box |
 | Only critical messages of the kernel on the text consoles | `/usr/lib/sysctl.d/80-skyarch.conf` | the others were written over the login screen; the journal has them all |
-| Services that run | `80-skyarch.preset` | greetd, NetworkManager, bluetooth, power-profiles-daemon; applied once, when the package is first installed. PipeWire and the keyring switch themselves on |
+| Services that run | `80-skyarch.preset` | greetd, [the first start](first-start.md) (does nothing on an installed computer), NetworkManager, bluetooth, power-profiles-daemon; applied once, when the package is first installed. PipeWire and the keyring switch themselves on |
 | Terminal and its zsh, browser, default apps, dark, dead keys in GTK's apps | `/etc/xdg/kitty`, `/usr/share/skyarch/zsh`, `/etc/firefox/policies/policies.json`, `/usr/share` | each program's own system-wide settings; a user's come first |
 | Chromium's and Electron's accessibility flag | `/usr/share/user-tmpfiles.d` | copied into the home folder at login, where there is no such file |
 | The system's name | `/etc/os-release` → `/usr/share/skyarch/os-release` (tmpfiles) | `ID=skyarch`, `ID_LIKE=arch` |

@@ -1,6 +1,8 @@
 # What runs on a skyarch system from the start (skyarch-config). Arch's own preset is
 # "disable *". Undo one with systemctl disable: a preset is applied once, at the install.
 enable greetd.service
+# Only where the computer came with skyarch on its disk and nobody has an account yet.
+enable skyarch-first-start.service
 enable NetworkManager.service
 enable bluetooth.service
 enable power-profiles-daemon.service

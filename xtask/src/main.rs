@@ -117,8 +117,9 @@ enum Source {
 const SPEECH: &str = "skyarchd/speech";
 
 /// The crates that need GTK 4 to build, or cairo from it; the shell and the login screen gtk4-layer-shell too.
-const GTK_CRATES: [&str; 5] = [
+const GTK_CRATES: [&str; 6] = [
     "skyarch-ui",
+    "skyarch-pages",
     "skyarch-settings",
     "skyarch-shell",
     "skyarch-greeter",

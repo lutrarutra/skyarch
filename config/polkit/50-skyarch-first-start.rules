@@ -1,0 +1,21 @@
+// The first start of a computer that came with skyarch on its disk (docs/first-start.md): the window before the first
+// login may join a Wi-Fi network for the whole computer. Only while there is no account to log in with, and only for
+// who sits at the computer.
+polkit.addRule(function (action, subject) {
+    var allowed = [
+        "org.freedesktop.NetworkManager.network-control",
+        "org.freedesktop.NetworkManager.enable-disable-wifi",
+        "org.freedesktop.NetworkManager.settings.modify.system",
+        "org.freedesktop.NetworkManager.wifi.scan",
+    ];
+    if (subject.user !== "greeter" || !subject.local || !subject.active
+        || allowed.indexOf(action.id) === -1) {
+        return polkit.Result.NOT_HANDLED;
+    }
+    try {
+        polkit.spawn(["/usr/bin/test", "-e", "/etc/skyarch/first-start"]);
+    } catch (error) {
+        return polkit.Result.NOT_HANDLED;
+    }
+    return polkit.Result.YES;
+});

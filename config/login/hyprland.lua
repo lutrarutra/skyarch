@@ -41,6 +41,9 @@ hl.config({
     touchpad = { natural_scroll = true },
   },
   animations = { enabled = false },
+  -- The window of the first start fills the screen.
+  general = { gaps_in = 0, gaps_out = 0, border_size = 0 },
+  decoration = { blur = { enabled = false } },
   xwayland = { enabled = false },
   cursor = { inactive_timeout = 3 },
   misc = {
@@ -52,6 +55,9 @@ hl.config({
     disable_watchdog_warning = true,
   },
 })
+
+-- Its dialogs are rounded like its panel.
+hl.window_rule({ match = { float = true }, rounding = 14 })
 
 -- What this kind of computer needs (skyarch-hw-asahi, skyarch-hw-vmware). None on most.
 pcall(dofile, "/usr/share/skyarch/hypr/hardware.lua")

@@ -461,6 +461,19 @@ impl Answers {
             .find(|page| self.problem(*page).is_some())
     }
 
+    /// As the first start's service takes them ([`crate::first_start`]). None without a keyboard.
+    pub fn first_json(&self) -> Option<String> {
+        let keyboard = self.keyboard.as_ref()?;
+        let answers = json!({
+            "user": self.user,
+            "host": self.host,
+            "locale": self.locale,
+            "keyboard": { "layout": keyboard.layout, "variant": keyboard.variant },
+            "timezone": self.timezone,
+        });
+        Some(answers.to_string())
+    }
+
     /// As `Start` takes them; `typed` is the name of what is erased, by hand. None without a disk, a place on it or a
     /// keyboard.
     pub fn json(&self, typed: &str) -> Option<String> {
