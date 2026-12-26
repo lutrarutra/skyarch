@@ -10,11 +10,12 @@
 
 mod journal;
 mod kept;
+mod signals;
 mod terminal;
 
 use std::fs;
 use std::io::{self, Read as _, Write as _};
-use std::os::fd::{AsFd, AsRawFd, OwnedFd};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -27,6 +28,7 @@ use rustix::process::{Pid, PidfdFlags, Signal, kill_process_group, pidfd_open};
 
 use crate::journal::say;
 use crate::kept::{Kept, Now};
+use crate::signals::told;
 
 /// How the login screen is told apart from a text login that was chosen, on the kernel's command line.
 const TEXT: &str = "skyarch.login=text";
@@ -171,7 +173,7 @@ fn run(paths: &Paths) -> Result<Next, String> {
     if kernel.split_ascii_whitespace().any(|word| word == TEXT) {
         return Err(String::new());
     }
-    let signals = signals().map_err(|e| format!("Its signals can't be told: {e}"))?;
+    let signals = signals::listen().map_err(|e| format!("Its signals can't be told: {e}"))?;
     let now = Now {
         boot: fs::read_to_string(&paths.boot).map_or_else(|_| "?".into(), |id| id.trim().into()),
         version: kept::version(&[&paths.compositor, &paths.config, &paths.greeter]),
@@ -190,16 +192,16 @@ fn run(paths: &Paths) -> Result<Next, String> {
         let _ = fs::remove_file(paths.state.join(log));
     }
 
-    let mut end = show(paths, &signals, &mut kept);
+    let mut end = show(paths, signals, &mut kept);
     // Where the driver wasn't ready yet, a second later it is.
     if let End::Failed(why) = &end
-        && !told(&signals, SHUTDOWN)
+        && !told(signals, SHUTDOWN)
     {
         say(&format!("{why} It is started once more."));
         std::thread::sleep(Duration::from_secs(1));
-        end = show(paths, &signals, &mut kept);
+        end = show(paths, signals, &mut kept);
     }
-    if matches!(end, End::Failed(_) | End::Hung(_)) && told(&signals, SHUTDOWN) {
+    if matches!(end, End::Failed(_) | End::Hung(_)) && told(signals, SHUTDOWN) {
         end = End::Told;
     }
     match end {
@@ -221,14 +223,14 @@ fn run(paths: &Paths) -> Result<Next, String> {
 /// Turns this process into the script that started it: with `text` and why, into the text login.
 fn login(paths: &Paths, arguments: &[&str]) -> ExitCode {
     terminal::give_back();
-    let error = Command::new(&paths.text).args(arguments).exec();
+    let error = signals::turn_into(Command::new(&paths.text).args(arguments));
     say(&format!("{}: {error}", paths.text.display()));
     // The script is what started us, so this doesn't happen. greetd starts anew after it.
     ExitCode::FAILURE
 }
 
 /// One start of Hyprland and the greeter, to its end.
-fn show(paths: &Paths, signals: &OwnedFd, kept: &mut Kept) -> End {
+fn show(paths: &Paths, signals: BorrowedFd, kept: &mut Kept) -> End {
     let mut both = match Both::start(paths) {
         Ok(both) => both,
         Err(e) => return End::Failed(e),
@@ -321,7 +323,7 @@ impl Both {
         }
     }
 
-    fn watch(&mut self, paths: &Paths, signals: &OwnedFd, kept: &mut Kept) -> End {
+    fn watch(&mut self, paths: &Paths, signals: BorrowedFd, kept: &mut Kept) -> End {
         let failed = |why: &str| End::Failed(why.to_owned());
         let handle = |child: &Child| {
             let pid = Pid::from_child(child);
@@ -348,7 +350,7 @@ impl Both {
                 });
             };
             let mut fds = [
-                PollFd::new(signals, PollFlags::IN),
+                PollFd::new(&signals, PollFlags::IN),
                 PollFd::new(&words, PollFlags::IN),
                 PollFd::new(&greeter, PollFlags::IN),
                 PollFd::new(&compositor, PollFlags::IN),
@@ -477,33 +479,4 @@ fn screen(folder: &Path) -> bool {
         }
         std::thread::sleep(Duration::from_millis(50));
     }
-}
-
-/// The signals that end us, to be waited for with the rest. Programs we start get them as usual.
-#[allow(unsafe_code)]
-fn signals() -> io::Result<OwnedFd> {
-    use std::os::fd::FromRawFd;
-    // SAFETY: plain calls into the C library with a set of its own making; the descriptor is new and ours.
-    unsafe {
-        let mut set = std::mem::zeroed();
-        libc::sigemptyset(&mut set);
-        for signal in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
-            libc::sigaddset(&mut set, signal);
-        }
-        if libc::sigprocmask(libc::SIG_BLOCK, &set, std::ptr::null_mut()) != 0 {
-            return Err(io::Error::last_os_error());
-        }
-        let fd = libc::signalfd(-1, &set, libc::SFD_CLOEXEC);
-        if fd < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(OwnedFd::from_raw_fd(fd))
-    }
-}
-
-/// Whether one of them comes within `wait`. It stays there to be found again.
-fn told(signals: &OwnedFd, wait: Duration) -> bool {
-    let mut fds = [PollFd::new(signals, PollFlags::IN)];
-    let wait = Timespec::try_from(wait).ok();
-    matches!(poll(&mut fds, wait.as_ref()), Ok(n) if n > 0)
 }

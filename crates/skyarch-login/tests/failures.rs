@@ -46,12 +46,17 @@ impl Stage {
     }
 
     fn script(&self, name: &str, text: &str) {
+        let started = self.folder.join("started");
+        let started = started.display();
+        // A greeter draws nothing before its Hyprland is there. Without this it might be over before that one's first line.
+        let wait = if name == "greeter" {
+            format!("until grep -q \"^compositor .* $PPID$\" \"{started}\"; do sleep 0.01; done\n")
+        } else {
+            String::new()
+        };
         self.write(
             name,
-            &format!(
-                "#!/bin/sh\necho {name} $$ >> \"{}/started\"\n{text}\n",
-                self.folder.display()
-            ),
+            &format!("#!/bin/sh\necho {name} $$ $PPID >> \"{started}\"\n{wait}{text}\n"),
         );
         let mode = fs::Permissions::from_mode(0o755);
         fs::set_permissions(self.folder.join(name), mode).unwrap();
@@ -118,6 +123,8 @@ impl Stage {
                 .args(["-9", id])
                 .stderr(Stdio::null())
                 .status();
+            // Killed isn't gone yet: whoever inherited it has to notice.
+            wait_for(|| !Path::new("/proc").join(id).exists());
         }
     }
 
@@ -360,8 +367,9 @@ fn the_computer_shuts_down() {
         "echo shown; while echo alive; do sleep 0.1; done",
     );
     for _ in 0..3 {
-        let mut child = stage.start();
+        // Counted before the start: on a busy computer the greeter is there before the next line is.
         let before = stage.count("greeter");
+        let mut child = stage.start();
         wait_for(|| stage.count("greeter") > before);
         Command::new("kill")
             .arg(child.id().to_string())
@@ -374,6 +382,32 @@ fn the_computer_shuts_down() {
     // That was no failure.
     stage.script("greeter", "echo shown; echo session; exec sleep 60");
     assert_eq!(stage.run(), None);
+}
+
+/// They are asked to end before they are killed, and a computer that shuts down asks the text login.
+#[test]
+fn all_of_them_hear_that_they_should_end() {
+    let stage = Stage::new("hears");
+    let hears = "grep -E 'Sig(Blk|Ign)' /proc/self/status >> \"${0%/*}/signals\"";
+    stage.script("compositor", &format!("{hears}; {LIVES}"));
+    stage.script(
+        "greeter",
+        &format!("{hears}; sleep 0.2; echo shown; echo text; exec sleep 60"),
+    );
+    stage.script("text", &format!("{hears}; echo > \"${{0%/*}}/why\""));
+    assert_eq!(stage.run().as_deref(), Some(""));
+    let signals = fs::read_to_string(stage.folder.join("signals")).unwrap();
+    let (mut masks, mut deaf) = (0, String::new());
+    for line in signals.lines() {
+        let (name, mask) = line.split_once(':').unwrap();
+        // Bit by bit from the signal 1: SIGHUP, SIGINT and SIGTERM.
+        let mask = u64::from_str_radix(mask.trim(), 16).unwrap();
+        if mask & (1 | 1 << 1 | 1 << 14) != 0 {
+            deaf.push_str(&format!("{name} {mask:x} "));
+        }
+        masks += 1;
+    }
+    assert_eq!((masks, deaf.as_str()), (6, ""));
 }
 
 #[test]
