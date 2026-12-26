@@ -6,8 +6,13 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
+use crate::space::{Place, Room};
+use crate::table::Table;
+
 /// Less than this doesn't hold a system with one local model.
 pub const SMALLEST: u64 = 24 << 30;
+
+pub const MIB: u64 = 1 << 20;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Disk {
@@ -27,6 +32,12 @@ pub struct Disk {
     pub fs: String,
     pub label: String,
     pub partitions: Vec<Partition>,
+    /// The largest free stretch, and whether skyarch can go there (`space.rs`).
+    pub free: Room,
+    /// Stands for the list of partitions as it was read, to tell whether it is still the one shown.
+    pub layout: String,
+    #[serde(skip)]
+    pub table: Option<Table>,
     /// Logical sector size, for the partition table.
     #[serde(skip)]
     pub sector: u64,
@@ -41,6 +52,26 @@ pub struct Partition {
     pub size: u64,
     pub fs: String,
     pub label: String,
+    /// What it is for (`space.rs`): `windows`, `start`, `reserved`, `repair`, `locked`, `linux`, `swap`, `files`,
+    /// `empty`, `set`, `other` or `unfinished`. Empty when the drive's table can't be used.
+    pub what: &'static str,
+    /// Whether skyarch can go in its place.
+    pub room: Room,
+    #[serde(skip)]
+    pub number: u32,
+    /// In bytes.
+    #[serde(skip)]
+    pub start: u64,
+}
+
+impl Disk {
+    /// The partition that was chosen, if one was.
+    pub fn partition(&self, place: &Place) -> Option<&Partition> {
+        let Place::Partition(name) = place else {
+            return None;
+        };
+        self.partitions.iter().find(|part| part.name == *name)
+    }
 }
 
 /// Where the facts are read: the running system, or a made-up one in tests.
@@ -116,8 +147,15 @@ fn read(name: &str, dir: &Path, from: &Sources) -> Option<Disk> {
         let device = text(&path.join("dev"));
         let udev = properties(from.udev_data, &device);
         let get = |key: &str| udev.get(key).cloned().unwrap_or_default();
+        let (start, size) = extent(&path).unwrap_or_default();
         partitions.push(Partition {
-            size: number(&path.join("size")).unwrap_or(0) * 512,
+            start,
+            size,
+            number: number(&path.join("partition"))
+                .and_then(|n| n.try_into().ok())
+                .unwrap_or(0),
+            what: "",
+            room: Room::default(),
             fs: get("ID_FS_TYPE"),
             label: get("ID_FS_LABEL"),
             name: part.clone(),
@@ -166,9 +204,20 @@ fn read(name: &str, dir: &Path, from: &Sources) -> Option<Disk> {
         fs,
         label,
         partitions,
+        free: Room::default(),
+        layout: String::new(),
+        table: None,
         sector: number(&dir.join("queue/logical_block_size")).unwrap_or(512),
         name: name.into(),
     })
+}
+
+/// Where a partition begins and how long it is, in bytes. sysfs counts in 512, whatever the drive has.
+pub fn extent(dir: &Path) -> Option<(u64, u64)> {
+    Some((
+        number(&dir.join("start"))? * 512,
+        number(&dir.join("size"))? * 512,
+    ))
 }
 
 /// Whether it is skyarch's own medium, by the label iso/profiledef.sh gives it. When the system was
@@ -392,6 +441,7 @@ mod tests {
 
         fn part(&self, disk: &str, name: &str, dev: &str) {
             self.put(&format!("block/{disk}/{name}/partition"), "1");
+            self.put(&format!("block/{disk}/{name}/start"), "2048");
             self.put(&format!("block/{disk}/{name}/size"), "2048");
             self.put(&format!("block/{disk}/{name}/dev"), dev);
         }

@@ -14,7 +14,7 @@ use crate::answers::{Answers, Error};
 use crate::disks::{self, Disk, Sources};
 use crate::job::{self, Progress, Reporter, Stage};
 use crate::keys::Pretended;
-use crate::{Backend, password, pretend};
+use crate::{Backend, password, pretend, space};
 
 const NAME: &str = "ai.skyarch.Install1";
 const PATH: &str = "/ai/skyarch/Install1";
@@ -72,8 +72,10 @@ impl Install1 {
             Backend::Real => {
                 // Said with the disks, the first thing the window asks for.
                 installs_on(std::env::consts::ARCH)?;
-                disks::list(&Sources::system())
-                    .map_err(|e| Error::Disk(format!("The disks can't be read: {e}")))
+                let mut disks = disks::list(&Sources::system())
+                    .map_err(|e| Error::Disk(format!("The disks can't be read: {e}")))?;
+                space::look(&mut disks);
+                Ok(disks)
             }
             Backend::Pretend { .. } => Ok(pretend::disks()),
         }
@@ -99,7 +101,7 @@ impl Install1 {
         serde_json::to_string(&self.list()?).map_err(|e| Error::Disk(e.to_string()))
     }
 
-    /// Asks for Super+Y to be held (`State` is `confirm`), then erases the disk and installs.
+    /// Asks for Super+Y to be held (`State` is `confirm`), then installs: on the disk, erased, or beside what is on it.
     /// `secrets` is the reading end of a pipe with the passwords.
     async fn start(
         &self,
@@ -267,7 +269,7 @@ fn network(state: u32) -> Result<&'static str, Error> {
         // block that page and nothing else.
         _ => Ok(
             "The internet may not be reachable from this network. Without it the install fails after \
-             the disk is erased",
+             the disk was written to",
         ),
     }
 }
@@ -437,6 +439,7 @@ mod tests {
         let asked: serde_json::Value = asked.unwrap();
         let expected = serde_json::json!({
             "disk": "nvme0n1", "model": "Made-up SSD 990", "size": 2_000_398_934_016_u64,
+            "place": "disk", "room": 2_000_398_934_016_u64,
             "user": "ada", "host": "skyarch", "encrypted": false,
             // No bus between the two here to say who called.
             "by": "",

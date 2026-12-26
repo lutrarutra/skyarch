@@ -22,7 +22,7 @@ hand is in a package, or in the installer. All PKGBUILDs are in `packaging/arch/
 | `skyarch-hw-asahi` | `skyarch-hw-asahi/` | only for an Apple Silicon Mac ([reports/apple-silicon.md](reports/apple-silicon.md)). |
 | `skyarch-plymouth` | `skyarch-plymouth/` | the start-up picture ([start-picture.md](start-picture.md)). The installer adds it to new PCs; nothing depends on it, and there is none for Macs |
 | `skyarch-keyring` | `skyarch-keyring/` | the key that published packages are signed with ([release.md](release.md)). |
-| `skyarch-installer` | `skyarch-installer/` | only for the live medium: `skyarch-installd`, which erases a disk and installs. A PKGBUILD of its own, so building the desktop never brings it along |
+| `skyarch-installer` | `skyarch-installer/` | only for the live medium: `skyarch-installd`, which installs on a disk, erased or next to what is on it. A PKGBUILD of its own, so building the desktop never brings it along |
 
 The kitty, Firefox, dark-mode and default-app settings moved from `skyarch-git` to `skyarch-config`: they are
 opinions about the whole system, and someone who tries the agent on their own Hyprland shouldn't get
@@ -177,12 +177,14 @@ The window, with the disclaimer that comes before the first question, and its an
    `InaccessiblePaths=` does it): `archinstall` mounts every btrfs partition it finds when it starts, for writing,
    which would damage a system hibernated on another disk. Then the chosen disk's old signatures are cleared;
 4. has `archinstall` lay out the disk (1 GiB boot, the rest btrfs with `@`, `@home`, `@log`, `@pkg`, in LUKS
-   if asked), install the base and `skyarch-desktop`, create the user, and set up systemd-boot, zram and the
+   if asked; next to another system the partitions are there already, below), install the base and `skyarch-desktop`, create the user, and set up systemd-boot, zram and the
    language;
 5. checks that the new system is there: package, user and password, `fstab`, boot entry, initramfs;
 6. copies the networks and the keyboard layout, names the boot entry, and unmounts and closes the disk. The last also
    after a failure, once `archinstall` and everything it started has ended. When the service itself is stopped or crashes,
    the mounts go with it, and `ExecStopPost=` has machined end `archinstall`'s container and closes the encryption, if the disk is still the same one.
+
+**Next to another system** (`space.rs`, `table.rs`, `others.rs`) it is the same but for steps 3 and 4: [below](#next-to-another-system).
 
 It does all this only on the medium: what wipes, installs or unmounts needs proof of being there (`medium.rs`:
 archiso's `/run/archiso`), so neither a test nor a service started by mistake can touch an installed system.
@@ -195,6 +197,79 @@ disks: `cargo run -p skyarch-install -- --pretend`.
 
 Logs on the medium: `journalctl -u skyarch-installd`, and `/var/log/archinstall`, which is also copied to the
 new system.
+
+## Next to another system
+
+The person chooses one of three on the page of the disk: the whole disk, its free space, or one partition, which is erased. **The
+last two are one way underneath:** the place of the partition is a free stretch once its line is gone from the disk's table, and our
+two partitions are made inside it. skyarch never shrinks, moves or formats anything else; the person makes the room before:
+
+- **In Windows:** right-click Start, *Disk Management*, right-click C:, *Shrink Volume*, at least 24576 MB. Then restart with
+  *Restart*, not *Shut down*, which with fast startup leaves Windows' file systems half open.
+- **In a Linux:** its own partition program, such as GParted.
+
+**What is offered.** The disk has to have a GPT that is sound (`sfdisk` has nothing against it, and the kernel sees the same partitions),
+two free lines in it, and one free stretch of 24 GiB. Of the partitions, never: a start partition (ESP), Windows' reserved, repair and
+own one, one locked with BitLocker, one of an LVM or RAID set, one of a kind we don't know, one that is too small. Windows' own is known by the folder
+`Windows` in it (`ntfs.rs` reads the names in the top folder, and nothing is ever mounted for it); an NTFS that can't be read isn't offered either. The
+page says why, in a sentence. A disk that is in use, also one with swap, LVM or RAID in use, isn't offered at all.
+
+**What is made:** 1 GiB to start from (FAT, an ESP) and the rest as on a whole disk, with the same encryption. The start partition is our own
+and not Windows':
+
+- Windows' has 100 MB as a rule, and our kernel with its initramfs doesn't fit in it.
+- Windows' stays as it is, to the byte, and so does the way it starts.
+- To take skyarch away again, those two partitions are deleted, and nothing has to be picked out of Windows'. (Windows' Disk Management can't delete
+  a start partition: `diskpart`, `select partition`, `delete partition override`.)
+
+UEFI allows several on a disk. Firmware that only looks at the first, or forgets what it was told, starts Windows as before; then skyarch is
+chosen in the computer's own start menu.
+
+**How the table is written.** `sfdisk` makes the new table on a copy of the disk's first and last sectors, in a file. From it we
+write the copy at the end first, and then the main one in a single write; each is on the disk before the next begins. So whenever it is cut off, the list
+of partitions is the old or the new one. (`sfdisk` itself writes the entries before the header that has their sum: cut off in
+between, Linux sees no partitions until it is repaired.) Before that the table is saved to `/run/skyarch-install/partitions-before.txt`, and to
+`partitions-before.txt` on our start partition (`/boot`), and compared with what the person was shown; if it is another by now, nothing is written.
+
+**A try that was cut off** leaves partitions named `skyarch start (not finished)` and `skyarch system (not finished)`. They count as free space
+only if there is exactly one of each, side by side, of our kinds and sizes, and the UUID of one follows from the other's. The last step of an install
+gives them their final names, and then they are a system like any other.
+
+**`archinstall`** (4.5) is told of both with `"status": "existing"` and `"wipe": false`. Then it formats nothing
+(`lib/disk/filesystem.py`), and opens and mounts them. But:
+
+- It still has libparted write the table again (`lib/disk/device_handler.py`, `partition`: `disk.commit()`). That writes the same bytes, but for the
+  old kind of table in the disk's first sector, which we put back.
+- It mounts every btrfs that `lsblk` lists, for writing (`get_btrfs_info`). So a stand-in for `lsblk` leaves out the others' partitions (`shown.rs`),
+  and they are covered like the other disks.
+- It writes `PARTUUID=None` for a partition it didn't make (`lib/installer.py`, `_get_kernel_params_partition`). We put the right one there.
+
+**The start menu.** systemd-boot (263) finds Windows only on the partition it is on itself, and its `efi-next-boot` entries can't point to
+another one either. So the other systems that the firmware knows on this disk, and Windows in any case, get an entry with our own kernel and
+`skyarch.start=…`. A hook in the initramfs (`config/installer/start/`) then has the firmware start that system next, once, and restarts:
+two short starts instead of one, before any passphrase. Windows is started by the firmware as ever, so its BitLocker key, which is bound to
+that, isn't asked for because of the menu.
+
+- **A Windows update may put Windows first again.** Nothing is lost: choose skyarch in the computer's start menu, or put `Linux Boot Manager` first
+  in its settings (`efibootmgr -o` does it from skyarch).
+- **Secure Boot has to be off** for skyarch. Windows may ask for its BitLocker recovery key once because of that. The window says so before
+  anything is changed, where Windows is there and stays.
+- `systemd.gpt_auto=0` is on the kernel's line: systemd would otherwise use another Linux's swap partition, in which it may be asleep.
+
+**Tests.** `cargo test -p skyarch-install` goes through all this on drives in files, laid out as Windows and as a Linux do it, with sectors of 512 and 4096 bytes.
+It is cut off after each write and in the middle of one, and tried again; the sums of all that isn't ours, the lines of the table and the first
+sector are compared each time. Taking skyarch away again gives the old table to the byte.
+
+What only a computer shows is in `dev/iso/beside.py`, for a virtual one, with `trial.py` and `disks.sh` beside it. It hasn't run yet:
+
+```sh
+dev/iso/beside.py ISO OUT windows --cut       # free space next to Windows; the power goes in the middle of a first try
+dev/iso/beside.py ISO OUT data --encrypt      # in place of the partition "Data", encrypted
+dev/iso/beside.py ISO OUT linux               # free space next to a Linux
+```
+
+It needs KVM, about 20 GB for the drive's file, and a `systemd-bootx64.efi` (Ubuntu: `systemd-boot-efi`; elsewhere `--loader FILE`). Its Windows isn't
+one: whether a real one with BitLocker starts without asking for the key has to be tried on a real computer.
 
 ## Trials
 

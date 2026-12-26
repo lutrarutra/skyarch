@@ -17,29 +17,55 @@ use serde_json::{Value, json};
 use zeroize::Zeroizing;
 
 use crate::answers::Answers;
-use crate::disks::{self, Disk};
+use crate::disks::{self, Disk, MIB};
 use crate::job::{Reporter, Stage};
 use crate::medium::Medium;
-use crate::{container, finish};
+use crate::space::{self, BOOT, Made, SUBVOLUMES};
+use crate::{container, finish, shown};
 
 const PROGRAM: &str = "/usr/bin/archinstall";
-
-const MIB: u64 = 1 << 20;
-const BOOT: u64 = 1024 * MIB;
 
 /// The configuration, without any secret.
 ///
 /// The disk gets a boot partition and one btrfs partition with the subvolumes `archinstall` itself
 /// proposes, inside LUKS if asked. Everything else a skyarch system has comes with the package
 /// skyarch-desktop.
-pub fn config(answers: &Answers, disk: &Disk, keymap: &str, vmware: bool) -> Value {
+///
+/// Beside others the partitions are `made` already, with their file systems, and `archinstall` is told that they
+/// exist (`existing`): it opens and mounts them, and formats nothing (4.5, lib/disk/filesystem.py). It writes the
+/// drive's list again all the same, as it read it (`DeviceHandler.partition`: `disk.commit()`).
+pub fn config(
+    answers: &Answers,
+    disk: &Disk,
+    made: Option<&Made>,
+    keymap: &str,
+    vmware: bool,
+) -> Value {
     let size = |bytes: u64| {
         json!({"value": bytes, "unit": "B",
                "sector_size": {"value": disk.sector, "unit": "B"}})
     };
-    let root_start = MIB + BOOT;
-    // The last MiB is the backup partition table's.
-    let root_size = (disk.size / MIB - 1) * MIB - root_start;
+    // The last MiB of a whole drive is the backup partition table's.
+    let whole = (disk.size / MIB - 1) * MIB;
+    let (status, boot, root) = match made {
+        None => (
+            "create",
+            (MIB, BOOT, None),
+            (MIB + BOOT, whole - MIB - BOOT, None),
+        ),
+        Some(made) => {
+            let of = |entry: &crate::table::Entry| {
+                let name = space::part_name(&disk.name, entry.number);
+                (
+                    entry.start * made.sector(),
+                    entry.size * made.sector(),
+                    Some(disks::node(&name)),
+                )
+            };
+            ("existing", of(&made.boot), of(&made.root))
+        }
+    };
+    let subvolumes = SUBVOLUMES.map(|(name, at)| json!({"name": name, "mountpoint": at}));
     // archinstall uses these ids only to find the partitions again within this file.
     const BOOT_ID: &str = "8d0c7f0e-6f0b-4b52-9d6e-6b2f0a4c1d01";
     const ROOT_ID: &str = "8d0c7f0e-6f0b-4b52-9d6e-6b2f0a4c1d02";
@@ -48,25 +74,19 @@ pub fn config(answers: &Answers, disk: &Disk, keymap: &str, vmware: bool) -> Val
         "config_type": "default_layout",
         "device_modifications": [{
             "device": disks::node(&disk.name),
-            "wipe": true,
+            "wipe": made.is_none(),
             "partitions": [
                 {
-                    "obj_id": BOOT_ID, "status": "create", "type": "primary",
-                    "start": size(MIB), "size": size(BOOT),
+                    "obj_id": BOOT_ID, "status": status, "type": "primary",
+                    "start": size(boot.0), "size": size(boot.1),
                     "fs_type": "fat32", "mountpoint": "/boot", "mount_options": [],
-                    "flags": ["boot", "esp"], "btrfs": [], "dev_path": null,
+                    "flags": ["boot", "esp"], "btrfs": [], "dev_path": boot.2,
                 },
                 {
-                    "obj_id": ROOT_ID, "status": "create", "type": "primary",
-                    "start": size(root_start), "size": size(root_size),
+                    "obj_id": ROOT_ID, "status": status, "type": "primary",
+                    "start": size(root.0), "size": size(root.1),
                     "fs_type": "btrfs", "mountpoint": null, "mount_options": ["compress=zstd"],
-                    "flags": [], "dev_path": null,
-                    "btrfs": [
-                        {"name": "@", "mountpoint": "/"},
-                        {"name": "@home", "mountpoint": "/home"},
-                        {"name": "@log", "mountpoint": "/var/log"},
-                        {"name": "@pkg", "mountpoint": "/var/cache/pacman/pkg"},
-                    ],
+                    "flags": [], "dev_path": root.2, "btrfs": subvolumes,
                 },
             ],
         }],
@@ -199,23 +219,26 @@ fn processes_of_the_service(groups: &str) -> Option<PathBuf> {
     ours.then(|| Path::new("/sys/fs/cgroup").join(group).join("cgroup.procs"))
 }
 
+/// The keys of an encrypted partition that is replaced go before it does.
+pub fn forget_keys(_: Medium, name: &str, fs: &str) {
+    if fs == "crypto_LUKS" {
+        // One with a damaged header has no keys left to erase.
+        let mut erase = Command::new("cryptsetup");
+        if let Err(e) = finish::run(erase.args(["--batch-mode", "erase"]).arg(disks::node(name))) {
+            eprintln!("{name}: {e}");
+        }
+    }
+}
+
 /// Clears what the disk is known by, before `archinstall` looks at it: it would mount an old btrfs
 /// partition, and one that can't be mounted would end the install. The keys of an encrypted one go
 /// first, as `archinstall` does it with those it finds.
-pub fn clear(_: Medium, disk: &Disk) -> Result<(), String> {
+pub fn clear(medium: Medium, disk: &Disk) -> Result<(), String> {
     let whole = (&disk.name, &disk.fs);
     let parts = disk.partitions.iter().map(|part| (&part.name, &part.fs));
     let all: Vec<_> = parts.chain([whole]).collect();
     for (name, fs) in &all {
-        if *fs == "crypto_LUKS" {
-            // One with a damaged header has no keys left to erase.
-            let mut erase = Command::new("cryptsetup");
-            if let Err(e) =
-                finish::run(erase.args(["--batch-mode", "erase"]).arg(disks::node(name)))
-            {
-                eprintln!("{name}: {e}");
-            }
-        }
+        forget_keys(medium, name, fs);
     }
     // The partitions, and last the table that names them.
     let mut wipe = Command::new("wipefs");
@@ -243,15 +266,24 @@ fn stage(line: &str) -> Option<Stage> {
 
 /// Runs it to the end. Its exit status says little (0 also when it did nothing), so the caller
 /// checks the result. The credentials are wiped as soon as it has them.
+///
+/// `hide` are the names of the partitions it must not see, and the folder with what hides them (`shown.rs`).
 pub fn run(
     medium: Medium,
     config: &Path,
+    hide: Option<(&Path, &[String])>,
     credentials: Zeroizing<Vec<u8>>,
     reporter: &Reporter,
 ) -> Result<(), String> {
     let failed = |e: std::io::Error| format!("archinstall: {e}");
     let (output, into) = std::io::pipe().map_err(failed)?;
-    let child = Command::new(PROGRAM)
+    let mut command = Command::new(PROGRAM);
+    if let Some((folder, names)) = hide {
+        command
+            .env("PATH", format!("{}:/usr/bin", folder.display()))
+            .env(shown::HIDDEN, names.join(" "));
+    }
+    let child = command
         .arg("--config")
         .arg(config)
         // Its standard input, a pipe: read once, and nobody can read it again.
@@ -416,7 +448,7 @@ mod tests {
         for size in [24 << 30, (500 << 30) + 512 * 77, 2_000_398_934_016] {
             let mut disk = disk();
             disk.size = size;
-            let config = config(&answers(), &disk, "de", false);
+            let config = config(&answers(), &disk, None, "de", false);
             let device = &config["disk_config"]["device_modifications"][0];
             assert_eq!(device["device"], "/dev/nvme0n1");
             let mut end = MIB;
@@ -431,9 +463,46 @@ mod tests {
         }
     }
 
+    /// Nothing is created or wiped, and only our two partitions are named.
+    #[test]
+    fn beside_others_the_partitions_are_there_already() {
+        let made = space::tests::made();
+        let beside = config(&answers(), &disk(), Some(&made), "de", false);
+        let device = &beside["disk_config"]["device_modifications"][0];
+        assert_eq!(device["wipe"], false);
+        let parts = device["partitions"].as_array().unwrap();
+        assert_eq!(parts.len(), 2);
+        for (part, (node, entry)) in parts.iter().zip([
+            ("/dev/nvme0n1p5", &made.boot),
+            ("/dev/nvme0n1p6", &made.root),
+        ]) {
+            assert_eq!(part["status"], "existing");
+            assert_eq!(part["dev_path"], node);
+            assert_eq!(bytes(&part["start"]), entry.start * 512);
+            assert_eq!(bytes(&part["size"]), entry.size * 512);
+        }
+        // The rest is what a whole drive gets, encryption too.
+        let whole = config(&answers(), &disk(), None, "de", false);
+        assert_eq!(
+            whole["disk_config"]["device_modifications"][0]["wipe"],
+            true
+        );
+        for key in ["disk_encryption", "config_type"] {
+            assert_eq!(beside["disk_config"][key], whole["disk_config"][key]);
+        }
+        let part = &whole["disk_config"]["device_modifications"][0]["partitions"][1];
+        assert_eq!(
+            (&part["btrfs"], &part["status"]),
+            (&parts[1]["btrfs"], &json!("create"))
+        );
+        for key in ["packages", "bootloader_config", "kernels", "swap"] {
+            assert_eq!(beside[key], whole[key]);
+        }
+    }
+
     #[test]
     fn no_secret_is_in_the_configuration() {
-        let config = config(&answers(), &disk(), "de-latin1", false).to_string();
+        let config = config(&answers(), &disk(), None, "de-latin1", false).to_string();
         for word in ["password", "passphrase", "ada", "creds"] {
             assert!(!config.contains(word), "{word}");
         }
@@ -454,7 +523,7 @@ mod tests {
         ] {
             let mut answers = answers();
             answers.locale = locale.into();
-            let config = &config(&answers, &disk(), "us", false)["locale_config"];
+            let config = &config(&answers, &disk(), None, "us", false)["locale_config"];
             assert_eq!(config["sys_enc"], "UTF-8");
             let name = config["sys_lang"].as_str().unwrap();
             let (name, modifier) = match name.split_once('@') {
@@ -474,7 +543,7 @@ mod tests {
 
     #[test]
     fn encryption_covers_the_system_partition_only() {
-        let on = config(&answers(), &disk(), "us", false);
+        let on = config(&answers(), &disk(), None, "us", false);
         let parts = &on["disk_config"]["device_modifications"][0]["partitions"];
         let encrypted = &on["disk_config"]["disk_encryption"]["partitions"];
         assert_eq!(encrypted, &json!([parts[1]["obj_id"]]));
@@ -485,7 +554,7 @@ mod tests {
 
         let mut open = answers();
         open.encrypt = false;
-        let off = config(&open, &disk(), "us", false);
+        let off = config(&open, &disk(), None, "us", false);
         assert!(off["disk_config"].get("disk_encryption").is_none());
         let creds = credentials(&open, "$y$x", "left over").unwrap();
         assert!(!String::from_utf8_lossy(&creds).contains("left over"));
@@ -595,7 +664,7 @@ mod tests {
     #[test]
     fn vmware_gets_its_package() {
         let has = |vmware| {
-            config(&answers(), &disk(), "us", vmware)["packages"]
+            config(&answers(), &disk(), None, "us", vmware)["packages"]
                 .as_array()
                 .unwrap()
                 .contains(&json!("skyarch-hw-vmware"))

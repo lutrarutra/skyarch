@@ -13,7 +13,8 @@ use crate::answers::{Answers, Keyboard};
 use crate::disks::{self, Disk, Sources};
 use crate::medium::Medium;
 use crate::password::{self, Secrets};
-use crate::{Backend, archinstall, bus, device, finish, keys, pretend};
+use crate::space::{self, Place};
+use crate::{Backend, archinstall, bus, device, finish, keys, pretend, shown};
 
 /// `archinstall`'s own mount point.
 pub const TARGET: &str = "/mnt";
@@ -72,6 +73,9 @@ pub struct Confirm {
     pub disk: String,
     pub model: String,
     pub size: u64,
+    /// Where on the disk, and how large that is.
+    pub place: Place,
+    pub room: u64,
     /// The login name of the account that is made.
     pub user: String,
     /// The computer's name.
@@ -226,6 +230,12 @@ impl Reporter {
             disk: disk.name.clone(),
             model: disk.model.clone(),
             size: disk.size,
+            place: answers.place.clone(),
+            room: match &answers.place {
+                Place::Disk => disk.size,
+                Place::Free => disk.free.size,
+                place => disk.partition(place).map_or(0, |part| part.size),
+            },
             user: answers.user.clone(),
             host: answers.host.clone(),
             encrypted: answers.encrypt,
@@ -350,8 +360,6 @@ fn install(
     // The service's own folder in /run, readable by root only.
     let run = runtime_directory()?;
     let config = run.join("archinstall.json");
-    let content = archinstall::config(answers, disk, &keymap, in_vmware());
-    fs::write(&config, content.to_string()).map_err(|e| format!("{}: {e}", config.display()))?;
 
     // archinstall touches every disk it can open, so it can open this one only.
     device::own_mounts().map_err(|e| format!("Keeping the other disks out of it: {e}"))?;
@@ -360,21 +368,46 @@ fn install(
     // The waiting took a while: is it still the disk that was confirmed? From here to the end no
     // other can take its name, though archinstall only gets the name.
     let held = device::hold(disk)?;
-    let now = disks::list(&Sources::system()).map_err(|e| format!("Reading the disks: {e}"))?;
+    let mut now = disks::list(&Sources::system()).map_err(|e| format!("Reading the disks: {e}"))?;
+    space::look(&mut now);
     if !now.contains(disk) {
         return Err(format!("{} changed since you chose it", disk.name).into());
     }
     let credentials = archinstall::credentials(answers, &hash, &passphrase)?;
-    drop((hash, passphrase));
+    drop(hash);
+    // Beside others the encryption is made here.
+    let passphrase = (answers.encrypt && answers.place != Place::Disk).then_some(passphrase);
     // For ExecStopPost=, if the service ends before the install does.
     finish::note(&run, disk).map_err(|e| format!("{}: {e}", run.display()))?;
     reporter.commit()?;
 
     // Caught here too, so that the disk is released after a panic as after any failure.
     let outcome = caught(|| {
-        archinstall::clear(medium, disk)?;
-        archinstall::run(medium, &config, credentials, reporter)?;
-        Ok(finish::finish(answers, disk, reporter)?)
+        let made = if answers.place == Place::Disk {
+            archinstall::clear(medium, disk)?;
+            None
+        } else {
+            if let Some(part) = disk.partition(&answers.place) {
+                archinstall::forget_keys(medium, &part.name, &part.fs);
+            }
+            let made = space::make(disk, &answers.place, &run)?;
+            device::cover_parts(&made.others)?;
+            space::format(disk, &made, passphrase.as_ref().map(|p| p.as_str()), &run)?;
+            Some(made)
+        };
+        drop(passphrase);
+        let content = archinstall::config(answers, disk, made.as_ref(), &keymap, in_vmware());
+        fs::write(&config, content.to_string())
+            .map_err(|e| format!("{}: {e}", config.display()))?;
+        let folder = shown::stand_in(&run).map_err(|e| format!("{}: {e}", run.display()))?;
+        // None on a whole disk: there is nothing of others there.
+        let hide = made.as_ref().map(|made| (&*folder, &*made.others));
+        archinstall::run(medium, &config, hide, credentials, reporter)?;
+        finish::finish(answers, disk, made.as_ref(), reporter)?;
+        if let Some(made) = &made {
+            space::finished(disk, made, &run)?;
+        }
+        Ok(())
     });
     // Also after a failure, so that the disk can be chosen again. Not being able to is no failure of
     // the install: something may still have a file open there, and the restart unmounts it too.

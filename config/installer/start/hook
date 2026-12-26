@@ -1,0 +1,51 @@
+#!/usr/bin/ash
+# Starts another system of this computer, chosen in skyarch's start menu: tells the firmware to start it next,
+# this once, and restarts. The firmware starts it as it always did, so Windows doesn't ask for its BitLocker key.
+# The menu's entry says which with skyarch.start=<partition's PARTUUID>:</its/start/file.efi>.
+
+run_hook() {
+    local word='' where='' number=''
+    # shellcheck disable=SC2013 # words are what it is about
+    for word in $(cat /proc/cmdline); do
+        case $word in skyarch.start=*) where=${word#*=} ;; esac
+    done
+    [ -n "$where" ] || return 0
+
+    modprobe -q efivarfs
+    [ -n "$(ls /sys/firmware/efi/efivars 2>/dev/null)" ] ||
+        mount -t efivarfs efivarfs /sys/firmware/efi/efivars
+    number=$(efibootmgr -v | skyarch_number "${where%%:*}" "${where#*:}")
+    if [ -z "$number" ]; then
+        skyarch_add "${where%%:*}" "${where#*:}" >/dev/null
+        number=$(efibootmgr -v | skyarch_number "${where%%:*}" "${where#*:}")
+    fi
+    if [ -n "$number" ] && efibootmgr -q -n "$number"; then
+        reboot -f
+        sleep 10
+    fi
+    echo 'The other system could not be started from here. Choose it in the start menu of the computer itself.'
+    echo 'skyarch starts now.'
+    sleep 5
+}
+
+# The firmware's number for what starts this file of this partition, from efibootmgr's list.
+skyarch_number() {
+    grep -iF "$1" | grep -iF "$(skyarch_path "$2")" |
+        sed -n 's/^Boot\([0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]\).*/\1/p' | head -n 1
+}
+
+skyarch_path() {
+    echo "$1" | sed 's,/,\\,g'
+}
+
+# The firmware forgot it: added again, and not to the order of what is started.
+skyarch_add() {
+    local part='' disk=''
+    part=$(readlink -f "/dev/disk/by-partuuid/$1")
+    disk=$(readlink -f "/sys/class/block/${part##*/}/..")
+    [ -b "/dev/${disk##*/}" ] || return 0
+    efibootmgr -q -C -d "/dev/${disk##*/}" -p "$(cat "/sys/class/block/${part##*/}/partition")" \
+        -l "$(skyarch_path "$2")" -L 'Other system'
+}
+
+# vim: set ft=sh ts=4 sw=4 et:

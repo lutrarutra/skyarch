@@ -4,7 +4,7 @@ use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use rustix::mount::{UnmountFlags, unmount};
@@ -14,8 +14,16 @@ use crate::container;
 use crate::disks::{self, Disk, Sources};
 use crate::job::{Reporter, Stage, TARGET};
 use crate::medium::Medium;
+use crate::others;
+use crate::space::Made;
 
-pub fn finish(answers: &Answers, disk: &Disk, reporter: &Reporter) -> Result<(), String> {
+/// `made` are the partitions beside what else is on the drive; None on a whole one.
+pub fn finish(
+    answers: &Answers,
+    disk: &Disk,
+    made: Option<&Made>,
+    reporter: &Reporter,
+) -> Result<(), String> {
     reporter.stage(Stage::Finishing);
     let target = Path::new(TARGET);
     // archinstall's exit status is 0 also when it did nothing.
@@ -29,11 +37,25 @@ pub fn finish(answers: &Answers, disk: &Disk, reporter: &Reporter) -> Result<(),
         return Err(format!("The new system isn't complete: {missing}"));
     }
     let step = |what: &str, result: io::Result<()>| result.map_err(|e| format!("{what}: {e}"));
-    step("The boot menu", finish_boot_entries(target))?;
+    step("The boot menu", finish_boot_entries(target, made))?;
+    if let Some(made) = made {
+        let has_windows = disk
+            .partitions
+            .iter()
+            .any(|part| part.what == "windows" || part.what == "locked");
+        let systems = others::systems(Path::new(FIRMWARE), made.neighbours(), has_windows);
+        step(
+            "The other systems in the boot menu",
+            others::add(target, &systems),
+        )?;
+    }
     step("The keyboard layout", copy_keyboard(Path::new("/"), target))?;
     step("The networks", copy_networks(Path::new("/"), target))?;
     build_initramfs(target)
 }
+
+/// What the firmware knows, its list of systems too.
+const FIRMWARE: &str = "/sys/firmware/efi/efivars";
 
 /// What a finished system has and this one lacks.
 fn missing(target: &Path, user: &str) -> Option<&'static str> {
@@ -74,7 +96,11 @@ fn missing(target: &Path, user: &str) -> Option<&'static str> {
 
 /// `archinstall` calls its boot entry "Arch Linux (linux)", which isn't this system's name. The start-up
 /// picture is shown for "splash", and "quiet" keeps the kernel's lines from under it.
-fn finish_boot_entries(target: &Path) -> io::Result<()> {
+///
+/// Beside others there is more: `archinstall` doesn't know the UUID of a partition it didn't make, and writes
+/// "None". And systemd would take others' partitions into use by itself, such as a swap partition, in which another
+/// Linux may be asleep (systemd-gpt-auto-generator(8)).
+fn finish_boot_entries(target: &Path, made: Option<&Made>) -> io::Result<()> {
     for entry in fs::read_dir(target.join("boot/loader/entries"))? {
         let path = entry?.path();
         let text = fs::read_to_string(&path)?;
@@ -85,7 +111,11 @@ fn finish_boot_entries(target: &Path) -> io::Result<()> {
         {
             new += line;
             if line.split_whitespace().next() == Some("options") {
-                for word in ["quiet", "splash"] {
+                if let Some(made) = made {
+                    new = new.replace("PARTUUID=None", &format!("PARTUUID={}", made.root.uuid));
+                }
+                let beside = made.map(|_| "systemd.gpt_auto=0");
+                for word in ["quiet", "splash"].into_iter().chain(beside) {
                     if !line.split_whitespace().any(|is| is == word) {
                         new = new + " " + word;
                     }
@@ -239,7 +269,7 @@ fn forget(run: &Path) -> Result<(), String> {
 }
 
 /// Tries for some seconds: what looks at a new volume or file system (udev) has it open for a moment.
-fn patiently(mut step: impl FnMut() -> Result<(), String>) -> Result<(), String> {
+pub fn patiently(mut step: impl FnMut() -> Result<(), String>) -> Result<(), String> {
     for _ in 0..10 {
         if step().is_ok() {
             return Ok(());
@@ -252,6 +282,28 @@ fn patiently(mut step: impl FnMut() -> Result<(), String>) -> Result<(), String>
 pub fn run(command: &mut Command) -> Result<(), String> {
     let name = command.get_program().to_string_lossy().into_owned();
     let output = command.output().map_err(|e| format!("{name}: {e}"))?;
+    if output.status.success() {
+        return Ok(());
+    }
+    let error = String::from_utf8_lossy(&output.stderr);
+    Err(format!("{name}: {}", error.trim()))
+}
+
+/// The same, with something to read: a passphrase, which is in no argument and no file.
+pub fn run_with(command: &mut Command, input: &[u8]) -> Result<(), String> {
+    let name = command.get_program().to_string_lossy().into_owned();
+    let failed = |e: io::Error| format!("{name}: {e}");
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(failed)?;
+    if let Some(mut stdin) = child.stdin.take() {
+        // If it is gone already, its output says why.
+        let _ = stdin.write_all(input);
+    }
+    let output = child.wait_with_output().map_err(failed)?;
     if output.status.success() {
         return Ok(());
     }
@@ -414,10 +466,28 @@ mod tests {
         target.put(entry, "title\tArch Linux (linux)\noptions root=UUID=1 rw\n");
         // Twice changes nothing more.
         for _ in 0..2 {
-            finish_boot_entries(&target.0).unwrap();
+            finish_boot_entries(&target.0, None).unwrap();
             assert_eq!(
                 target.get(entry),
                 "title\tskyarch (linux)\noptions root=UUID=1 rw quiet splash\n"
+            );
+        }
+
+        // Beside others: the partition archinstall didn't make, and theirs aren't taken into use.
+        target.put(
+            entry,
+            "options cryptdevice=PARTUUID=None:root root=/dev/mapper/root rw\n",
+        );
+        let made = crate::space::tests::made();
+        for _ in 0..2 {
+            finish_boot_entries(&target.0, Some(&made)).unwrap();
+            assert_eq!(
+                target.get(entry),
+                format!(
+                    "options cryptdevice=PARTUUID={}:root root=/dev/mapper/root rw quiet splash \
+                     systemd.gpt_auto=0\n",
+                    made.root.uuid
+                )
             );
         }
     }

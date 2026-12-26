@@ -18,7 +18,7 @@ use zeroize::Zeroizing;
 
 use crate::bus::{self, Bus, follow, object};
 use crate::flow::Page;
-use crate::install::{Disk, InstallPage, size, stage};
+use crate::install::{Disk, InstallPage, Place, size, stage};
 
 const NAME: &str = "ai.skyarch.Install1";
 const PATH: &str = "/ai/skyarch/Install1";
@@ -66,7 +66,9 @@ impl Status {
 
     /// What to say when the service ended in the middle of an install, where `before` was the last
     /// it told. None when it is still the same, or had nothing to do.
-    pub fn ended(&self, before: &Status) -> Option<String> {
+    ///
+    /// `beside`: it was to go next to what is on the disk, and nothing else there was written to.
+    pub fn ended(&self, before: &Status, beside: bool) -> Option<String> {
         if self.service == before.service {
             return None;
         }
@@ -74,6 +76,10 @@ impl Status {
             State::Confirm => {
                 "The installer stopped unexpectedly. Nothing on the disk was changed, so you can try \
                  again."
+            }
+            State::Installing if beside => {
+                "The installer stopped unexpectedly, and skyarch isn't complete. The other partitions of the \
+                 disk are as they were. Restart the computer from the USB stick or disc to try again."
             }
             // It may have come further than it last told: a word of it can be missed.
             State::Installing if stage(&before.stage) <= stage("disk") => {
@@ -103,6 +109,10 @@ pub struct Confirm {
     pub disk: String,
     pub model: String,
     pub size: u64,
+    /// Where on it: all of it when the service doesn't say.
+    pub place: Option<Place>,
+    /// How large that is.
+    pub room: u64,
     /// The account that is made, on the computer with this name.
     pub user: String,
     pub host: String,
@@ -127,6 +137,30 @@ impl Confirm {
             model => model,
         };
         format!("{model}, {} ({})", size(self.size), self.disk)
+    }
+
+    /// Where skyarch goes, and what becomes of what is there.
+    pub fn target(&self) -> (String, &'static str) {
+        match &self.place {
+            None | Some(Place::Disk) => (
+                self.disk(),
+                "Everything on it will be erased, and skyarch installed. This can't be undone.",
+            ),
+            Some(Place::Free) => (
+                format!("{} of free space on {}", size(self.room), self.disk()),
+                "skyarch is installed there. Nothing else on the disk is changed.",
+            ),
+            Some(Place::Partition(name)) => (
+                format!("Partition {name}, {}, on {}", size(self.room), self.disk()),
+                "Everything on this partition will be erased, and skyarch installed. Nothing else on the disk is \
+                 changed. This can't be undone.",
+            ),
+        }
+    }
+
+    /// Whether something is erased.
+    pub fn erases(&self) -> bool {
+        self.place != Some(Place::Free)
     }
 }
 
@@ -385,11 +419,15 @@ mod tests {
         };
         let gone = Status::default();
         let asking = status(State::Confirm, "checking", ":1.5");
-        assert!(gone.ended(&asking).unwrap().contains("Nothing on the disk"));
+        assert!(
+            gone.ended(&asking, false)
+                .unwrap()
+                .contains("Nothing on the disk")
+        );
         // It may have been further than it last said.
         for stage in ["checking", "disk", "", "unheard of"] {
             let words = gone
-                .ended(&status(State::Installing, stage, ":1.5"))
+                .ended(&status(State::Installing, stage, ":1.5"), false)
                 .unwrap();
             assert!(
                 words.contains("may be gone") && !words.contains("Nothing"),
@@ -397,19 +435,21 @@ mod tests {
             );
         }
         let writing = status(State::Installing, "base", ":1.5");
-        let words = gone.ended(&writing).unwrap();
+        let beside = gone.ended(&writing, true).unwrap();
+        assert!(beside.contains("are as they were") && !beside.contains("gone"));
+        let words = gone.ended(&writing, false).unwrap();
         assert!(words.contains("isn't complete") && !words.contains("Nothing"));
         // Started again before anybody looked.
         let again = status(State::Ready, "checking", ":1.9");
-        assert_eq!(again.ended(&writing), Some(words));
+        assert_eq!(again.ended(&writing, false), Some(words));
         // Cancelled, or it ended with nothing to do.
         let ready = status(State::Ready, "checking", ":1.5");
         assert_eq!(
-            ready.ended(&status(State::Confirm, "checking", ":1.5")),
+            ready.ended(&status(State::Confirm, "checking", ":1.5"), false),
             None
         );
         for before in [State::Ready, State::Done, State::Failed] {
-            assert_eq!(gone.ended(&status(before, "base", ":1.5")), None);
+            assert_eq!(gone.ended(&status(before, "base", ":1.5"), false), None);
         }
     }
 
@@ -522,6 +562,23 @@ mod tests {
         assert!(status.holding);
         let confirm = status.confirm.unwrap();
         assert_eq!(confirm.disk(), "Disk, 500 GB (sda)");
+        assert!(confirm.erases() && confirm.target().1.contains("Everything on it"));
+        let at = |place: &str| {
+            let json = format!(
+                r#"{{"disk":"sda","size":500107862016,"place":{place},"room":90000000000}}"#
+            );
+            serde_json::from_str::<Confirm>(&json).unwrap()
+        };
+        let free = at(r#""free""#);
+        assert!(
+            !free.erases()
+                && free
+                    .target()
+                    .0
+                    .starts_with("90 GB of free space on Disk, 500 GB")
+        );
+        let one = at(r#"{"partition":"sda4"}"#);
+        assert!(one.erases() && one.target().0.starts_with("Partition sda4, 90 GB, on Disk"));
         assert_eq!((confirm.hold, confirm.seconds), (2, 30));
     }
 
@@ -576,6 +633,7 @@ mod tests {
                 options: "grp:alt_shift_toggle",
             }),
             disk: Some(disk.clone()),
+            place: Some(Place::Disk),
             encrypt: true,
             user: "ada".into(),
             timezone: "Europe/London".into(),
@@ -710,7 +768,7 @@ mod tests {
         // Cancelling is no end of the service.
         install.cancel().unwrap();
         let (cancelled, last) = until(&|s| s.state == State::Ready);
-        assert_eq!(cancelled.ended(&last), None);
+        assert_eq!(cancelled.ended(&last, false), None);
 
         install.start(&json, secrets("a", None).unwrap()).unwrap();
         until(&|s| s.confirm.is_some());
@@ -728,7 +786,7 @@ mod tests {
             .status();
         assert!(killed.unwrap().success());
         let (gone, last) = until(&|s| s.state != State::Installing);
-        assert!(gone.ended(&last).unwrap().contains("isn't complete"));
+        assert!(gone.ended(&last, false).unwrap().contains("isn't complete"));
 
         // Another one has the name by now: it isn't asked in the place of the one that died.
         let (heard, _) = mpsc::channel();

@@ -25,10 +25,10 @@ confirm erasing a disk, type into a password field here or finish the kill switc
 | Language (formats and the system's locale) | Which agents, and signing in to them |
 | Keyboard layout, with a field to try it in | skyarch's own model: local, or a provider and its key |
 | Wi-Fi, if there is no wired network | Microphone, and the speech-to-text model |
-| Disk, and whether to encrypt it | Spoken answers: off, or a voice |
+| Disk, where on it, and whether to encrypt it | Spoken answers: off, or a voice |
 | User name, password, computer's name | Approvals and the kill switch, tried once |
 | Time zone | The basic shortcuts, tried one by one |
-| Review, and typing the disk's name to erase it | |
+| Review, and typing the name of the disk or partition that is erased | |
 
 The rule behind the split: **what needs root, or is needed to log in, comes before; what lives in the
 home folder or the keyring comes after.** Models, agents and their sign-ins are per user
@@ -57,10 +57,10 @@ confirmation the computer can be left alone.
 | Before you start: the disclaimer | `disclaimer` | the tick at "I understand" | Nothing is kept: the medium keeps nothing |
 | Language and keyboard | `locale` | a layout | The running session at once, over Hyprland's socket (`kb_layout`, `kb_variant`, `kb_options`; `Settings1` knows no variants). For the installed system `skyarch-installd` hands it to localed, which keeps it in `/etc/vconsole.conf` and picks the console keymap. A layout without Latin letters comes after the US one, Alt + Shift switching |
 | Network | `network` | a connection | NetworkManager's D-Bus API; the same network list as the settings app. Skipped by itself when online |
-| Disk | `disk` | a disk that can be used | `Install1.Disks()`. Encryption is asked here: on at first for a computer with a battery, off otherwise |
+| Disk | `disk` | a disk that can be used, and where on it | `Install1.Disks()`. On a disk with partitions: the whole of it, the free space, or one partition. None is chosen at first where something could stay, and what can't be used says why. Encryption is asked here: on at first for a computer with a battery, off otherwise |
 | You | `user` | a valid user name, the password twice | With encryption the same password unlocks the disk, unless the person wants a passphrase of its own |
 | Time zone | `timezone` | a zone | `zone.tab` by city: `zone1970.tab` has no Stockholm, only Berlin. Suggested: the one this system is set to, if somebody has set one, or else the language's country's if it has only one. Not guessed from the network: that would tell a server where the person is |
-| Review | `review` | the disk's name, typed | `Install1.Start(…)`. Each line leads to its page, and *Done* there back here |
+| Review | `review` | the name of what is erased, typed; nothing for the free space | `Install1.Start(…)`. Each line leads to its page, and *Done* there back here |
 | Installing | `progress` | | `Install1`'s `Stage`, `Progress`, `Finished` |
 | Done | `done` | | Restart: `org.freedesktop.login1.Manager.Reboot` |
 
@@ -74,6 +74,11 @@ The keyboard comes before the passwords, or the password typed here isn't the on
 
 A disk without partitions but with something directly on it (`fs`) isn't empty, and the review says so:
 "It is encrypted as a whole", "It has a file system: Photos (ext4)", "It is part of an LVM or RAID set".
+
+For **one partition** the same is said of that one, and its own name is typed (`nvme0n1p4`). For **the free space** nothing is erased and nothing typed. Both say
+what is made there, that nothing else on the disk is changed, with the names of what stays, and that the list of partitions is saved first. Where Windows stays on the
+computer, both pages say that Secure Boot has to be off and that Windows may ask for its BitLocker recovery key. How it is done:
+[installing.md](installing.md#next-to-another-system).
 
 **Then the keys.** Typing the name is the window's safeguard; the service has one of its own, since any program
 of the user `live` can call it. After `Start` it waits for **Super+Y, held for 2 seconds** within 30, on a real
@@ -132,7 +137,11 @@ when first called). It exists only on the medium: the package `skyarch-installer
 - `Disks()` → JSON list, largest first:
   `{"name": "nvme0n1", "id": "…", "model": "Samsung SSD 990 PRO", "size": 2000398934016,
   "removable": false, "usable": true, "why": "", "fs": "", "label": "",
-  "partitions": [{"name": "nvme0n1p1", "size": …, "fs": "ntfs", "label": "Windows"}]}`. `fs` and `label`
+  "partitions": [{"name": "nvme0n1p1", "size": …, "fs": "ntfs", "label": "Windows", "what": "windows",
+  "room": {"size": …, "usable": false, "why": "Windows is on it"}}], "free": {"size": …, "usable": true, "why": ""}, "layout": "…"}`.
+  `free` is the largest free stretch, `room` whether skyarch can go in place of that partition, each with `why` not, and what to do. `what` is
+  `start`, `reserved`, `windows`, `locked` (BitLocker), `repair`, `files`, `linux`, `swap`, `set` (LVM, RAID), `empty`, `unfinished` (a try of ours that was cut off) or
+  `other`. `layout` stands for the table of partitions as it was read. `fs` and `label`
   of the disk itself are what is directly on it, without partitions: a file system, or `crypto_LUKS`,
   `LVM2_member`, `linux_raid_member`. **A disk is empty only when `partitions` and `fs` both are.** `usable` is false, with `why` in words, for the medium itself, a
   read-only disk and one that is too small.
@@ -141,7 +150,8 @@ when first called). It exists only on the medium: the package `skyarch-installer
   polkit says no). `answers` is JSON:
   `{"disk": "nvme0n1", "disk_id": "…", "erase": "nvme0n1", "encrypt": true, "user": "ada",
   "host": "skyarch", "locale": "en_US.UTF-8", "keyboard": {"layout": "gb", "variant": ""},
-  "timezone": "Europe/London"}`. `secrets` is the reading end of a pipe, see below; it has to be written and closed within 5 seconds.
+  "timezone": "Europe/London"}`. That takes the whole disk. `"place": "free"` or `"place": {"partition": "nvme0n1p4"}` goes next to what is there, with `layout`
+  as `Disks()` gave it; `erase` is then the partition's name, or left out for the free space. `secrets` is the reading end of a pipe, see below; it has to be written and closed within 5 seconds.
   `locale` is a name from the first column of `/usr/share/i18n/SUPPORTED` exactly as it is there, of any line whose
   second column is `UTF-8`: `en_GB.UTF-8`, but also `hi_IN` and `be_BY@latin`, whose names don't say it.
 - `Cancel()`: in the state `confirm` and during the stage `checking`; an error after that. `State` goes back to
@@ -150,8 +160,8 @@ when first called). It exists only on the medium: the package `skyarch-installer
   - `State` (s): `ready` → `confirm` → `installing` → `done` or `failed`. From `confirm` it goes back to `ready`
     when the keys weren't held in time (`Message` says so; no `Finished`) or on `Cancel`.
   - `Confirm` (s): in the state `confirm`, what is asked for, as JSON: `{"disk": "nvme0n1", "model": "Samsung SSD 990
-    PRO", "size": 2000398934016, "user": "ada", "host": "skyarch", "encrypted": true, "by": ":1.42",
-    "keys": "Super+Y", "hold": 2, "seconds": 30, "warning": ""}`. `user` (the login name), `host` (the computer's name) and `encrypted` are those of the
+    PRO", "size": 2000398934016, "place": "disk", "room": 2000398934016, "user": "ada", "host": "skyarch", "encrypted": true, "by": ":1.42",
+    "keys": "Super+Y", "hold": 2, "seconds": 30, "warning": ""}`. `place` is as in the answers, `room` how large that is. `user` (the login name), `host` (the computer's name) and `encrypted` are those of the
     `Start` that was accepted. **The window shows them, and warns when that wasn't its own `Start`**: another program could
     call it first, for the same disk but with its own user and password. The window knows its own by `by`, the
     connection that called `Start` as the bus names it: all else could be copied. `warning` is a sentence to show above the
@@ -239,9 +249,9 @@ after a failure, so that it can be chosen again. In a VMware machine it adds `sk
   are on the medium. The network page says so. When the computer is connected but NetworkManager can't reach its
   test page, `Start` goes on with a `warning` in `Confirm`: some networks block only that page. (Later: a medium with all packages.)
 - **After a restart** in the middle nothing is resumed, and nothing should be: the disk is half
-  written. Starting again asks again and erases again. Answers aren't kept, since the medium keeps nothing.
+  written. Starting again asks again and erases again. Next to another system the half-written part is free space again. Answers aren't kept, since the medium keeps nothing.
 - **A failure** shows its message, the last lines and *Try again*, which goes back to the review with the
-  answers and passwords in place, but the disk's name empty.
+  answers and passwords in place, but the name of what is erased empty.
 - **Trying skyarch** without installing: the live session is a full one, for the user `live`, without
   a password. The setup window doesn't open there.
 

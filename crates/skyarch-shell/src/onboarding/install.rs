@@ -16,7 +16,8 @@ use gtk::{Align, Application, ApplicationWindow, Label, Orientation, glib};
 use skyarch_hypr::{Instance, lua_string};
 use skyarch_settings::network::NetworkList;
 use skyarch_setup::install::{
-    Answers, Disk, InstallPage, STAGES, Way, host_problem, said, stage, suggested, user_problem,
+    Answers, Disk, InstallPage, Place, STAGES, Way, host_problem, made, said, stage, suggested,
+    user_problem,
 };
 use skyarch_setup::install1::{Confirm, Install1, State, Status, Told};
 use skyarch_setup::system;
@@ -27,6 +28,16 @@ use super::frame::{Act, Frame, keys, page};
 use super::notice;
 use super::passwords::Passwords;
 use crate::later::later;
+
+/// Said before anything is changed, where Windows stays.
+const WINDOWS: &str = "Windows stays on this computer. skyarch needs Secure Boot off, and Windows may then ask for \
+                       its BitLocker recovery key at its next start. Have the key at hand before you go on: \
+                       aka.ms/myrecoverykey shows it.";
+
+/// What comes after an install beside another system.
+const BESIDE: &str = "At the start a menu lets you choose between skyarch and the other system. If the other one starts \
+                      without asking, as after a large Windows update, choose skyarch in the computer's own start menu \
+                      (often F12, F11 or Esc), or put \u{201c}Linux Boot Manager\u{201d} first in its settings.";
 
 /// How many of the installer's lines the details keep.
 const LINES: usize = 200;
@@ -64,7 +75,7 @@ impl Lists {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Scene {
     /// None until the service says what the keys are for.
-    Keys(Option<Confirm>),
+    Keys(Option<Box<Confirm>>),
     Stage(usize),
     Failed(usize),
 }
@@ -96,6 +107,13 @@ pub struct Install {
     online: Cell<bool>,
     disks: gtk::Box,
     look_again: gtk::Button,
+    /// All of them, as last read.
+    all: RefCell<Vec<Disk>>,
+    /// Where on the disk chosen: made anew for each disk.
+    places: gtk::Box,
+    windows: gtk::Box,
+    /// What the last page says after an install beside another system.
+    beside: Label,
     /// The disk page was just come to, and the keyboard goes to the first disk once they are there.
     awaits_disks: Cell<bool>,
     encrypt: gtk::Switch,
@@ -186,7 +204,7 @@ impl Install {
 
         let disk = page(
             "Disk",
-            "skyarch takes a whole disk and erases what is on it.",
+            "Where skyarch goes. Nothing is changed before the last page.",
         );
         let disks = gtk::Box::new(Orientation::Vertical, 8);
         disk.append(&disks);
@@ -194,6 +212,11 @@ impl Install {
             ui::button_with_icon("lucide-refresh-cw-symbolic", "Look again", Variant::Ghost);
         again.set_halign(Align::Start);
         disk.append(&again);
+        let places = gtk::Box::new(Orientation::Vertical, 8);
+        disk.append(&places);
+        let windows = ui::notice(WINDOWS, Tone::Warning);
+        windows.set_visible(false);
+        disk.append(&windows);
         let encrypt = ui::switch();
         encrypt.set_active(system::is_portable());
         let options = ui::list();
@@ -251,14 +274,14 @@ impl Install {
         progress.append(&details);
         frame.add(InstallPage::Progress, &progress);
 
-        frame.add(
-            InstallPage::Done,
-            &page(
-                "skyarch is installed",
-                "Restart the computer, and take the USB stick or disc out when the screen goes \
-                 dark. After you log in, a second window sets up your agents, a model and speech.",
-            ),
+        let done = page(
+            "skyarch is installed",
+            "Restart the computer, and take the USB stick or disc out when the screen goes \
+             dark. After you log in, a second window sets up your agents, a model and speech.",
         );
+        let beside = ui::muted(BESIDE);
+        done.append(&beside);
+        frame.add(InstallPage::Done, &done);
 
         let held = ui::muted("");
         held.set_xalign(0.5);
@@ -289,6 +312,10 @@ impl Install {
             online: Cell::default(),
             disks,
             look_again: again,
+            all: RefCell::default(),
+            places,
+            windows,
+            beside,
             awaits_disks: Cell::default(),
             encrypt,
             user: (name, user),
@@ -624,6 +651,7 @@ impl Install {
                 .set_sensitive(disk.usable);
         }
         cards.choose(chosen.as_ref().map(|disk| disk.id.as_str()));
+        *self.all.borrow_mut() = disks.to_vec();
         self.set_disk(chosen);
         let this = Rc::downgrade(self);
         let all = disks.to_vec();
@@ -644,10 +672,111 @@ impl Install {
     /// person is there already. What they typed was for the one before.
     fn set_disk(self: &Rc<Self>, disk: Option<Disk>) {
         let changed = self.answers.borrow().disk != disk;
-        self.answers.borrow_mut().disk = disk;
+        if changed {
+            let place = disk.as_ref().and_then(Disk::first_place);
+            let mut answers = self.answers.borrow_mut();
+            answers.disk = disk;
+            answers.place = place;
+        }
+        if changed || self.places.first_child().is_none() {
+            self.draw_places();
+        }
         if changed && self.drawn.get() == Some(InstallPage::Review) {
             self.draw_review();
         }
+    }
+
+    /// The choice of a place on the disk chosen: one card for each way, and the partitions for the one that
+    /// takes one of them.
+    fn draw_places(self: &Rc<Self>) {
+        const FREE: &str = "free";
+        const ONE: &str = "partition";
+        const ALL: &str = "disk";
+        ui::clear(&self.places);
+        let (disk, place) = {
+            let answers = self.answers.borrow();
+            (answers.disk.clone(), answers.place.clone())
+        };
+        let Some(disk) = disk.filter(Disk::has_places) else {
+            return;
+        };
+        self.places
+            .append(&ui::muted(&format!("On it: {}.", disk.contents())));
+        let ways = RadioCards::new("Where on the disk", Orientation::Vertical);
+        let free = if disk.free.usable {
+            let room = skyarch_setup::install::size(disk.free.size);
+            format!("{room}. Everything that is on the disk stays.")
+        } else {
+            disk.free.why.clone()
+        };
+        ways.add(FREE, "Use the free space", &free, "lucide-plus-symbolic")
+            .set_sensitive(disk.free.usable);
+        let has_one = disk.partitions.iter().any(|part| part.room.usable);
+        let one = if has_one {
+            "Only that one is erased. Everything else on the disk stays."
+        } else {
+            "None of the partitions on this disk can be used for it."
+        };
+        ways.add(
+            ONE,
+            "Use one partition",
+            one,
+            "lucide-square-dashed-symbolic",
+        )
+        .set_sensitive(has_one);
+        ways.add(
+            ALL,
+            "Erase the whole disk",
+            "Everything on the disk is erased.",
+            "lucide-hard-drive-symbolic",
+        );
+        let parts = RadioCards::new("Partition", Orientation::Vertical);
+        for part in &disk.partitions {
+            parts
+                .add(&part.name, &part.title(), &part.detail(), "")
+                .set_sensitive(part.room.usable);
+        }
+        parts.root().set_margin_start(28);
+        ways.choose(place.as_ref().map(|place| match place {
+            Place::Free => FREE,
+            Place::Disk => ALL,
+            Place::Partition(_) => ONE,
+        }));
+        if let Some(Place::Partition(name)) = &place {
+            parts.choose(Some(name));
+        }
+        parts
+            .root()
+            .set_visible(matches!(place, Some(Place::Partition(_))));
+
+        let this = Rc::downgrade(self);
+        let list = parts.clone();
+        ways.connect_chosen(move |way| {
+            list.root().set_visible(way == ONE);
+            let place = match way {
+                FREE => Some(Place::Free),
+                ALL => Some(Place::Disk),
+                _ => list.chosen().map(Place::Partition),
+            };
+            if let Some(this) = this.upgrade() {
+                this.answers.borrow_mut().place = place;
+                this.show();
+            }
+        });
+        let this = Rc::downgrade(self);
+        parts.connect_chosen(move |name| {
+            if let Some(this) = this.upgrade() {
+                this.answers.borrow_mut().place = Some(Place::Partition(name.to_owned()));
+                this.show();
+            }
+        });
+        // The partitions belong to the way above them.
+        let all = ways.root();
+        all.insert_child_after(
+            parts.root(),
+            all.first_child().and_then(|c| c.next_sibling()).as_ref(),
+        );
+        self.places.append(all);
     }
 
     // The way through.
@@ -676,10 +805,8 @@ impl Install {
             InstallPage::User => filled && self.passwords.are_ready(),
             InstallPage::Review => {
                 let typed = self.erase.text();
-                let disk = answers.disk.as_ref();
-                answers.unanswered().is_none()
-                    && self.passwords.are_ready()
-                    && disk.is_some_and(|disk| disk.name == typed.trim())
+                let is_typed = answers.erases().is_none_or(|name| name == typed.trim());
+                answers.unanswered().is_none() && self.passwords.are_ready() && is_typed
             }
             _ => filled,
         }
@@ -703,12 +830,23 @@ impl Install {
             }
             self.enter(page);
         }
-        self.frame.set_destructive(page == InstallPage::Review);
+        let (erases, keeps_windows, is_beside) = {
+            let answers = self.answers.borrow();
+            let is_beside = !matches!(answers.place, None | Some(Place::Disk));
+            // Not before it is clear that it stays.
+            let keeps = answers.place.is_some() && answers.keeps_windows(&self.all.borrow());
+            (answers.erases().is_some(), keeps, is_beside)
+        };
+        self.windows.set_visible(keeps_windows);
+        self.beside.set_visible(is_beside);
+        self.frame
+            .set_destructive(page == InstallPage::Review && erases);
         self.frame
             .set_skip((page == InstallPage::Welcome).then_some("Try it first"));
         let words = match page {
             InstallPage::Welcome => "Install",
-            InstallPage::Review => "Erase and install",
+            InstallPage::Review if erases => "Erase and install",
+            InstallPage::Review => "Install",
             InstallPage::Done => "Restart",
             _ if changing => "Done",
             _ => "Next",
@@ -780,11 +918,18 @@ impl Install {
         } else {
             "not encrypted"
         };
+        let part = (answers.disk.as_ref().zip(answers.place.as_ref()))
+            .and_then(|(disk, place)| disk.partition(place));
+        let on = match (&answers.place, part) {
+            (Some(Place::Free), _) => ", the free space".into(),
+            (_, Some(part)) => format!(", the partition {} ({})", part.title(), part.name),
+            _ => String::new(),
+        };
         for (name, value, icon, page) in [
             (
                 "Disk",
                 match &answers.disk {
-                    Some(disk) => format!("{}, {encrypted}", disk.title()),
+                    Some(disk) => format!("{}{on}, {encrypted}", disk.title()),
                     None => answers.problem(InstallPage::Disk).unwrap_or_default(),
                 },
                 "lucide-hard-drive-symbolic",
@@ -833,26 +978,57 @@ impl Install {
             self.review.append(&card);
         }
 
-        let Some(disk) = &answers.disk else { return };
-        self.review.append(&ui::notice(
-            &format!(
-                "Everything on this disk will be erased: {}, {} ({}). {}",
-                disk.title(),
-                skyarch_setup::install::size(disk.size),
-                disk.name,
-                disk.holds()
+        let (Some(disk), Some(place)) = (&answers.disk, &answers.place) else {
+            return;
+        };
+        let size = skyarch_setup::install::size;
+        let whole = format!("{}, {} ({})", disk.title(), size(disk.size), disk.name);
+        let rest = match disk.stays(place) {
+            names if names.is_empty() => "Nothing else on the disk is changed.".into(),
+            names => format!("Nothing else on the disk is changed: {names} stay as they are."),
+        };
+        const SAVED: &str = "The disk's list of partitions is saved first.";
+        let (words, tone) = match (place, disk.partition(place)) {
+            (Place::Free, _) => (
+                format!(
+                    "skyarch goes into the free space of {whole}: {}. {} {rest} {SAVED}",
+                    size(disk.free.size),
+                    made(disk.free.size, answers.encrypt)
+                ),
+                Tone::Plain,
             ),
-            Tone::Bad,
-        ));
-        let card = ui::card();
-        card.append(
-            Field::new(
-                &format!("Type {} to erase it and install skyarch", disk.name),
-                &self.erase,
-            )
-            .root(),
-        );
-        self.review.append(&card);
+            (_, Some(part)) => (
+                format!(
+                    "Everything on this partition will be erased: {}, {} ({}). {}",
+                    part.title(),
+                    size(part.size),
+                    part.name,
+                    part.holds()
+                ),
+                Tone::Bad,
+            ),
+            _ => (
+                format!(
+                    "Everything on this disk will be erased: {whole}. {}",
+                    disk.holds()
+                ),
+                Tone::Bad,
+            ),
+        };
+        self.review.append(&ui::notice(&words, tone));
+        if let Some(part) = disk.partition(place) {
+            let words = format!("{} {rest} {SAVED}", made(part.size, answers.encrypt));
+            self.review.append(&ui::notice(&words, Tone::Plain));
+        }
+        if answers.keeps_windows(&self.all.borrow()) {
+            self.review.append(&ui::notice(WINDOWS, Tone::Warning));
+        }
+        if let Some(name) = answers.erases() {
+            let card = ui::card();
+            let words = format!("Type {name} to erase it and install skyarch");
+            card.append(Field::new(&words, &self.erase).root());
+            self.review.append(&card);
+        }
     }
 
     fn languages_words(&self) -> String {
@@ -961,7 +1137,8 @@ impl Install {
         if status.state == State::Done {
             self.passwords.clear();
         }
-        let ended = status.ended(&before);
+        let is_beside = !matches!(self.answers.borrow().place, None | Some(Place::Disk));
+        let ended = status.ended(&before, is_beside);
         let answers = self.answers.borrow().clone();
         self.way.borrow_mut().told(status.state, &answers);
         self.show();
@@ -991,7 +1168,7 @@ impl Install {
     fn draw_progress(self: &Rc<Self>) {
         let status = self.status.borrow().clone();
         let scene = match status.state {
-            State::Confirm => Scene::Keys(status.confirm.clone()),
+            State::Confirm => Scene::Keys(status.confirm.clone().map(Box::new)),
             State::Failed => Scene::Failed(stage(&status.stage)),
             _ => Scene::Stage(stage(&status.stage)),
         };
@@ -1003,7 +1180,7 @@ impl Install {
             self.now.take();
             self.details.set_visible(!matches!(scene, Scene::Keys(_)));
             match &scene {
-                Scene::Keys(confirm) => self.draw_keys(confirm.as_ref()),
+                Scene::Keys(confirm) => self.draw_keys(confirm.as_deref()),
                 Scene::Stage(at) => self.draw_stages(*at, false),
                 Scene::Failed(at) => self.draw_stages(*at, true),
             }
@@ -1025,10 +1202,14 @@ impl Install {
     /// What the service waits for. Nothing here says yes for the person.
     fn draw_keys(self: &Rc<Self>, confirm: Option<&Confirm>) {
         let ours = self.is_ours(confirm);
-        self.progress.append(&ui::page_title(if ours {
-            "Hold the keys to erase the disk"
-        } else {
-            "Another program wants to install"
+        self.progress.append(&ui::page_title(match confirm {
+            _ if !ours => "Another program wants to install",
+            Some(confirm) if !confirm.erases() => "Hold the keys to install",
+            Some(Confirm {
+                place: Some(Place::Partition(_)),
+                ..
+            }) => "Hold the keys to erase the partition",
+            _ => "Hold the keys to erase the disk",
         }));
         if !ours {
             self.progress.append(&ui::notice(
@@ -1045,16 +1226,16 @@ impl Install {
             card.append(&ui::spinner());
             return;
         };
-        card.append(&ui::title(&confirm.disk()));
-        card.append(&ui::muted(
-            "Everything on it will be erased, and skyarch installed. This can't be undone.",
-        ));
+        let (target, outcome) = confirm.target();
+        card.append(&ui::title(&target));
+        card.append(&ui::muted(outcome));
         // The window may be small, and the ring has to be in view.
         let account = format!("For {} on {}", confirm.user, confirm.host);
-        let encrypted = if confirm.encrypted {
-            "The disk will be encrypted"
-        } else {
-            "The disk won't be encrypted"
+        let encrypted = match (confirm.encrypted, &confirm.place) {
+            (true, None | Some(Place::Disk)) => "The disk will be encrypted",
+            (false, None | Some(Place::Disk)) => "The disk won't be encrypted",
+            (true, _) => "skyarch's part will be encrypted",
+            (false, _) => "skyarch's part won't be encrypted",
         };
         card.append(
             Row::new(&account, encrypted)
@@ -1072,11 +1253,8 @@ impl Install {
         card.append(&self.held);
         self.held.set_text(&waiting_words(Some(confirm)));
         card.update_property(&[gtk::accessible::Property::Label(&format!(
-            "Hold {} to erase {} and install skyarch for {} on {}. {encrypted}.",
-            confirm.keys,
-            confirm.disk(),
-            confirm.user,
-            confirm.host,
+            "Hold {}. {target}: {outcome} For {} on {}. {encrypted}.",
+            confirm.keys, confirm.user, confirm.host,
         ))]);
     }
 
@@ -1169,6 +1347,7 @@ impl Install {
         page: InstallPage,
         status: &Status,
         disks: &[Disk],
+        place: Option<&Place>,
     ) -> Rc<Install> {
         let service = Install1::new();
         service.count_ours("the window");
@@ -1181,6 +1360,11 @@ impl Install {
             ..Lists::read()
         });
         install.encrypt.set_active(true);
+        if place.is_some() {
+            let mut answers = install.answers.borrow_mut();
+            answers.disk = disks.first().cloned();
+            answers.place = place.cloned();
+        }
         install.show_disks(disks);
         install.user.0.set_text("ada");
         if page != InstallPage::Review {
@@ -1188,7 +1372,9 @@ impl Install {
         }
         // Of several the person chooses, on that page.
         if page != InstallPage::Disk {
-            install.answers.borrow_mut().disk = disks.first().cloned();
+            let mut answers = install.answers.borrow_mut();
+            answers.disk = disks.first().cloned();
+            answers.place = Some(place.cloned().unwrap_or(Place::Disk));
         }
         if install.answers.borrow().timezone.is_empty() {
             install.zone.choose(Some("Europe/London"));

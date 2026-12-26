@@ -89,6 +89,12 @@ pub fn cover_others(disk: &Disk) -> Result<(), String> {
     Ok(())
 }
 
+/// Covers partitions of the chosen disk itself: those of others beside ours.
+pub fn cover_parts(names: &[String]) -> Result<(), String> {
+    let nodes: Vec<PathBuf> = names.iter().map(|name| disks::node(name)).collect();
+    cover(&nodes, Path::new(NOTHING))
+}
+
 /// What to say when the disk isn't there any more.
 fn pulled(name: &str, known: &Path) -> Option<String> {
     let gone = !known.join(name).exists();

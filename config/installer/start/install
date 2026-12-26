@@ -1,0 +1,22 @@
+#!/bin/bash
+# For mkinitcpio: the hook that starts another system from skyarch's start menu. Written by skyarch's installer
+# where it was put next to one.
+
+build() {
+    if ! type -P efibootmgr >/dev/null; then
+        warning 'Without efibootmgr the start menu cannot start the other system'
+        return 0
+    fi
+    add_binary efibootmgr
+    add_module 'efivarfs?'
+    add_runscript
+}
+
+help() {
+    cat <<HELPEOF
+Starts another system of this computer when it is chosen in the start menu (skyarch.start= on the kernel's line).
+Goes after "udev". /etc/mkinitcpio.conf.d/skyarch-start.conf puts it in.
+HELPEOF
+}
+
+# vim: set ft=sh ts=4 sw=4 et:

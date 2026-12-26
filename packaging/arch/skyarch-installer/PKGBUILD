@@ -1,6 +1,6 @@
 # Maintainer: the skyarch contributors <https://skyarch.ai>
 #
-# For the live medium only: a service that erases a disk and installs skyarch on it, when the
+# For the live medium only: a service that installs skyarch on a disk, or next to what is on it, when the
 # person at the computer says so in the shell's installer window. On its own, apart from
 # skyarch-desktop's PKGBUILD, so that building and installing the desktop never brings it along.
 #
@@ -55,7 +55,7 @@ check() {
 
 package() {
   # Here and not above: building it needs none of them.
-  depends=(archinstall cryptsetup dbus gcc-libs glibc libxcrypt libxkbcommon networkmanager polkit skyarch
+  depends=(archinstall btrfs-progs cryptsetup dbus dosfstools gcc-libs glibc libxcrypt libxkbcommon networkmanager polkit skyarch
            systemd tzdata util-linux)
   cd skyarch
   install -Dm755 target/release/skyarch-installd "$pkgdir/usr/bin/skyarch-installd"

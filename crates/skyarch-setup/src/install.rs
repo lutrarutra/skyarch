@@ -2,7 +2,7 @@
 //! be, and the words about the disk. Whether an answer can be used is `skyarch-installd`'s to say
 //! in the end; these checks are the same, so that it is said on the page it belongs to.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use skyarch_system::regions::Xkb;
 
@@ -88,6 +88,33 @@ pub struct Disk {
     pub fs: String,
     pub label: String,
     pub partitions: Vec<Partition>,
+    /// The largest free stretch.
+    pub free: Room,
+    /// Stands for its partitions as they were read; sent back with the answers.
+    pub layout: String,
+}
+
+/// Where on a disk skyarch goes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Place {
+    /// All of it, erased.
+    Disk,
+    /// The free space, next to what is there.
+    Free,
+    /// One partition, by its name, erased.
+    Partition(String),
+}
+
+/// Whether skyarch can go into the free space or in place of a partition.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+#[serde(default)]
+pub struct Room {
+    /// In bytes.
+    pub size: u64,
+    pub usable: bool,
+    /// Why not, and what to do.
+    pub why: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
@@ -97,6 +124,61 @@ pub struct Partition {
     pub size: u64,
     pub fs: String,
     pub label: String,
+    /// What it is for, as docs/onboarding.md lists it.
+    pub what: String,
+    pub room: Room,
+}
+
+impl Partition {
+    /// What it is, in words.
+    pub fn title(&self) -> String {
+        let or = |words: &str| match self.label.trim() {
+            "" => words.to_owned(),
+            label => label.to_owned(),
+        };
+        match self.what.as_str() {
+            "windows" => "Windows".into(),
+            "start" => "Start files".into(),
+            "reserved" => "Space Windows keeps free".into(),
+            "repair" => "Windows' repair files".into(),
+            "swap" => "Linux's swap space".into(),
+            "linux" if self.label.trim().is_empty() => "Linux".into(),
+            "linux" => format!("Linux ({})", self.label.trim()),
+            "empty" => or("An empty partition"),
+            "unfinished" => "An unfinished skyarch".into(),
+            "other" => or("Part of another system"),
+            "locked" => or("Locked with BitLocker"),
+            "set" => or("Part of an LVM or RAID set"),
+            _ => or("Files"),
+        }
+    }
+
+    /// `315 GB · nvme0n1p4 · NTFS`, or why it can't be used.
+    pub fn detail(&self) -> String {
+        let mut parts = vec![size(self.size), self.name.clone()];
+        if self.room.usable {
+            match kind(&self.fs) {
+                Kind::Nothing => parts.push("no files found".into()),
+                Kind::Encrypted => parts.push("encrypted".into()),
+                Kind::Shared => {}
+                Kind::Files(fs) => parts.push(fs.into()),
+            }
+        } else {
+            parts.push(self.room.why.clone());
+        }
+        parts.join(" · ")
+    }
+
+    /// What is on it, which goes.
+    pub fn holds(&self) -> String {
+        match kind(&self.fs) {
+            Kind::Nothing => "No files were found on it.".into(),
+            Kind::Encrypted => "It is encrypted, so what is on it can't be told.".into(),
+            Kind::Shared => "It is part of an LVM or RAID set, which loses it.".into(),
+            Kind::Files("swap") => "It is Linux's swap space.".into(),
+            Kind::Files(fs) => format!("It holds files ({fs})."),
+        }
+    }
 }
 
 impl Disk {
@@ -128,6 +210,68 @@ impl Disk {
             }
         });
         parts.join(" · ")
+    }
+
+    /// Whether the person has a choice on it other than the whole disk.
+    pub fn has_places(&self) -> bool {
+        !self.partitions.is_empty()
+    }
+
+    /// The place to begin with: none where something could stay, since only the person knows.
+    pub fn first_place(&self) -> Option<Place> {
+        let is_choice = self.free.usable || self.partitions.iter().any(|part| part.room.usable);
+        (!is_choice).then_some(Place::Disk)
+    }
+
+    pub fn can_have(&self, place: &Place) -> bool {
+        self.usable
+            && match place {
+                Place::Disk => true,
+                Place::Free => self.free.usable,
+                Place::Partition(_) => self.partition(place).is_some_and(|part| part.room.usable),
+            }
+    }
+
+    pub fn partition(&self, place: &Place) -> Option<&Partition> {
+        match place {
+            Place::Partition(name) => self.partitions.iter().find(|part| part.name == *name),
+            _ => None,
+        }
+    }
+
+    /// `Windows (1.3 TB), Photos (315 GB), 484 GB free`: what matters to people.
+    pub fn contents(&self) -> String {
+        let mut all: Vec<String> = (self.partitions.iter())
+            .filter(|part| part.what != "reserved" && part.what != "unfinished")
+            .map(|part| format!("{} ({})", part.title(), size(part.size)))
+            .collect();
+        // Less than that is what partitioning leaves over.
+        if self.free.size > 100_000_000 {
+            all.push(format!("{} free", size(self.free.size)));
+        }
+        all.join(", ")
+    }
+
+    /// Everything that stays when skyarch goes to `place`: `Windows, Photos and Start files`.
+    pub fn stays(&self, place: &Place) -> String {
+        let goes = self.partition(place);
+        let mut names: Vec<String> = Vec::new();
+        for part in &self.partitions {
+            let name = part.title();
+            let is_small = matches!(&*part.what, "reserved" | "unfinished");
+            if goes != Some(part) && !is_small && !names.contains(&name) {
+                names.push(name);
+            }
+        }
+        match names.split_last() {
+            None => String::new(),
+            Some((last, [])) => last.clone(),
+            Some((last, others)) => format!("{} and {last}", others.join(", ")),
+        }
+    }
+
+    fn has_windows(&self) -> bool {
+        (self.partitions.iter()).any(|part| matches!(&*part.what, "windows" | "locked"))
     }
 
     /// What is on it, which goes.
@@ -192,6 +336,19 @@ fn kind(fs: &str) -> Kind<'_> {
     }
 }
 
+/// The partition to start from, as `skyarch-installd` makes it.
+const START: u64 = 1 << 30;
+
+/// What is made at a place of this size, in a sentence.
+pub fn made(room: u64, encrypted: bool) -> String {
+    format!(
+        "Two partitions are made there: one to start from ({}), and one for skyarch and your files ({}{}).",
+        size(START),
+        size(room.saturating_sub(START)),
+        if encrypted { ", encrypted" } else { "" }
+    )
+}
+
 /// The disk to suggest: the only one that can be used. Which of several is the person's to say,
 /// and a removable one is never suggested.
 pub fn suggested(disks: &[Disk]) -> Option<&Disk> {
@@ -223,6 +380,8 @@ pub struct Answers {
     pub locale: String,
     pub keyboard: Option<Xkb>,
     pub disk: Option<Disk>,
+    /// Where on the disk.
+    pub place: Option<Place>,
     pub encrypt: bool,
     pub user: String,
     pub host: String,
@@ -235,6 +394,7 @@ impl Default for Answers {
             locale: String::new(),
             keyboard: None,
             disk: None,
+            place: None,
             encrypt: false,
             user: String::new(),
             host: "skyarch".into(),
@@ -254,11 +414,40 @@ impl Answers {
             InstallPage::Disk => missing(
                 !self.disk.as_ref().is_some_and(|disk| disk.usable),
                 "Choose a disk.",
-            ),
+            )
+            .or_else(|| {
+                let place = self.disk.as_ref().zip(self.place.as_ref());
+                missing(
+                    !place.is_some_and(|(disk, place)| disk.can_have(place)),
+                    "Choose where on the disk skyarch goes.",
+                )
+            }),
             InstallPage::User => user_problem(&self.user).or_else(|| host_problem(&self.host)),
             InstallPage::Timezone => missing(self.timezone.is_empty(), "Choose a time zone."),
             _ => None,
         }
+    }
+
+    /// The name of the disk or partition that is erased, which the person types. None where nothing is.
+    pub fn erases(&self) -> Option<&str> {
+        match (self.disk.as_ref()?, self.place.as_ref()?) {
+            (disk, Place::Disk) => Some(&disk.name),
+            (_, Place::Free) => None,
+            (_, Place::Partition(name)) => Some(name),
+        }
+    }
+
+    /// Whether Windows is on this computer and stays, on this disk or another: then the person is told about
+    /// Secure Boot and BitLocker.
+    pub fn keeps_windows(&self, disks: &[Disk]) -> bool {
+        disks.iter().any(|disk| {
+            let is_erased = self.place == Some(Place::Disk)
+                && self
+                    .disk
+                    .as_ref()
+                    .is_some_and(|chosen| chosen.id == disk.id);
+            disk.has_windows() && !is_erased
+        })
     }
 
     /// The first page that isn't answered.
@@ -269,12 +458,16 @@ impl Answers {
             .find(|page| self.problem(*page).is_some())
     }
 
-    /// As `Start` takes them; `typed` is the disk's name, by hand. None without a disk or keyboard.
+    /// As `Start` takes them; `typed` is the name of what is erased, by hand. None without a disk, a place on it or a
+    /// keyboard.
     pub fn json(&self, typed: &str) -> Option<String> {
         let (disk, keyboard) = (self.disk.as_ref()?, self.keyboard.as_ref()?);
+        let place = self.place.as_ref()?;
         let answers = json!({
             "disk": disk.name,
             "disk_id": disk.id,
+            "place": place,
+            "layout": disk.layout,
             "erase": typed,
             "encrypt": self.encrypt,
             "user": self.user,
@@ -548,7 +741,7 @@ pub fn said(line: &str) -> Option<String> {
             "The clock wasn't set",
             "The clock wasn't set from the network; going on",
         ),
-        ("Starting device modifications", "Erasing the disk"),
+        ("Starting device modifications", "Preparing the disk"),
         ("Starting installation", "Beginning with the base system"),
         ("Setting up swap on zram", "Setting up compressed memory"),
         (
@@ -593,6 +786,7 @@ mod tests {
             size,
             fs: fs.into(),
             label: label.into(),
+            ..Partition::default()
         };
         Disk {
             name: "nvme0n1".into(),
@@ -608,6 +802,7 @@ mod tests {
                 part("nvme0n1p1", 272_629_760, "vfat", "EFI system"),
                 part("nvme0n1p2", 1_999_286_304_768, "ntfs", ""),
             ],
+            ..Disk::default()
         }
     }
 
@@ -620,6 +815,7 @@ mod tests {
                 options: "",
             }),
             disk: Some(disk()),
+            place: Some(Place::Disk),
             encrypt: true,
             user: "ada".into(),
             host: "skyarch".into(),
@@ -641,6 +837,116 @@ mod tests {
         assert_eq!(Disk::default().title(), "Disk");
         assert_eq!(Disk::default().holds(), "It is empty.");
         assert_eq!(Disk::default().detail(), "0 B ·  · empty");
+    }
+
+    /// Windows, photos and free space.
+    fn shared() -> Disk {
+        let part = |name: &str, size, fs: &str, label: &str, what: &str, usable| Partition {
+            name: name.into(),
+            size,
+            fs: fs.into(),
+            label: label.into(),
+            what: what.into(),
+            room: Room {
+                size,
+                usable,
+                why: if usable {
+                    String::new()
+                } else {
+                    "Windows is on it".into()
+                },
+            },
+        };
+        Disk {
+            partitions: vec![
+                part("nvme0n1p1", 104_857_600, "vfat", "SYSTEM", "start", false),
+                part("nvme0n1p2", 16_777_216, "", "", "reserved", false),
+                part("nvme0n1p3", 1_200_000_000_000, "ntfs", "", "windows", false),
+                part(
+                    "nvme0n1p4",
+                    300_000_000_000,
+                    "ntfs",
+                    "Photos",
+                    "files",
+                    true,
+                ),
+            ],
+            free: Room {
+                size: 480_000_000_000,
+                usable: true,
+                why: String::new(),
+            },
+            layout: "as shown".into(),
+            ..disk()
+        }
+    }
+
+    #[test]
+    fn what_stays_and_what_goes_is_told_in_words() {
+        let disk = shared();
+        assert_eq!(
+            disk.contents(),
+            "Start files (105 MB), Windows (1.2 TB), Photos (300 GB), 480 GB free"
+        );
+        assert_eq!(disk.stays(&Place::Free), "Start files, Windows and Photos");
+        let photos = Place::Partition("nvme0n1p4".into());
+        assert_eq!(disk.stays(&photos), "Start files and Windows");
+        let part = disk.partition(&photos).unwrap();
+        assert_eq!(part.detail(), "300 GB · nvme0n1p4 · NTFS");
+        assert_eq!(part.holds(), "It holds files (NTFS).");
+        assert_eq!(
+            disk.partitions[2].detail(),
+            "1.2 TB · nvme0n1p3 · Windows is on it"
+        );
+        assert_eq!(
+            made(480_000_000_000, true),
+            "Two partitions are made there: one to start from (1.1 GB), and one for skyarch and your files \
+             (479 GB, encrypted)."
+        );
+    }
+
+    #[test]
+    fn where_on_the_disk_is_the_persons_to_say() {
+        let mut all = answers();
+        all.disk = Some(shared());
+        all.place = shared().first_place();
+        assert_eq!(all.place, None);
+        assert_eq!(all.unanswered(), Some(InstallPage::Disk));
+        assert_eq!(all.json(""), None);
+        // The whole disk is the only way where nothing else can be used.
+        assert_eq!(disk().first_place(), Some(Place::Disk));
+
+        all.place = Some(Place::Partition("nvme0n1p3".into()));
+        assert_eq!(
+            all.unanswered(),
+            Some(InstallPage::Disk),
+            "Windows is on it"
+        );
+        all.place = Some(Place::Partition("nvme0n1p4".into()));
+        assert_eq!((all.unanswered(), all.erases()), (None, Some("nvme0n1p4")));
+        let read: serde_json::Value =
+            serde_json::from_str(&all.json("nvme0n1p4").unwrap()).unwrap();
+        assert_eq!(read["place"], json!({"partition": "nvme0n1p4"}));
+        assert_eq!(read["layout"], "as shown");
+        all.place = Some(Place::Free);
+        assert_eq!((all.unanswered(), all.erases()), (None, None));
+
+        let other = Disk {
+            id: "2".into(),
+            ..disk()
+        };
+        assert!(all.keeps_windows(&[shared(), other.clone()]));
+        all.place = Some(Place::Disk);
+        assert!(
+            !all.keeps_windows(&[shared(), other.clone()]),
+            "it goes with the disk"
+        );
+        all.disk = Some(other.clone());
+        assert!(
+            all.keeps_windows(&[shared(), other.clone()]),
+            "it is on the other"
+        );
+        assert!(!all.keeps_windows(&[other]));
     }
 
     #[test]
@@ -789,7 +1095,7 @@ mod tests {
             ),
             (
                 "Starting device modifications in 5...4...3...2...1",
-                "Erasing the disk",
+                "Preparing the disk",
             ),
             (
                 "Nothing new from archinstall for 3 minutes",
@@ -898,7 +1204,8 @@ mod tests {
         assert_eq!(read["erase"], "nvme0n1");
         assert_eq!(read["disk_id"], "1");
         assert_eq!(read["keyboard"]["layout"], "gb");
-        assert_eq!(read.as_object().unwrap().len(), 9);
+        assert_eq!(read["place"], "disk");
+        assert_eq!(read.as_object().unwrap().len(), 11);
         assert_eq!(Answers::default().json("sda"), None);
         assert_eq!((stage("desktop"), stage("unheard of")), (3, 0));
     }

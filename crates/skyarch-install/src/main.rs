@@ -15,8 +15,13 @@ mod finish;
 mod job;
 mod keys;
 mod medium;
+mod ntfs;
+mod others;
 mod password;
 mod pretend;
+mod shown;
+mod space;
+mod table;
 
 use std::process::ExitCode;
 
@@ -26,7 +31,7 @@ use medium::Medium;
 const USAGE: &str = "\
 Usage: skyarch-installd [--pretend [--fail] | --release]
 
-Installs skyarch on a disk, for the installer window, over D-Bus (ai.skyarch.Install1).
+Installs skyarch on a disk, or beside what is on it, for the installer window, over D-Bus (ai.skyarch.Install1).
 systemd starts it on the live medium; it needs root.
 
   --pretend  on the session bus, with made-up disks: goes through an install without doing any
@@ -57,6 +62,13 @@ impl Backend {
 }
 
 fn main() -> ExitCode {
+    // archinstall's lsblk, while others' partitions are on the drive.
+    if std::env::args()
+        .next()
+        .is_some_and(|name| name.ends_with("/lsblk") || name == "lsblk")
+    {
+        return shown::lsblk();
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let backend = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         [] => Backend::Real,

@@ -2,17 +2,13 @@
 
 use std::time::Duration;
 
-use crate::disks::{Disk, Partition};
+use crate::disks::{Disk, MIB, Partition};
 use crate::job::{Reporter, Stage, Stopped};
+use crate::space::{self, ESP, FILES, REPAIR, RESERVED, Room};
+use crate::table::{Entry, Table, Unread};
 
 pub fn disks() -> Vec<Disk> {
-    let part = |name: &str, size, fs: &str, label: &str| Partition {
-        name: name.into(),
-        size,
-        fs: fs.into(),
-        label: label.into(),
-    };
-    let disk = |name: &str, model: &str, size, why: &str, partitions| Disk {
+    let disk = |name: &str, model: &str, size, why: &str| Disk {
         name: name.into(),
         id: format!("pretend:{size}:{name}"),
         model: model.into(),
@@ -22,42 +18,109 @@ pub fn disks() -> Vec<Disk> {
         why: why.into(),
         fs: String::new(),
         label: String::new(),
-        partitions,
+        partitions: Vec::new(),
+        free: Room::default(),
+        layout: String::new(),
+        table: None,
         sector: 512,
         seq: 1,
     };
+    let mut windows = disk("nvme0n1", "Made-up SSD 990", 2_000_398_934_016, "");
+    partition(
+        &mut windows,
+        &[
+            (100, ESP, "vfat", "SYSTEM"),
+            (16, RESERVED, "", ""),
+            (1_200_000, FILES, "ntfs", "Windows"),
+            (300_000, FILES, "ntfs", "Photos"),
+        ],
+        // Windows keeps its repair files at the end.
+        Some((700, REPAIR, "ntfs", "Recovery")),
+    );
     // Used whole, without partitions: not an empty disk.
-    let mut whole = disk("sdd", "Made-up backup disk", 1_000_204_886_016, "", vec![]);
+    let mut whole = disk("sdd", "Made-up backup disk", 1_000_204_886_016, "");
     whole.fs = "crypto_LUKS".into();
-    vec![
-        disk(
-            "nvme0n1",
-            "Made-up SSD 990",
-            2_000_398_934_016,
-            "",
-            vec![
-                part("nvme0n1p1", 272_629_760, "vfat", "SYSTEM"),
-                part("nvme0n1p2", 1_999_286_304_768, "ntfs", "Windows"),
-                part("nvme0n1p3", 838_860_800, "ntfs", "Recovery"),
-            ],
-        ),
+    let mut stick = disk(
+        "sdb",
+        "Made-up USB stick",
+        30_752_636_928,
+        "skyarch is running from it",
+    );
+    partition(
+        &mut stick,
+        &[(3072, FILES, "iso9660", "SKYARCH_202612")],
+        None,
+    );
+    let mut all = vec![
+        windows,
         whole,
-        disk("sda", "Made-up empty disk", 500_107_862_016, "", vec![]),
-        disk(
-            "sdb",
-            "Made-up USB stick",
-            30_752_636_928,
-            "skyarch is running from it",
-            vec![part("sdb1", 3_221_225_472, "iso9660", "SKYARCH_202612")],
-        ),
+        disk("sda", "Made-up empty disk", 500_107_862_016, ""),
+        stick,
         disk(
             "sdc",
             "Made-up small disk",
             16_013_942_784,
             "It is too small: skyarch needs 24 GiB",
-            vec![],
         ),
-    ]
+    ];
+    for disk in all.iter_mut().filter(|disk| disk.usable) {
+        let table = disk.table.take().ok_or(Unread::Missing);
+        let labels = disk.partitions.clone();
+        space::look_at(disk, table, |name| {
+            let named = |label: &str| labels.iter().any(|p| p.name == name && p.label == label);
+            let folder = if named("Windows") {
+                "Windows"
+            } else {
+                "Pictures"
+            };
+            Ok(vec![folder.into()])
+        });
+    }
+    all
+}
+
+/// A partition's MiB, what it is for, its file system and label.
+type Made<'a> = (u64, &'a str, &'a str, &'a str);
+
+/// Partitions from the start of a made-up disk, and one at its end.
+fn partition(disk: &mut Disk, parts: &[Made], last: Option<Made>) {
+    let sectors = MIB / disk.sector;
+    let end = disk.size / MIB - 1;
+    let mut from = 1;
+    let mut entries = Vec::new();
+    for (part, is_last) in (parts.iter().map(|part| (*part, false))).chain(last.map(|p| (p, true)))
+    {
+        let (size, kind, fs, label) = part;
+        let start = if is_last { end - size } else { from };
+        let number = disk.partitions.len() as u32 + 1;
+        entries.push(Entry {
+            number,
+            start: start * sectors,
+            size: size * sectors,
+            kind: kind.into(),
+            uuid: format!("00000000-0000-0000-0000-{number:012}"),
+            name: String::new(),
+            attrs: String::new(),
+        });
+        disk.partitions.push(Partition {
+            name: space::part_name(&disk.name, number),
+            size: size * MIB,
+            fs: fs.into(),
+            label: label.into(),
+            what: "",
+            room: Room::default(),
+            number,
+            start: start * MIB,
+        });
+        from = start + size;
+    }
+    disk.table = Some(Table {
+        first: 34,
+        last: disk.size / disk.sector - 34,
+        sector: disk.sector,
+        room: 128,
+        entries,
+    });
 }
 
 /// Goes through the stages in about half a minute.

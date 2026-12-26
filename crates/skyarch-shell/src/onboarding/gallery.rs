@@ -13,7 +13,7 @@ use gtk::prelude::*;
 use gtk::{Application, ApplicationWindow, gio};
 use skyarch_setup::first::SetupPage;
 use skyarch_setup::flow::Page;
-use skyarch_setup::install::{Disk, InstallPage, Partition};
+use skyarch_setup::install::{Disk, InstallPage, Partition, Place, Room};
 use skyarch_setup::install1::{Confirm, State, Status};
 use skyarch_ui::Theme;
 use skyarch_ui::picture::{draw, lay_out, settle};
@@ -36,18 +36,45 @@ fn disks() -> Vec<Disk> {
         usable: true,
         ..Disk::default()
     };
-    let part = |label: &str, fs: &str, size: u64| Partition {
-        name: "nvme0n1p1".into(),
+    // `why` it can't be used, none where it can.
+    let part = |name: &str, label: &str, fs: &str, size: u64, what: &str, why: &str| Partition {
+        name: name.into(),
         size,
         fs: fs.into(),
         label: label.into(),
+        what: what.into(),
+        room: Room {
+            size,
+            usable: why.is_empty(),
+            why: why.into(),
+        },
     };
     vec![
         Disk {
             partitions: vec![
-                part("SYSTEM", "vfat", 272_629_760),
-                part("Windows", "ntfs", 1_999_286_304_768),
+                part(
+                    "nvme0n1p1",
+                    "SYSTEM",
+                    "vfat",
+                    104_857_600,
+                    "start",
+                    "The computer starts from it",
+                ),
+                part(
+                    "nvme0n1p3",
+                    "",
+                    "ntfs",
+                    1_258_291_200_000,
+                    "windows",
+                    "Windows is on it",
+                ),
+                part("nvme0n1p4", "Photos", "ntfs", 314_572_800_000, "files", ""),
             ],
+            free: Room {
+                size: 426_000_000_000,
+                usable: true,
+                why: String::new(),
+            },
             ..disk("nvme0n1", "Made-up SSD 990", 2_000_398_934_016)
         },
         Disk {
@@ -64,11 +91,11 @@ fn disks() -> Vec<Disk> {
 }
 
 /// The pages the person fills in, and what the service does.
-fn installs() -> Vec<(String, InstallPage, Status)> {
-    let mut installs: Vec<(String, InstallPage, Status)> = InstallPage::ALL
+fn installs() -> Vec<(String, InstallPage, Status, Option<Place>)> {
+    let mut installs: Vec<(String, InstallPage, Status, Option<Place>)> = InstallPage::ALL
         .iter()
         .filter(|page| !matches!(page, InstallPage::Progress | InstallPage::Done))
-        .map(|page| (page.id().to_owned(), *page, Status::default()))
+        .map(|page| (page.id().to_owned(), *page, Status::default(), None))
         .collect();
     let service = |name: &str, state, stage: &str, message: &str, holding| {
         let status = Status {
@@ -79,6 +106,8 @@ fn installs() -> Vec<(String, InstallPage, Status)> {
                 disk: "nvme0n1".into(),
                 model: "Made-up SSD 990".into(),
                 size: 2_000_398_934_016,
+                place: None,
+                room: 0,
                 user: "ada".into(),
                 host: "skyarch".into(),
                 encrypted: true,
@@ -91,15 +120,15 @@ fn installs() -> Vec<(String, InstallPage, Status)> {
             holding,
             ..Status::default()
         };
-        (name.to_owned(), InstallPage::Review, status)
+        (name.to_owned(), InstallPage::Review, status, None)
     };
-    let (name, page, mut others) =
+    let (name, page, mut others, place) =
         service("keys-of-another", State::Confirm, "checking", "", false);
     if let Some(confirm) = others.confirm.as_mut() {
         confirm.by = "another program".into();
     }
     installs.extend([
-        (name, page, others),
+        (name, page, others, place),
         service("keys", State::Confirm, "checking", "", false),
         service("keys-held", State::Confirm, "checking", "", true),
         service("installing", State::Installing, "base", "", false),
@@ -112,6 +141,28 @@ fn installs() -> Vec<(String, InstallPage, Status)> {
         ),
         service("done", State::Done, "finishing", "", false),
     ]);
+    // Next to what is on the disk.
+    for (name, place, room) in [
+        ("free", Place::Free, 426_000_000_000),
+        (
+            "partition",
+            Place::Partition("nvme0n1p4".into()),
+            314_572_800_000,
+        ),
+    ] {
+        for page in [InstallPage::Disk, InstallPage::Review] {
+            let name = format!("{}-{name}", page.id());
+            installs.push((name, page, Status::default(), Some(place.clone())));
+        }
+        let (keys, page, mut status, _) = service("keys", State::Confirm, "checking", "", false);
+        if let Some(confirm) = status.confirm.as_mut() {
+            confirm.place = Some(place.clone());
+            confirm.room = room;
+        }
+        installs.push((format!("{keys}-{name}"), page, status, Some(place.clone())));
+        let (done, page, status, _) = service("done", State::Done, "finishing", "", false);
+        installs.push((format!("{done}-{name}"), page, status, Some(place)));
+    }
     installs
 }
 
@@ -175,10 +226,16 @@ fn draw_all(theme: &Theme, folder: &Path) {
     for scheme in ["dark", "light"] {
         theme.scheme(scheme);
         for (shape, (width, height)) in SIZES {
-            for (name, page, status) in installs() {
-                let install = Install::pictured(&app, page, &status, &disks());
+            for (name, page, status, place) in installs() {
+                let install = Install::pictured(&app, page, &status, &disks(), place.as_ref());
                 install.window().set_default_size(width, height);
                 install.present();
+                // All of these pages' choices and warnings at once, also below what a window shows.
+                let is_long = matches!(page, InstallPage::Disk | InstallPage::Review);
+                if place.is_some() && is_long && shape.is_empty() && status == Status::default() {
+                    let content = install.window().child().expect("the window's content");
+                    content.set_height_request(1130);
+                }
                 let name = format!("install-{name}{shape}");
                 picture(install.window(), scheme, folder, &name);
             }

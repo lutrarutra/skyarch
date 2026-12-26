@@ -7,6 +7,7 @@ use serde::Deserialize;
 
 use crate::disks::Disk;
 use crate::password::Secrets;
+use crate::space::Place;
 
 /// What goes back over D-Bus: `ai.skyarch.Install1.Error.<page id>`, with a sentence to show.
 #[derive(Debug, zbus::DBusError)]
@@ -41,7 +42,15 @@ pub enum Error {
 pub struct Answers {
     pub disk: String,
     pub disk_id: String,
-    /// The disk's name as the person typed it, to allow erasing it.
+    /// Where on it: all of it, the free space, or one partition.
+    #[serde(default)]
+    pub place: Place,
+    /// `Disk::layout` as it was shown, except for the whole disk.
+    #[serde(default)]
+    pub layout: String,
+    /// The name of the disk or partition as the person typed it, to allow erasing it. Not asked for with the
+    /// free space, where nothing is erased.
+    #[serde(default)]
     pub erase: String,
     pub encrypt: bool,
     pub user: String,
@@ -64,7 +73,7 @@ impl Answers {
         serde_json::from_str(json).map_err(|e| Error::Invalid(format!("The answers: {e}")))
     }
 
-    /// Everything that can be said without the passwords. Gives the disk to erase.
+    /// Everything that can be said without the passwords. Gives the disk to install on.
     pub fn check(&self, disks: &[Disk]) -> Result<Disk, Error> {
         self.check_locale()?;
         self.check_user()?;
@@ -87,13 +96,40 @@ impl Answers {
         if !disk.usable {
             return Err(Error::Disk(format!("{}: {}", disk.name, disk.why)));
         }
-        if self.erase != disk.name {
-            return Err(Error::Review(format!(
-                "Type {} to allow erasing the disk",
-                disk.name
-            )));
-        }
+        self.check_place(disk)?;
         Ok(disk.clone())
+    }
+
+    /// The place on it can be used, is as it was shown, and what is erased was typed.
+    fn check_place(&self, disk: &Disk) -> Result<(), Error> {
+        let (name, room) = match &self.place {
+            Place::Disk => (Some(&disk.name), None),
+            Place::Free => (None, Some(&disk.free)),
+            Place::Partition(name) => {
+                let part = disk.partition(&self.place);
+                let part = part.ok_or_else(|| {
+                    Error::Disk(format!("The partition {name} isn't there any more"))
+                })?;
+                (Some(name), Some(&part.room))
+            }
+        };
+        if let Some(room) = room {
+            if !room.usable {
+                return Err(Error::Disk(format!("{}: {}", disk.name, room.why)));
+            }
+            if self.layout != disk.layout {
+                return Err(Error::Disk(format!(
+                    "The partitions of {} changed since you chose. Look at them again",
+                    disk.name
+                )));
+            }
+        }
+        match name {
+            Some(name) if self.erase != *name => {
+                Err(Error::Review(format!("Type {name} to allow erasing it")))
+            }
+            _ => Ok(()),
+        }
     }
 
     fn check_locale(&self) -> Result<(), Error> {
@@ -246,6 +282,9 @@ pub mod tests {
             fs: String::new(),
             label: String::new(),
             partitions: Vec::new(),
+            free: crate::space::Room::default(),
+            layout: String::new(),
+            table: None,
             sector: 512,
             seq: 1,
         }
@@ -272,6 +311,63 @@ pub mod tests {
             assert!(
                 matches!(answers.check(&[disk()]), Err(Error::Review(_))),
                 "{typed:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn beside_others_it_goes_where_it_was_shown() {
+        use crate::space::Room;
+        let room = |usable| Room {
+            size: 1,
+            usable,
+            why: if usable {
+                String::new()
+            } else {
+                "Windows is on it".into()
+            },
+        };
+        let part = |name: &str, usable| crate::disks::Partition {
+            name: name.into(),
+            size: 1,
+            fs: String::new(),
+            label: String::new(),
+            what: "",
+            room: room(usable),
+            number: 1,
+            start: 0,
+        };
+        let mut disk = disk();
+        disk.free = room(true);
+        disk.layout = "shown".into();
+        disk.partitions = vec![part("nvme0n1p3", false), part("nvme0n1p4", true)];
+        let check = |place: &str, erase: &str, layout: &str| {
+            let mut answers = answers();
+            answers.place = serde_json::from_str(place).unwrap();
+            answers.erase = erase.into();
+            answers.layout = layout.into();
+            answers.check(std::slice::from_ref(&disk))
+        };
+        assert!(check(r#""free""#, "", "shown").is_ok());
+        assert!(check(r#"{"partition": "nvme0n1p4"}"#, "nvme0n1p4", "shown").is_ok());
+        assert!(check(r#""disk""#, "nvme0n1", "").is_ok());
+        for (place, erase, layout) in [
+            (r#""free""#, "", "another"),
+            (r#"{"partition": "nvme0n1p4"}"#, "nvme0n1p4", "another"),
+            (r#"{"partition": "nvme0n1p3"}"#, "nvme0n1p3", "shown"),
+            (r#"{"partition": "nvme0n1p9"}"#, "nvme0n1p9", "shown"),
+        ] {
+            let error = check(place, erase, layout);
+            assert!(matches!(error, Err(Error::Disk(_))), "{place}: {error:?}");
+        }
+        for (place, erase) in [
+            (r#"{"partition": "nvme0n1p4"}"#, "nvme0n1"),
+            (r#"{"partition": "nvme0n1p4"}"#, ""),
+            (r#""disk""#, ""),
+        ] {
+            assert!(
+                matches!(check(place, erase, "shown"), Err(Error::Review(_))),
+                "{place}"
             );
         }
     }
