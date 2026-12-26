@@ -45,7 +45,7 @@ with a message instead of a conflict.
 | Services that run | `80-skyarch.preset` | greetd, [the first start](first-start.md) (does nothing on an installed computer), NetworkManager, bluetooth, power-profiles-daemon; applied once, when the package is first installed. PipeWire and the keyring switch themselves on |
 | Terminal and its zsh, browser, default apps, dark, dead keys in GTK's apps | `/etc/xdg/kitty`, `/usr/share/skyarch/zsh`, `/etc/firefox/policies/policies.json`, `/usr/share` | each program's own system-wide settings; a user's come first |
 | Chromium's and Electron's accessibility flag | `/usr/share/user-tmpfiles.d` | copied into the home folder at login, where there is no such file |
-| The system's name | `/etc/os-release` → `/usr/share/skyarch/os-release` (tmpfiles) | `ID=skyarch`, `ID_LIKE=arch` |
+| The system's name | `/etc/os-release` → `/usr/share/skyarch/os-release` (tmpfiles, `10-skyarch-name.conf`: before systemd's `etc.conf`, or it doesn't count) | `ID=skyarch`, `ID_LIKE=arch` |
 | Our repository | `/etc/pacman.d/skyarch.conf` | read once `/etc/pacman.conf` includes it ([updates.md](updates.md), 7) |
 
 Files under `/etc` are in `backup`, so pacman never overwrites a change made to them.
@@ -310,6 +310,9 @@ of that run is tried again: for a change of the trials themselves.
 - **It goes through the window as a person does**, with keys on the virtual keyboard, and reads with `skyarch a11y` which control has the
   keyboard. If that fails, it says where, starts the install through the service's bus interface so that the rest is tried too, and
   ends as failed. Super+Y is held on the virtual keyboard either way.
+- **Updates are looked for on the page in Settings**, by its button. The trial's own calls are refused by the service for packages, rightly: they don't
+  come from the session of who sits at the computer.
+- **The start menu** is in the pictures named `start-menu`, next to another system with both.
 - **What a failure leaves:** a picture of that moment, and where nothing more can be tried also the journal, `archinstall`'s log and the
   list of packages, named after the start they are of (`first`, `medium`, `installed`, `again`). The other trials go on.
 - **Its way into the system** is a small script that the virtual firmware hands to systemd (`dev/iso/guest.sh`); nothing

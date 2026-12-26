@@ -65,7 +65,7 @@ package_skyarch-config() {
   install -Dm644 sysctl/80-skyarch.conf "$pkgdir/usr/lib/sysctl.d/80-skyarch.conf"
   install -Dm644 systemd/system-preset/80-skyarch.preset \
     "$pkgdir/usr/lib/systemd/system-preset/80-skyarch.preset"
-  install -Dm644 tmpfiles/skyarch.conf "$pkgdir/usr/lib/tmpfiles.d/skyarch.conf"
+  install -Dm644 -t "$pkgdir/usr/lib/tmpfiles.d" tmpfiles/*.conf
   install -Dm644 os-release "$pkgdir/usr/share/skyarch/os-release"
 
   # kitty's settings, for every account without its own: the agent reads kitty over its socket.

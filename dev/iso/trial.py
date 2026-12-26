@@ -198,6 +198,13 @@ class Machine:
         self.ask("screendump", filename=str(path))
         return pixels(path.read_bytes())
 
+    def menu(self):
+        """What systemd-boot's menu says while it is on the screen: the firmware writes it to the serial port as well."""
+        said = self.serial.read_bytes()[:1 << 16].decode(errors="replace") if self.serial.exists() else ""
+        # It clears the screen when it goes.
+        on = said.rpartition("\x1b[2J")[2]
+        return re.sub("(\x1b\\[[0-9;=]*[A-Za-z]|[\\s─])+", " ", on).strip() if "Boot in" in on else ""
+
     # Its keyboard.
 
     def press(self, *keys, seconds=0.08):
@@ -271,6 +278,8 @@ class Trial:
         self.pictures = 0
         self.last = None
         self.start_picture = False
+        self.start_menu = ""  # what it says, once there is a picture of it
+        self.user = "live"  # whose windows are read
         self.lit = None  # since when the screen shows more than text or the start picture
         self.machine = None
         for folder in ("/usr/share/OVMF", "/usr/share/edk2/x64"):
@@ -310,7 +319,13 @@ class Trial:
 
     def look(self, name):
         """Keeps a picture of the screen if it has changed much, and sees whether it is the start picture."""
+        menu = "" if self.start_menu else self.machine.menu()
         width, height, rgb = self.machine.screen()
+        # It is a few words on black, which is too little of a change for below. It has to be there still.
+        if menu and self.machine.menu() and any(max(pixel) > 150 for _, _, pixel in grid(width, height, rgb, 2)):
+            self.start_menu = menu
+            self.keep("start-menu", width, height, rgb)
+            return
         if not self.start_picture or not is_lit(width, height, rgb):
             self.lit = None
         elif self.lit is None:
@@ -344,7 +359,7 @@ class Trial:
     def start(self, name, drives, stick=None, meanwhile=None):
         """Starts a virtual PC and waits until its system answers; `meanwhile` is called again and again until then."""
         say(f"starting {name}")
-        self.start_picture, self.lit = False, None
+        self.start_picture, self.start_menu, self.lit = False, "", None
         self.machine = Machine(self, name, drives, stick)
 
         def answers():
@@ -406,7 +421,7 @@ class Trial:
     # The installer's window.
 
     def controls(self):
-        said = self.machine.run("skyarch a11y --json", 30, user="live")
+        said = self.machine.run("skyarch a11y --json", 30, user=self.user)
         try:
             return json.loads(said)["controls"] if said else []
         except ValueError:
@@ -627,7 +642,8 @@ class Trial:
     def installed(self, drives, encrypt):
         name = "installed"
         self.start(name, drives, meanwhile=self.unlock() if encrypt else None)
-        m = self.machine
+        m, self.user = self.machine, USER
+        self.check("the start menu is on the screen, with skyarch", "skyarch (" in self.start_menu, self.start_menu or "no picture shows it")
         kinds = m.run("lsblk -snro FSTYPE,TYPE $(findmnt -no SOURCE / | sed 's/\\[.*//')") or m.said
         self.check(f"its drive is {'' if encrypt else 'not '}encrypted", ("crypto_LUKS" in kinds) == encrypt, kinds)
         graphical = self.wait(
@@ -652,7 +668,8 @@ class Trial:
             "nothing of the medium is left": "for of in /etc/pacman.d/skyarch-medium.conf /usr/share/skyarch-medium "
             "/etc/greetd/live.toml /home/live; do if [[ -e $of ]]; then echo $of; exit 1; fi; done; "
             "! id live 2>/dev/null && ! pacman -Q skyarch-installer 2>/dev/null",
-            "its name is skyarch": "grep -qx ID=skyarch /etc/os-release && bootctl list --no-pager | grep -i 'title: *skyarch'",
+            "its name is skyarch": "readlink /etc/os-release; cat /etc/os-release; grep -qx ID=skyarch /etc/os-release",
+            "its name in the start menu is skyarch": "bootctl list --no-pager; bootctl list --no-pager | grep -qi 'title: *skyarch'",
         }.items():
             self.check(what, m.run(script) is not None, m.said)
         self.logs(name)
@@ -667,9 +684,37 @@ class Trial:
         self.check("the lists can be looked up", m.run("pacman -Sy", 180) is not None, m.said)
         good = m.run("d=$(mktemp -d) && chmod 755 $d && pacman -Sw --noconfirm --cachedir $d skyarch/skyarch-keyring", 120)
         self.check("a package of ours can be had, with its signature", good is not None, m.said)
-        call = "busctl --timeout=170 call ai.skyarch.Packages1 /ai/skyarch/Packages1 ai.skyarch.Packages1 PlanUpgrade"
-        self.check("the Updates page's service can look for updates", m.run(call, 180, user=USER) is not None, m.said)
+        try:
+            good, why = self.updates_page()
+        except (LookupError, TypeError) as error:
+            good, why = False, error
+        self.picture("updates")
+        if not good:
+            why = f"{why}\n{m.run('journalctl -b --no-pager -n 30 -t skyarchd -t skyarch-settings -t skyarch-pkgd') or m.said}"
+        self.check("the page Updates in Settings looks for updates and says what there is", good, why)
         say(f"new since the medium was made: {len((m.run('pacman -Qu') or '').splitlines())} packages")
+
+    def updates_page(self):
+        """Has the page look, as the person does: only who sits at the computer may, and this script's own calls don't count
+        as that. Whether it went well, and what the page says."""
+        m = self.machine
+        # Away from the window that sets skyarch up.
+        m.press("meta_l", "2")
+        time.sleep(1)
+        if m.run("systemd-run --user --collect --quiet --unit=trial-settings skyarch-settings updates", user=USER) is None:
+            return False, m.said
+        # It may be looking already, by itself.
+        if not self.wait("the page Updates", 180, lambda: self.has("Check now"), "updates", every=2):
+            return False, "There is no \"Check now\": " + self.words()
+        self.button("Check now")
+        self.wait("the look for updates", 180, lambda: self.has("Check now"), "updates", every=2)
+        kept = m.run(f"cat /home/{USER}/.local/state/skyarch/updates.json") or "{}"
+        words, kept = self.words(), json.loads(kept)
+        good = re.search(r"Up to date|updates? (is|are) waiting|Better wait", words) and "Checked " in words
+        return bool(good and kept.get("checked") and not kept.get("problem")), f"{kept.get('problem')}\n{words}"
+
+    def words(self):
+        return " | ".join(control["name"] for control in self.controls() if control["name"])
 
     def more(self):
         """What else a trial looks at in the new system."""
