@@ -78,7 +78,7 @@ write() {
 }
 
 put() {
-  local folder=$1 tag commit computers there kind now
+  local folder=$1 tag commit computers there kind='' now
   tag=$(<"$folder/tag") commit=$(<"$folder/commit") computers=$(<"$folder/computers")
 
   # What it is on, if it is there. All that begin like it are told.
@@ -94,7 +94,11 @@ put() {
   # A list, as one that isn't there can't be told from one that can't be asked for otherwise.
   there=$(gh release list --repo "$repository" --limit 1000 --json tagName --jq ".[] | select(.tagName == \"$tag\") | .tagName")
   if [[ -z $there ]]; then
-    gh release create "$tag" --repo "$repository" --target "$commit" --title "skyarch ${tag#v}" --prerelease \
+    # GitHub refuses a commit by name once main has other workflow files. With the tag there already
+    # (git push origin COMMIT:refs/tags/TAG, then `put` by hand), it needs none.
+    local on=(--target "$commit")
+    [[ -z $kind ]] || on=(--verify-tag)
+    gh release create "$tag" --repo "$repository" "${on[@]}" --title "skyarch ${tag#v}" --prerelease \
       --notes-file "$folder/text.md"
     return
   fi
