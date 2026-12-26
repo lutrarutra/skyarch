@@ -23,6 +23,7 @@ on:
       graphics:
         description: The virtual PCs' graphics; virgl has 3D
         type: choice
+        default: software
         options: [software, virgl]
 
 permissions:
