@@ -205,7 +205,7 @@ Not made yet. How they will join:
   which may be too little: to be tried.
 - **The Mac image:** a root file system for Asahi's installer, made in the ARM container from the published packages, with a list for the installer
   that says where it is.
-- **Both** go into the same bucket under `images/`, with the date in the name, a file of sums and its signature by the same key. The page to download
+- **Both** go into the same bucket under `downloads/`, with the date in the name, a file of sums and its signature by the same key. The page to download
   them names the newest. They are gigabytes: keep the last two, or the 10 GB are soon full. `skyarch-release` sends a file in one
   piece, which R2 takes up to 5 GB.
 

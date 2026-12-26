@@ -5,7 +5,7 @@
 # there is no key, and this can't be built.
 
 pkgname=skyarch-keyring
-pkgver=20261226
+pkgver=20261226.1
 pkgrel=1
 pkgdesc="The key that skyarch's packages are signed with"
 arch=(any)
@@ -14,7 +14,7 @@ license=(MIT)
 depends=(pacman)
 install=skyarch-keyring.install
 source=(skyarch.gpg skyarch-trusted skyarch-revoked)
-sha256sums=(66f059ce9d4df35f9f6506365db385dde58788f63f9915cb40b1b0aa146d5149 55705cf4f1b24431e0739dd07cada30c1d8076193bfa15807ce2520844490db1 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855)
+sha256sums=(a90bfc310d289f01ef03364a2bf14dbbe988600144e3ce741bc33074943091f9 55705cf4f1b24431e0739dd07cada30c1d8076193bfa15807ce2520844490db1 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855)
 
 package() {
   install -Dm644 -t "$pkgdir/usr/share/pacman/keyrings" skyarch.gpg skyarch-trusted skyarch-revoked
