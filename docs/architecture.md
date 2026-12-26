@@ -2897,32 +2897,41 @@ What an agent hears of is put together where it is started or asked, from its ro
 | | System skills | Developer skills | Workflows |
 |---|---|---|---|
 | System agent | those that are on, as below | never | the one that the user called, with that request |
-| Developer agent | never | a copy of those that are on, at its start | never |
+| Developer agent | never | those that are on, by a link or a copy | never |
 | Developer agent that may use the desktop | those that are on, by the MCP server | as before | never |
 
 - **For the system agent** `context/skills.rs` is the only place, whichever program answers: `on` gives the system skills, `called` a workflow.
   What it hands over with `develop` is the task; the skills it has aren't in it.
-- **For a developer agent** `developer` in `crates/skyarch/src/coding.rs` is the only place, for a start with `<>` and for a handover. It has
-  `skyarch_skills::developer` copy the skills that are on to `$XDG_RUNTIME_DIR/developer-skills/<pid>`, for this one run, and points the
-  agent there. A copy, so that nothing leads to the others and what runs is what was consented to. It is deleted at the next start after
-  that agent has ended. With none on, nothing is made, and the command line, the environment and the files are those of a start without skyarch.
+- **For a developer agent** each developer skill that is on is a link in `~/.agents/skills` (`skyarch_skills::links`), where Codex,
+  Pi and OpenCode look by themselves. So they also have it when the user starts them in a terminal of their own. The
+  others get a copy for one start: `developer` in `crates/skyarch/src/coding.rs`, for a start with `<>` and for a handover, has
+  `skyarch_skills::developer` copy the skills that are on to `$XDG_RUNTIME_DIR/developer-skills/<pid>` and points the agent there. It is
+  deleted at the next start after that agent has ended. With none on, neither is made, and the command line, the environment
+  and the files are those of a start without skyarch.
 - **With the desktop** its MCP server has `lookup`, for skills alone, and `skill_tool` too, while a system skill is on (`granted.rs`).
-- **No skill lies where an agent looks by itself:** not in `~/.claude/skills` or `~/.agents/skills`, and not in a project.
+- **The links** follow every change of what is on or where it lies: they are kept by the functions that turn a skill on or
+  off, change, move or forget it, and at skyarchd's start and that of a developer agent. One counts as ours only if it leads to a
+  developer skill of the same name in skyarch's folders. All else in `~/.agents/skills` stays: where something of the user's has the
+  name, or the folder is itself a link, the skill isn't linked and its row says so. The folders are removed with the last link, if
+  they were made here and are empty. A link leads to the skill itself, so an edit made by hand is seen there until the next of
+  these moments, when the skill counts as changed and is off. The link's target names skyarch's folder.
+- **The system agent doesn't see them,** whichever program it is: each runs with a `HOME` of its own, in a folder outside the user's or, as
+  Antigravity, confined to its own. No system skill or workflow is ever linked.
 - A developer agent keeps what it was started with. What is turned on or off, or the switch, counts from the next start; the page says
-  so in the row of one that a running agent still has. One that the user starts in a terminal of their own gets nothing.
+  so in the row of one that a running agent still has a copy of.
 
 Tests start each of the five agents with a skill of each kind and look at all that they are given (`crates/skyarch/tests/given.rs`, and
 `each_agent_hears_of_its_own_skills_and_of_no_others` in skyarchd's `mcp.rs`).
 
-How each developer agent is given them, by what its maker has for one start:
+How each developer agent has them, each in one way only:
 
 | Agent | By |
 |---|---|
-| Claude Code | `--plugin-dir`: a plugin `my-skills` for this session ([plugins](https://code.claude.com/docs/en/plugins)) |
-| Pi | `--skill`, a folder (its `docs/skills.md`) |
-| OpenCode | `skills` in `OPENCODE_CONFIG_CONTENT`, joined with the person's, and `--standalone` ([skills](https://opencode.ai/docs/skills/)) |
-| Codex | nothing for one start: it reads only folders that hold for every start ([skills](https://learn.chatgpt.com/docs/build-skills)). The page says so |
-| Antigravity | the same ([skills](https://antigravity.google/docs/skills)) |
+| Codex | the links, which it follows ([skills](https://learn.chatgpt.com/docs/build-skills)); it has no way for one start |
+| Pi | the links (its `docs/skills.md`; tried with 1.11.0) |
+| OpenCode | the links ([skills](https://opencode.ai/docs/skills/); its `skill-scan.ts` follows them) |
+| Claude Code | `--plugin-dir`: a plugin `my-skills` for this session ([plugins](https://code.claude.com/docs/en/plugins)); it doesn't read `~/.agents` |
+| Antigravity | `--add-dir`: the copy, as one more folder of its workspace ([discovery](https://antigravity.google/docs/customization-discovery?tab=cli)). It reads `~/.agents/skills` too, but whether it follows links isn't documented, and users report that it doesn't; if it does, it keeps one of two with the same name |
 
 Which skills are on, and what the user consented to, is in `~/.config/skyarch/skills.json`: per
 skill, on or off, and a hash of what it contributes (its header, its body and its scripts). A

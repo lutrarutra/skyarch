@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     Error, MAX_SIZE, Origin, Root, SKILL_FILE, Skill, SkillKind, add, config_dir, find, find_in,
-    roots,
+    links, roots,
 };
 
 /// What a package's skill was when the person made it theirs.
@@ -118,7 +118,9 @@ pub fn made_theirs(kind: SkillKind, id: &str) -> Result<(), Error> {
     add::copy_over(skill, &root)?;
     let mut originals = originals();
     originals.insert(id.to_owned(), copied);
-    keep(&originals).map_err(io)
+    let kept = keep(&originals).map_err(io);
+    links::keep();
+    kept
 }
 
 /// Writes `text` as the `SKILL.md` of the skill `id`, which is the person's from then on. What isn't right is refused, and
@@ -141,7 +143,9 @@ pub fn write(kind: SkillKind, id: &str, text: &str) -> Result<(), Error> {
         made_theirs(kind, id)?;
     }
     let dir = crate::user_dir(kind).ok_or_else(|| Error("there is no home folder".into()))?;
-    replace(&dir.join(id), text).map_err(|e| Error(format!("{id}: {e}")))
+    replace(&dir.join(id), text).map_err(|e| Error(format!("{id}: {e}")))?;
+    links::keep();
+    Ok(())
 }
 
 fn replace(dir: &Path, text: &str) -> io::Result<()> {
@@ -154,6 +158,7 @@ fn replace(dir: &Path, text: &str) -> io::Result<()> {
 
 /// Nothing is kept of what the original of `id` was: the person's copy is gone.
 pub fn forget(id: &str) -> io::Result<()> {
+    links::keep();
     let mut originals = originals();
     match originals.remove(id) {
         Some(_) => keep(&originals),

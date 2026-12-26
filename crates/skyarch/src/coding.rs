@@ -133,7 +133,7 @@ fn begins(paths: &Paths, file: &Path) -> Result<(), Box<dyn Error>> {
 }
 
 /// `found` started as a developer, which is all that such an agent gets, from the card and from the agent that uses the
-/// desktop alike: `task`, `model`, the developer skills that are on, and with `desktop`, the person's switch, skyarch's
+/// desktop alike: `task`, `model`, the developer skills that are on (by links or a copy, see `takes_skills`), and with `desktop`, the person's switch, skyarch's
 /// tools for that and by these the system skills (`granted` in skyarchd). A system skill or a workflow is nowhere in what
 /// is made here.
 pub fn developer(
@@ -143,10 +143,12 @@ pub fn developer(
     telling: Option<Telling<'_>>,
     desktop: bool,
 ) -> Result<Command, Box<dyn Error>> {
+    // One may have been changed by hand since it was turned on.
+    skyarch_skills::links::keep();
     let skills = match terminal::takes_skills(found.agent) {
-        true => skyarch_skills::developer::hand_over()
+        Some(below) => skyarch_skills::developer::hand_over(below)
             .map_err(|e| format!("your developer skills couldn't be handed over: {e}"))?,
-        false => {
+        None => {
             skyarch_skills::developer::clear();
             None
         }

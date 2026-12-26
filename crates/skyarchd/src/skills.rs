@@ -27,7 +27,7 @@ fn changes() -> MutexGuard<'static, ()> {
     CHANGES.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Changes the state as it is now, and writes it.
+/// Changes the state as it is now, and writes it; the links of the developer skills follow.
 pub fn change<T>(change: impl FnOnce(&mut State) -> T) -> Result<T, String> {
     let _alone = changes();
     let mut state = State::load();
@@ -35,6 +35,7 @@ pub fn change<T>(change: impl FnOnce(&mut State) -> T) -> Result<T, String> {
     state
         .save()
         .map_err(|e| format!("cannot write the skills' state: {e}"))?;
+    skyarch_skills::links::keep();
     Ok(changed)
 }
 

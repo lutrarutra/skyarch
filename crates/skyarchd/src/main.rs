@@ -366,6 +366,7 @@ fn desktop_thread(
     develop::remember();
     skills::sort_old();
     skills::tidy();
+    skyarch_skills::links::keep();
     let harnesses = harness::processes();
     loop {
         // Frames are kept while nothing else holds or wants the desktop; a request waiting for

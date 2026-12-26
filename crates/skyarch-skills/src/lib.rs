@@ -14,6 +14,7 @@ pub mod developer;
 pub mod edit;
 pub mod guide;
 mod kinds;
+pub mod links;
 mod list;
 #[allow(unsafe_code)]
 pub mod run;

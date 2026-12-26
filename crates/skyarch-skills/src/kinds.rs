@@ -78,7 +78,7 @@ impl SkillKind {
         match self {
             SkillKind::System => "A system skill: the system agent follows it when a request fits.",
             SkillKind::Developer => {
-                "A developer skill: the developer agents that skyarch starts for you get it."
+                "A developer skill: your developer agents get it, some also in a terminal of your own."
             }
             SkillKind::Workflow => {
                 "A workflow: it runs when you start it by its name, never by an agent's choice."
@@ -134,7 +134,9 @@ pub fn become_kind(id: &str, to: SkillKind) -> Result<(), Error> {
         return Err(Error(format!("{id} belongs to a package")));
     }
     let root = crate::user_dir(to).ok_or_else(|| Error("there is no home folder".into()))?;
-    goes_to(skill, to, &root)
+    goes_to(skill, to, &root)?;
+    crate::links::keep();
+    Ok(())
 }
 
 fn goes_to(skill: &Skill, to: SkillKind, root: &Path) -> Result<(), Error> {

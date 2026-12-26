@@ -39,8 +39,8 @@ To change one, edit it here. **A skill that changes turns off** until the person
 5. **Try each program** yourself, as `SKILL.md` says to start it, from another folder than its own, and with odd values too.
 6. **Read it once as a stranger would:** is it clear from the description alone when it is meant, and from the text alone what to do?
 7. **Tell the person** in two or three sentences what it does, and what its programs do. Then: "It is in Settings, Skills, Developer: turn it
-   on there. Every developer agent you start here after that has it." Claude Code, Pi and OpenCode can be given skills so;
-   Codex and Antigravity can't.
+   on there. Every developer agent you start here after that has it." Codex, Pi and OpenCode also have it when they start
+   them in a terminal, by a link in `~/.agents/skills`, which skyarch makes and takes away: make none yourself.
 8. **Try the whole, if they like:** once it is on, they start an agent on a small task that it fits.
 
 ## The form

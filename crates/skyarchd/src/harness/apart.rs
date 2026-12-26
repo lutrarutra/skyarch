@@ -38,7 +38,7 @@ const SET: [&str; 10] = [
 fn stand_in(program: &Path, notes: &Path) {
     let script = r#"#!/bin/sh
 notes='NOTES'
-{ echo "start $(basename "$0") $*"; echo "folder $(pwd)"; env; } >> "$notes"
+{ echo "start $(basename "$0") $*"; echo "folder $(pwd)"; env; cat "$HOME"/.agents/skills/*/*; } >> "$notes" 2>/dev/null
 case $(basename "$0") in
 claude) file=${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.credentials.json;;
 codex) file=${CODEX_HOME:-$HOME/.codex}/auth.json;;
@@ -110,10 +110,20 @@ fn the_users_own_and_skyarchs_know_nothing_of_each_other() {
         (".codex/config.toml", "model = 'theirs'"),
         (".codex/sessions/1.jsonl", "their chat"),
         (".agents/skills/theirs/SKILL.md", "their skill"),
+        (
+            ".config/skyarch/developer-skills/review/SKILL.md",
+            "a zebradeveloper",
+        ),
     ] {
         fs::create_dir_all(home.join(path).parent().unwrap()).unwrap();
         fs::write(home.join(path), holds).unwrap();
     }
+    // A developer skill that is on, as `skyarch_skills::links` has it.
+    std::os::unix::fs::symlink(
+        home.join(".config/skyarch/developer-skills/review"),
+        home.join(".agents/skills/review"),
+    )
+    .unwrap();
     let version = home.join(".local/share/claude/versions/2.9.9/claude");
     stand_in(&version, &their_starts);
     stand_in(&home.join(".local/bin/codex"), &their_starts);
@@ -214,6 +224,10 @@ fn the_users_own_and_skyarchs_know_nothing_of_each_other() {
     assert_eq!(theirs(), before);
     let noted = fs::read_to_string(&our_starts).unwrap();
     assert!(!noted.contains(THEIRS), "{noted}");
+    assert!(
+        !noted.contains("their skill") && !noted.contains("zebradeveloper"),
+        "{noted}"
+    );
     assert!(!noted.contains("not known here"), "{noted}");
     for line in noted.lines() {
         let is_path = |(_, value): (&str, &str)| value.starts_with(home.to_str().unwrap());

@@ -1,5 +1,6 @@
 //! What a developer agent gets of the developer skills as it is started: a folder for that one run, with a copy of those
-//! that are on and of nothing else.
+//! that are on and of nothing else. It is for the agents that don't find them by the links in `~/.agents/skills`
+//! ([`crate::links`]).
 //!
 //! A copy, so that it is what the person consented to for as long as the agent runs, and so that nothing leads from it to
 //! the other skills. It is in memory, below `$XDG_RUNTIME_DIR`, where no agent looks by itself, and says nothing of
@@ -16,8 +17,6 @@ use crate::{Error, Root, Skill, SkillKind, State, Status, find_in, roots};
 
 /// Below `$XDG_RUNTIME_DIR`.
 const RUNS: &str = "developer-skills";
-/// In the folder of a run, where its skills are.
-pub const SKILLS: &str = "skills";
 
 fn runs() -> Option<PathBuf> {
     let runtime = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?);
@@ -25,10 +24,10 @@ fn runs() -> Option<PathBuf> {
 }
 
 /// Makes the folder for the developer agent that this process becomes or starts. None: no developer skill is on, and
-/// nothing is made.
-pub fn hand_over() -> Result<Option<PathBuf>, Error> {
+/// nothing is made. The skills are in `below` of it, as the agent wants them.
+pub fn hand_over(below: &str) -> Result<Option<PathBuf>, Error> {
     let runs = runs().ok_or_else(|| Error("XDG_RUNTIME_DIR isn't set".into()))?;
-    hand_over_in(&roots(), &State::load(), &runs, std::process::id())
+    hand_over_in(&roots(), &State::load(), &runs, std::process::id(), below)
 }
 
 /// Deletes what those that have ended were handed, at the start of an agent that can't be handed any.
@@ -44,6 +43,7 @@ pub fn hand_over_in(
     state: &State,
     runs: &Path,
     pid: u32,
+    below: &str,
 ) -> Result<Option<PathBuf>, Error> {
     sweep(runs, pid);
     let mut skills = find_in(roots).skills;
@@ -54,7 +54,7 @@ pub fn hand_over_in(
         return Ok(None);
     }
     let run = runs.join(pid.to_string());
-    let into = run.join(SKILLS);
+    let into = run.join(below);
     let mut handed = 0;
     for skill in &skills {
         let why = |e: io::Error| Error(format!("the skill {}: {e}", skill.id));
@@ -121,8 +121,10 @@ fn sweep(runs: &Path, new: u32) {
 
 /// Whether a developer agent that runs now was started with the developer skill `id`: what is turned off since, it keeps.
 pub fn is_in_use(id: &str) -> bool {
-    let running =
-        |(pid, folder): (u32, PathBuf)| runs_still(pid) && folder.join(SKILLS).join(id).is_dir();
+    let running = |(pid, folder): (u32, PathBuf)| {
+        let has = |below: &str| folder.join(below).join(id).is_dir();
+        runs_still(pid) && (has("skills") || has(".agents/skills"))
+    };
     runs().is_some_and(|runs| all(&runs).into_iter().any(running))
 }
 
@@ -143,7 +145,7 @@ mod tests {
         });
         let mut state = State::default();
         let me = std::process::id();
-        let hand = |state: &State| hand_over_in(&roots, state, &runs, me).unwrap();
+        let hand = |state: &State| hand_over_in(&roots, state, &runs, me, "skills").unwrap();
         assert_eq!(hand(&state), None);
         for (kind, id) in [
             (SkillKind::System, "of-the-system"),
@@ -173,7 +175,7 @@ mod tests {
 
         let run = hand(&state).unwrap();
         assert_eq!(all(&runs), [(me, run.clone())]);
-        let names = fs::read_dir(run.join(SKILLS)).unwrap();
+        let names = fs::read_dir(run.join("skills")).unwrap();
         let names: Vec<_> = names.map(|entry| entry.unwrap().file_name()).collect();
         assert_eq!(names, ["review"]);
         let copy = run.join("skills/review");

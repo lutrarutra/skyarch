@@ -441,19 +441,24 @@ impl Desktop<'_> {
     }
 }
 
-/// Whether `agent` can be given skills for one start, by what its maker has for that. Codex reads them only from folders
-/// that hold for every start (learn.chatgpt.com/docs/build-skills), and so does Antigravity
-/// (antigravity.google/docs/skills): nothing is written there.
-pub fn takes_skills(agent: &Agent) -> bool {
-    matches!(agent.id, claude_code::ID | pi::ID | opencode::ID)
+/// Where in the folder made for one start `agent` wants the person's skills, if it is given them so.
+///
+/// Codex, Pi and OpenCode find them by the links in `~/.agents/skills` (`skyarch_skills::links`), and would have them twice.
+/// Claude Code doesn't look there. Antigravity does, but its documentation says nothing of links, and people report that it
+/// doesn't follow them: it is given copies.
+pub fn takes_skills(agent: &Agent) -> Option<&'static str> {
+    match agent.id {
+        claude_code::ID => Some("skills"),
+        antigravity::ID => Some(".agents/skills"),
+        _ => None,
+    }
 }
 
 /// What Claude Code calls the skills it is given: `/my-skills:review`.
 const PLUGIN: &str = "my-skills";
 
-/// Has `command` start with the skills in the folder `skills` of `run`, beside those that the person has there.
+/// Has `command` start with the skills in the folder `run`, beside those that the person has there.
 fn give_skills(agent: &Agent, run: &Path, command: &mut Command) -> Result<()> {
-    let skills = run.join("skills");
     match agent.id {
         // For one session, and not installed (code.claude.com/docs/en/plugins).
         claude_code::ID => {
@@ -463,22 +468,14 @@ fn give_skills(agent: &Agent, run: &Path, command: &mut Command) -> Result<()> {
             own::write(&about.join("plugin.json"), &plugin.to_string())?;
             command.arg("--plugin-dir").arg(run);
         }
-        // Its docs/skills.md.
-        pi::ID => {
-            command.arg("--skill").arg(skills);
-        }
-        // Added to those of its other settings (opencode.ai/docs/skills).
-        opencode::ID => {
-            let mut settings = opencode_settings(command)?;
-            match settings["skills"].as_array_mut() {
-                Some(theirs) => theirs.push(json!(skills)),
-                None => settings["skills"] = json!([skills]),
-            }
-            opencode_alone(command, &settings);
+        // One more folder of its workspace, whose `.agents/skills` it reads (antigravity.google/docs/customization-discovery).
+        // What it may write there is that copy.
+        antigravity::ID => {
+            command.arg("--add-dir").arg(run);
         }
         _ => {
             let name = agent.name;
-            return Err(Error::Invalid(format!("{name} can't be given skills")));
+            return Err(Error::Invalid(format!("{name} isn't given skills")));
         }
     }
     Ok(())
@@ -790,25 +787,12 @@ mod tests {
     #[test]
     fn skills_are_added_for_one_start_and_go_with_all_else() {
         let run = tempfile::tempdir().unwrap();
-        let there = run.path().join("skills").to_str().unwrap().to_owned();
-        let runtime = tempfile::tempdir().unwrap();
-        fs::create_dir(runtime.path().join("skyarch")).unwrap();
-        let desktop = Desktop {
-            skyarch: Path::new("/usr/bin/skyarch"),
-            runtime: runtime.path(),
-        };
-        let telling = Telling {
-            skyarch: Path::new("/usr/bin/skyarch"),
-            socket: Path::new("/run/s"),
-            folder: runtime.path(),
-        };
         for agent in AGENTS.iter().filter(|agent| agent.is_harness()) {
             let found = found(agent.id, true);
-            let with =
-                |telling, desktop, skills| begun(&found, "fix it", None, telling, desktop, skills);
-            let (off, off_env) = whole(&with(None, None, None).unwrap());
-            let on = with(None, None, Some(run.path()));
-            if !takes_skills(agent) {
+            let with = |skills| begun(&found, "fix it", None, None, None, skills);
+            let (off, off_env) = whole(&with(None).unwrap());
+            let on = with(Some(run.path()));
+            if takes_skills(agent).is_none() {
                 assert!(on.is_err(), "it isn't left out without a word");
                 continue;
             }
@@ -826,18 +810,10 @@ mod tests {
                         r#"{"name":"my-skills"}"#
                     );
                 }
-                pi::ID => assert_eq!(more, ["--skill", &there]),
-                _ => assert_eq!(more, ["--standalone"]),
+                _ => assert_eq!(more, ["--add-dir", folder]),
             }
             assert!(!on_env.concat().contains("skyarch="));
-            assert!(on_env.len() - off_env.len() == usize::from(agent.id == opencode::ID));
-
-            // One doesn't take the other's place.
-            let (_, env) = whole(&with(Some(telling), Some(desktop), Some(run.path())).unwrap());
-            if agent.id == opencode::ID {
-                let env = env.concat();
-                assert!(env.contains("plugins") && env.contains("servers") && env.contains(&there));
-            }
+            assert_eq!(on_env, off_env);
         }
     }
 

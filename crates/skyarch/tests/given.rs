@@ -14,13 +14,14 @@ use serde_json::{Value, json};
 use skyarch_skills::{Origin, Root, SkillKind, State, find_in};
 
 const SKYARCH: &str = env!("CARGO_BIN_EXE_skyarch");
-/// Each agent's ID, its program, and whether it can be given skills and the desktop.
+/// Each agent's ID, its program, whether it is handed a copy of the skills rather than finding them by their links, and
+/// whether it can be given the desktop.
 const AGENTS: [(&str, &str, bool, bool); 5] = [
     ("claude-code", "claude", true, true),
     ("codex", "codex", false, true),
-    ("pi", "pi", true, true),
-    ("opencode", "opencode", true, true),
-    ("antigravity", "agy", false, false),
+    ("pi", "pi", false, true),
+    ("opencode", "opencode", false, true),
+    ("antigravity", "agy", true, false),
 ];
 /// Said in the name, the text, a file and a program of a skill of each kind.
 const MARKS: [(SkillKind, &str); 3] = [
@@ -192,24 +193,26 @@ fn marks(told: &str) -> Vec<&'static str> {
 fn a_developer_agent_gets_the_developer_skills_that_are_on_and_no_other() {
     let home = Home::new();
     let bus = Bus::start();
-    for (agent, _, takes_skills, takes_desktop) in AGENTS {
+    for (agent, _, takes_copy, takes_desktop) in AGENTS {
         // What one that could use the desktop was pointed at lies there still; the next isn't told of it.
         let _ = fs::remove_file(home.at("run/skyarch/pi-desktop.js"));
         let start =
             json!({ "agent": agent, "own": true, "folder": home.at("work"), "task": "fix it" });
         let told = home.started(&start, None);
-        let expected: &[&str] = match takes_skills {
-            true => &["zebradeveloper"],
-            false => &[],
-        };
+        let expected = ["zebradeveloper"];
         assert_eq!(marks(&told), expected, "{agent}: {told}");
         assert!(told.contains("fix it"), "{agent}: {told}");
         // The binary's own folder is the only place that could have the name.
         assert!(!told.contains("skyarch"), "{agent}: {told}");
         assert!(!told.contains("mcp"), "{agent}: {told}");
-        if takes_skills {
-            assert!(told.contains("scripts/run.sh"), "with its program: {told}");
-        }
+        assert!(told.contains("scripts/run.sh"), "with its program: {told}");
+        // One way or the other, so that none has them twice by skyarch.
+        assert_eq!(told.contains("run/developer-skills/"), takes_copy, "{told}");
+        let links = fs::read_dir(home.at(".agents/skills")).unwrap();
+        let links: Vec<_> = links.map(|entry| entry.unwrap().path()).collect();
+        assert_eq!(links, [home.at(".agents/skills/zebradeveloper")]);
+        let to = home.at(".config/skyarch/developer-skills/zebradeveloper");
+        assert_eq!(fs::read_link(&links[0]).unwrap(), to);
 
         let Some(bus) = bus.as_ref().filter(|_| takes_desktop) else {
             continue;
@@ -254,6 +257,7 @@ fn with_no_developer_skill_on_nothing_is_added() {
         assert_eq!(words, expected, "{agent}");
         assert!(!told.contains("OPENCODE_CONFIG_CONTENT"), "{told}");
         assert!(!home.at("run/developer-skills").exists());
+        assert!(!home.at(".agents").exists());
     }
 }
 

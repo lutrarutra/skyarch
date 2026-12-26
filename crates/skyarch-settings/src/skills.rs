@@ -79,10 +79,9 @@ fn notes(kind: SkillKind) -> &'static [&'static str] {
             "The system agent remembers one for you: when it has done something as you like it, say “remember how I do this”.",
         ],
         SkillKind::Developer => &[
-            "What you turn on or off counts from the next start of a developer agent. A start in a terminal of your own \
-             gets none of them.",
-            "Claude Code, Pi and OpenCode can be given skills for one start. Codex and Antigravity have no way for \
-             that, so they don't get these.",
+            "What you turn on or off counts from the next start of a developer agent.",
+            "Codex, Pi and OpenCode also have them when you start them in a terminal of your own: skyarch links those that \
+             are on in ~/.agents/skills. Claude Code and Antigravity get them only when you start them here.",
         ],
         SkillKind::Workflow => &[],
     }
@@ -606,6 +605,9 @@ fn warnings(skill: &Listed) -> Vec<(String, Tone)> {
     if skill.changed.as_ref().is_some_and(|changed| changed.behind) {
         warnings.push((BEHIND.into(), Tone::Warning));
     }
+    if let Some(why) = &skill.unlinked {
+        warnings.push((why.clone(), Tone::Warning));
+    }
     if skill.kind == SkillKind::Developer && !skill.is_on() && developer::is_in_use(&skill.id) {
         warnings.push((
             "A developer agent that is still running was started with it, and has it until it ends."
@@ -775,6 +777,7 @@ mod tests {
             programs: Vec::new(),
             schedule: None,
             problem: None,
+            unlinked: None,
             changed: None,
         }
     }
