@@ -75,7 +75,7 @@ The desktop's packages are for x86_64 and aarch64 alike. What is x86-only today,
   `cargo xtask iso` stops at the start on any other machine.
 - `skyarch-installer` is packaged for x86_64 only, as it installs through UEFI and `archinstall`. Built by hand elsewhere,
   the service refuses with the list of disks, before it asks for or touches anything (`--pretend` works everywhere).
-  Macs install through the Asahi installer (architecture.md, Platforms).
+  Macs install through the Asahi installer, which gets an image of the whole system ([mac-image.md](mac-image.md)).
 
 What runs local models (`llama-cpp`, `ggml-vulkan`) is optional everywhere: Settings, *Local model*, installs it. Arch Linux
 ARM lacks both, so our repository has to hold `ggml`, `ggml-vulkan` and `llama-cpp` for aarch64. Until then

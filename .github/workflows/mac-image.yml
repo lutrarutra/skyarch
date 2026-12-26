@@ -1,0 +1,101 @@
+name: Mac image
+
+# By hand: makes the system for Apple Silicon Macs from what is published (docs/mac-image.md), checks it, and starts it in
+# a virtual computer. It keeps the zip here for some days and publishes nothing. No secrets.
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: A number, if there is an image of this skyarch already (2 makes 0.0.1-r1506-2). Else empty
+        default: ""
+      try:
+        description: Start it in a virtual computer as well (up to two hours, as GitHub's ARM computers have no KVM)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency: mac-image
+
+jobs:
+  image:
+    name: Make and check it
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Make room
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache
+          df -h /
+
+      - run: dev/release/arch-image.sh
+
+      # In one container, as the check needs the same tools. Privileged, for the mounts that programs of the new system
+      # need while it is made.
+      - name: Make it, and check the finished zip
+        env:
+          BUILD: ${{ inputs.build }}
+          PUBLISHED: ${{ vars.R2_BUCKET_URL }}
+        run: |
+          mkdir -p target/mac/work target/mac/out
+          docker run --rm --privileged --env BUILD --env PUBLISHED --volume "$PWD:/source:ro" \
+            --volume "$PWD/target/mac/work:/work" --volume "$PWD/target/mac/out:/out" arch-today \
+            bash -c '/source/dev/release/mac-image.sh && /source/dev/release/check-mac-image.sh /out/skyarch-mac-*.zip'
+          {
+            echo "### The image for Macs"
+            echo '```'
+            cat target/mac/out/*.json
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: skyarch-mac-image
+          path: target/mac/out/skyarch-mac-*
+          if-no-files-found: error
+          compression-level: 0 # it is a zip
+          retention-days: 5
+
+      - name: How full the disk was
+        if: always()
+        run: df -h /
+
+  try:
+    name: Start it
+    needs: image
+    if: inputs.try
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 140
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: skyarch-mac-image
+          path: target/mac
+
+      - name: QEMU
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache
+          sudo apt-get update -qq
+          sudo apt-get install -qq --no-install-recommends qemu-system-arm qemu-efi-aarch64 dosfstools mtools unzip
+          [[ ! -e /dev/kvm ]] || sudo chmod a+rw /dev/kvm
+
+      - run: dev/release/try-mac-image.sh target/mac/skyarch-mac-*.zip target/mac-trial
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: mac-trial
+          path: |
+            target/mac-trial/*.png
+            target/mac-trial/*.log
+            target/mac-trial/report
+          retention-days: 14

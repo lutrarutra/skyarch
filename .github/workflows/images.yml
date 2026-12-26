@@ -52,7 +52,7 @@ jobs:
           stop() { echo "::error::$1"; exit 1; }
           [[ $RUN =~ ^[0-9]+$ ]] || stop "which run built it? Its number is in its address"
           case $COMPUTER in
-            mac) workflow=mac-image.yml artifact=mac-image ;;
+            mac) workflow=mac-image.yml artifact=skyarch-mac-image ;;
             *) workflow=iso.yml artifact=iso ;;
           esac
           # Not a pull request's: that can bring a workflow of its own.

@@ -13,6 +13,7 @@ rest of the system comes to computers straight from Arch (on Macs Arch Linux ARM
 | `.github/workflows/published.yml` | by hand: go back to an earlier list; the sign to wait |
 | `.github/workflows/images.yml` | by hand: publishes what people install skyarch from, for Macs or PCs; goes back to the one before |
 | `.github/workflows/daily.yml` | tries what is published with today's Arch, every day |
+| `.github/workflows/mac-image.yml` | by hand: the whole system for a Mac, from what is published ([mac-image.md](mac-image.md)) |
 | `release/` (`skyarch-release`) | signs, uploads, checks, goes back, tidies up |
 | `release/mac/install.sh` | what people start on a Mac. `skyarch-release` fills in the version, sizes and checksums |
 | `dev/release/make-key.sh` | makes the signing key, on your own computer |
@@ -223,6 +224,8 @@ It looks at the image, uploads it in parts of 64 MB (R2 takes 5 GiB at once at m
 - **A published image never changes.** One that is built again from the same `skyarch-git` needs another version, such as `0.0.1-r1506-2`.
 - **After a failure** run it again: what has arrived isn't uploaded again. `versions.json` isn't for changing by hand: the next one refuses a list that it didn't write.
 - `skyarch-release image try FILE FOLDER` looks at an image without the store, and writes a Mac's script and list into the folder.
+
+**The image for Macs** is built by the workflow *Mac image*, which checks it and starts it in a virtual computer: [mac-image.md](mac-image.md). It has no secrets and publishes nothing.
 
 **The medium for PCs** is built by the workflow *Medium for PCs* (`.github/workflows/iso.yml`, [installing.md](installing.md)) from the published packages, their signatures
 checked, and tried there in virtual PCs. The workflow has no secrets and publishes nothing. `skyarch-installer` isn't published: only the medium has it, and it is built from the

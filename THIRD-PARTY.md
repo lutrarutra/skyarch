@@ -15,6 +15,7 @@ which program is meant, and is not affiliated with, or endorsed by, any of them.
 | Patches for Hyprland | `packaging/arch/hyprland-skyarch` | they change parts of [Hyprland](https://github.com/hyprwm/Hyprland/blob/v0.57.2/LICENSE) | BSD-3-Clause, below |
 | Recipes for Hyprland, ggml, llama.cpp | `packaging/arch` | made from Arch's ([Hyprland](https://gitlab.archlinux.org/archlinux/packaging/packages/hyprland), [ggml](https://gitlab.archlinux.org/archlinux/packaging/packages/ggml), [llama-cpp](https://gitlab.archlinux.org/archlinux/packaging/packages/llama-cpp)) | 0BSD, Arch Linux Contributors |
 | Positions of the stars | `crates/skyarch-sky/data/stars.txt` | [Yale Bright Star Catalogue](https://cdsarc.cds.unistra.fr/viz-bin/cat/V/50), 5th edition (Hoffleit & Warren 1991) | facts; the catalogue states no license |
+| How the Mac image is put together, and its lines for `fstab`, mkinitcpio and GRUB | `dev/release/mac-image.sh` | after [asahi-alarm's builder](https://github.com/asahi-alarm/asahi-alarm-builder) | MIT, The Asahi Linux Contributors |
 | Address and key of Flathub | `crates/skyarch-flatpak/data/flathub.flatpakrepo` | [Flathub](https://flathub.org) | its public file; no license stated |
 
 ### Logos of the agents
