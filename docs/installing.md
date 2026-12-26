@@ -190,6 +190,10 @@ The window, with the disclaimer that comes before the first question, and its an
 It does all this only on the medium: what wipes, installs or unmounts needs proof of being there (`medium.rs`:
 archiso's `/run/archiso`), so neither a test nor a service started by mistake can touch an installed system.
 
+**What needs the new system runs in the install's own mounts.** systemd itself doesn't see them, so nothing for the new system may be
+started through it. `archinstall` 4.5 does that with `arch-chroot -S`; a script on its PATH leaves out the `-S` (`chroot.rs`). Its other way,
+`systemd-nspawn` for the keymap, starts from those mounts and works. Look at both when a new version of `archinstall` fails.
+
 `archinstall` is used as a program with two JSON files, not with a profile of ours: a profile is a Python
 class, and all ours would do is install one package.
 
@@ -312,7 +316,6 @@ In the installer, what tests without root and without disks can't show:
   which frees the number: `sd.c`, `virtio_blk.c`; `mmc/core/block.c` and `nvme/host/core.c` count their users the same way);
 - **that a disk covered with `/run/systemd/inaccessible/blk` is left out by `archinstall`.** Read in libparted: a node that
   can't be opened isn't a disk to it. Tried here with files in place of disks;
-- that `systemd-nspawn`, which `archinstall` uses to set the keymap, works from mounts of its own;
 - Super+Y on a real keyboard, and that nothing on the medium takes the keyboard for itself.
 
 ## Trying the installer in a throwaway VM
@@ -378,7 +381,7 @@ one (`sendkey ctrl-alt-f9` at QEMU's prompt, back with `ctrl-alt-f1`). Only for 
 | 6 | **Cancel** at once, while it is checking; with the clock set already that is over in a moment, so also once during the wait for the keys | back at the review, without a failure; `lsblk` on tty9 shows `target` untouched |
 | 7 | **A disk pulled between the check and the wipe.** On tty9: `mv /usr/bin/wipefs /usr/bin/wipefs.real`, and a new `/usr/bin/wipefs` (`chmod +x`) with `#!/bin/sh`, `sleep 60`, `exec wipefs.real "$@"`. Start, hold the keys. When `pgrep wipefs` finds it: `device_del target-disk`, then `device_add scsi-hd,id=other-disk,drive=other,serial=OTHER` | `lsblk -o NAME,SERIAL` shows OTHER under **another name** than TARGET had. After the minute the install fails ("can't be written to"). OTHER has no partitions |
 | 8 | Put `wipefs` back, `device_del other-disk`, `device_add scsi-hd,id=target-disk,drive=target,serial=TARGET`; choose it again | it may have its old name again, but asks to be chosen anew: the old choice is "another disk now" |
-| 9 | **A failure.** Start on `target`, encrypted, hold the keys. At "Installing the desktop": `set_link net off` | once a minute "Nothing new from archinstall for … minutes" if it says nothing; then the failure with its last lines. On tty9: `lsblk` shows no open encryption, `findmnt -R /mnt` nothing |
+| 9 | **A failure.** Start on `target`, encrypted, hold the keys. At "Installing the desktop": `set_link net off` | once a minute "Nothing new from archinstall for … minutes" if it says nothing; then the failure in plain words, with `archinstall`'s lines under *Details*. On tty9: `lsblk` shows no open encryption, `findmnt -R /mnt` nothing |
 | 10 | `set_link net on`, **Try again** | the review, passwords and name empty; the disk can be chosen; the install runs to the end |
 | 11 | On tty9 before restarting: `lsblk`, `findmnt -R /mnt`, `ls /run/skyarch-install`, `journalctl -u skyarch-installd` | the disk closed, no `disk` file, no password in the journal; `archinstall` listed the target only |
 | 12 | Restart without the CD | the boot menu says skyarch; the passphrase, then the login with the chosen password and keyboard layout; Wi-Fi and network as on the medium |

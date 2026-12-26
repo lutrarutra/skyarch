@@ -276,6 +276,7 @@ pub fn run(
     reporter: &Reporter,
 ) -> Result<(), String> {
     let failed = |e: std::io::Error| format!("archinstall: {e}");
+    let stand_ins = crate::chroot::stand_in(config.parent().ok_or("no folder")?).map_err(failed)?;
     let (output, into) = std::io::pipe().map_err(failed)?;
     let mut command = Command::new(PROGRAM);
     if let Some((folder, names)) = hide {
@@ -294,6 +295,7 @@ pub fn run(
         .env("PYTHONUNBUFFERED", "1")
         .env("HOME", "/root")
         .env("TERM", "dumb")
+        .env("PATH", format!("{}:/usr/bin", stand_ins.display()))
         // stage() reads what it says.
         .env("LANG", "C.UTF-8")
         .env_remove("LC_ALL")
@@ -322,7 +324,7 @@ pub fn run(
             }
             reporter.line(&line);
             last.push_back(line);
-            if last.len() > 6 {
+            if last.len() > 40 {
                 last.pop_front();
             }
             true
@@ -339,10 +341,26 @@ pub fn run(
     .map_err(failed)?;
     let status = child.wait().map_err(failed)?;
     if !status.success() {
-        let last: Vec<String> = last.into();
-        return Err(format!("archinstall failed.\n{}", last.join("\n")));
+        return Err(what_failed(last.make_contiguous()));
     }
     Ok(())
+}
+
+/// What to tell the person, from the last lines `archinstall` said. The window has the lines themselves under *Details*.
+fn what_failed(last: &[String]) -> String {
+    let says = |words: &[&str]| {
+        last.iter()
+            .any(|line| words.iter().any(|word| line.contains(word)))
+    };
+    let what = if says(&["Pacstrap failed", "Could not sync"]) {
+        "The packages couldn't be downloaded or installed. Check the network and try again."
+    } else if says(&["'bootctl'"]) {
+        "The boot loader couldn't be put on the disk, so skyarch can't start from it."
+    } else {
+        "skyarch couldn't be installed."
+    };
+    // `device::cover_others`
+    format!("{what} No other drive was changed. What the installer said is under Details.")
 }
 
 enum Heard {
@@ -671,6 +689,34 @@ mod tests {
         };
         assert!(has(true));
         assert!(!has(false));
+    }
+
+    /// Lines as archinstall 4.5 ends with them.
+    #[test]
+    fn a_failure_is_told_in_plain_words() {
+        let told = |line: &str| {
+            what_failed(&[
+                line.into(),
+                "Archinstall experienced the above error.".into(),
+            ])
+        };
+        let boot = told(
+            "archinstall.lib.exceptions.SysCallError: ['/usr/bin/arch-chroot', '-S', '/mnt', 'bootctl', \
+             '--variables=no', 'install'] exited with abnormal exit code [203]: Running as unit",
+        );
+        assert!(boot.starts_with("The boot loader"), "{boot}");
+        let packages =
+            told("archinstall.lib.exceptions.RequirementError: Pacstrap failed. See /var/log");
+        assert!(packages.contains("Check the network"), "{packages}");
+        let other = told("KeyError: 'x'");
+        assert!(other.starts_with("skyarch couldn't"), "{other}");
+        for text in [boot, packages, other] {
+            assert!(text.contains("No other drive was changed"));
+            assert!(
+                !text.contains("archinstall") && !text.contains('\n'),
+                "{text}"
+            );
+        }
     }
 
     #[test]

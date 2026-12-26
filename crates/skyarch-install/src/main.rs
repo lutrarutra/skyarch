@@ -8,6 +8,7 @@
 mod answers;
 mod archinstall;
 mod bus;
+mod chroot;
 mod container;
 mod device;
 mod disks;

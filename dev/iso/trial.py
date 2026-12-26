@@ -524,6 +524,10 @@ class Trial:
         log = m.run("journalctl -b --no-pager -o cat -u skyarch-installd | tail -n 25")
         if not self.check("skyarch is installed", end[0] == "done", f"{end}\n{log}"):
             raise Stop("Without an installed system there is nothing more to try")
+        # archinstall goes on after some failures, and the new system then lacks something.
+        wrong = m.run("journalctl -b --no-pager -o cat | grep -E "
+                      "'arch-chroot-[0-9]+_mnt.service|^Failed to run|^Error generating initramfs' || true")
+        self.check("nothing went wrong on the way", wrong == "", wrong or m.said)
         self.logs("medium")
         try:
             if by_window:
