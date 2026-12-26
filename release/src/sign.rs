@@ -134,8 +134,8 @@ impl Signer {
         Ok(Self { home, part })
     }
 
-    /// Signs `file`, beside it.
-    pub fn sign(&self, file: &Path) -> Result<PathBuf> {
+    /// Signs `file`, and writes that to `signature`: the packages' folder is only to be read.
+    pub fn sign(&self, file: &Path, signature: &Path) -> Result {
         let signed = printed(
             self.home
                 .gpg()
@@ -144,9 +144,7 @@ impl Signer {
                 .arg(format!("{}!", self.part))
                 .arg(file),
         )?;
-        let signature = signature_of(file);
-        write(&signature, &signed)?;
-        Ok(signature)
+        write(signature, &signed)
     }
 }
 

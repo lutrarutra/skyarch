@@ -14,7 +14,7 @@ pkgbase=ggml
 pkgname=(ggml ggml-vulkan)
 pkgver=1.3.0
 # SKYARCH_REBUILD numbers one that is built again for new libraries only (dev/release/build.sh).
-pkgrel=2${SKYARCH_REBUILD:+.$SKYARCH_REBUILD}
+pkgrel=3${SKYARCH_REBUILD:+.$SKYARCH_REBUILD}
 pkgdesc='Tensor library for machine learning'
 arch=(aarch64)
 url=https://github.com/ggml-org/ggml

@@ -265,6 +265,7 @@ fn check_list(keyring: &Keyring, folder: &Path) -> Result {
 /// Signs the new packages and uploads them.
 fn upload(store: &Store, keyring: &Keyring, signer: &Signer, release: &Release) -> Result {
     let there = release.work.join("there");
+    let signature = release.work.join("signature");
     for (package, file) in &release.new {
         let key = format!("{}/{}", release.arch, package.file);
         if !store.put(&key, file, PACKAGE, true)? {
@@ -276,7 +277,7 @@ fn upload(store: &Store, keyring: &Keyring, signer: &Signer, release: &Release) 
                 ));
             }
         }
-        let signature = signer.sign(file)?;
+        signer.sign(file, &signature)?;
         keyring.check(file, &signature)?;
         let key = format!("{key}.sig");
         if !store.put(&key, &signature, PACKAGE, true)? {
@@ -315,7 +316,7 @@ fn make_list(keyring: &Keyring, signer: &Signer, release: &Release) -> Result {
         let _ = fs::remove_file(&to);
         fs::rename(made, &to).map_err(|e| at(&to, e))?;
         let _ = fs::remove_file(signature_of(&to));
-        signer.sign(&to)?;
+        signer.sign(&to, &signature_of(&to))?;
     }
     check_list(keyring, &folder)?;
 

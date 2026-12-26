@@ -138,7 +138,10 @@ refused "a package that isn't ours" "isn't one of ours" publish strange --new-li
 SKYARCH_NEVER="/home/nobody FIRST" refused "a package with a word that mustn't be in it" "SKYARCH_NEVER" publish one --new-list
 R2_SECRET_ACCESS_KEY=wrong refused "a wrong key for the storage" "403" publish one --new-list
 is "nothing was uploaded by any of these" "$(find "$store" -type f | wc -l)" 0
+before=$(find "$box/one" | sort)
 works "the first release" publish one --new-list
+# On GitHub it can only be read.
+is "it writes nothing among the packages" "$(find "$box/one" | sort)" "$before"
 grep -q "^PUT bucket $arch/skyarch.db no-cache" "$store.log" || fail "the list's cache header"
 grep -q "^PUT bucket $arch/skyarch-git-1-1-$arch.pkg.tar.zst public, max-age=31536000, immutable" "$store.log" ||
   fail "a package's cache header"
