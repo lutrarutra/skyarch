@@ -2600,8 +2600,8 @@ event stream says nothing of idleness.
 
 ### Settings
 
-The agent changes the computer's settings with one action, `set {setting, value}`, never by
-clicking through a settings app. The settings are data (`skyarch_tools::settings`): each has a
+The agent changes the settings listed here with one action, `set {setting, value}`, never by
+clicking through a settings app; what isn't listed it does by hand ("By hand" below). The settings are data (`skyarch_tools::settings`): each has a
 key, the words people use for it, the values it takes and other words for them ("battery saver" is
 `power-saver`). The daemon reads and writes each through its own service, as a settings app does,
 and runs no program:
@@ -2655,6 +2655,14 @@ display's, the keyboard layout) has to be named: "switch to German" is the model
 takes, and the reply schema offers `set` only when the goal names a setting or the model looked
 the settings up, and `revert` only when the goal asks to put one back and there is a change to put
 back, so neither can be picked by mistake.
+
+**By hand.** What has no direct tool, setting or skill, the agent does as a person would: in the app, or on the page of Settings
+that has it. If it wasn't told to do it on screen, it first asks one short question ("There's no direct way for that. Shall I
+open Settings and do it by hand?"). Ordinary work in an app needs none. It says that it can't only when that fails too, and
+hands over to the coding agent only programming, and changes to skyarch beyond its settings. All of this is wording for the
+model (`INSTRUCTIONS` in `harness/mod.rs`, `REPLY` in `agent.rs`): nothing in the code looks for such requests, the approvals are the same, and
+what was refused or declined isn't done by hand instead. The question is the agent's reply, not a card of its `ask`: while a card
+waits, a spoken "yes" is refused, but after a reply it is the chat's next request, and the agent has what was asked before.
 
 ### Design choices
 

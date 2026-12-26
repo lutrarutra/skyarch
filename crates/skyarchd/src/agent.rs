@@ -129,10 +129,10 @@ const REPLY_TOKENS: u32 = 600;
 const MAX_ANSWER: u32 = 1200;
 
 const INTRODUCTION: &str = "You operate a Linux desktop for the user, toward a goal.";
-const REPLY: &str = "Reply with the next actions in order, as steps: one, or several when you \
-already know what follows (for example click a text field, type, press enter). type writes text \
+const REPLY: &str = "Reply with the next actions as steps, in order: several when you \
+already know what follows (click a text field, type, press enter). type writes text \
 (into a field of one line, in place of what it holds); \
-its text has no tab, so to go to the next field, press tab with key and type again, as steps of \
+its text has no tab, so for the next field, press tab with key and type again, as steps of \
 their own; key presses one key or combination, such as enter or ctrl+l; open opens a web address in the default browser, \
 quicker than typing it into one; launch starts an app; switch goes to another window of the list, \
 by its number, as it is (launch would open a new one). Set finishes_goal \
@@ -140,13 +140,16 @@ to true when the steps reach the goal on their own. Reply with the single step d
 already reached. Each action says its effect, what it itself causes: send (sends, posts, submits \
 or shares), move (saves, moves or renames files), delete (removes anything), pay (buys, orders or \
 subscribes), agree (accepts terms, installs or grants access), run (runs a command), or none. The \
-user is asked before any but move and none, and else you go ahead: don't ask for leave. Reply with the single step ask, a short question for the user, when the goal is \
+user is asked before any but move and none, and else you go ahead. Reply with the single step ask, a short question for the user, when the goal is \
 unclear: what it refers to can't be told from the screen, the facts given or the conversation, or \
-several things fit and acting on the wrong one would be hard to undo. Don't guess then. Never ask \
+several things fit and acting on the wrong one would be hard to undo. Never ask \
 the user to confirm what the goal plainly asks for, even when it costs money or can't be undone: \
-act, with its effect, and the user approves it then, seeing what it does. Reply with \
+act, with its effect, and the user approves it then, seeing what it does. What no step does directly, \
+such as an unlisted setting, do by hand in its app or Settings. Unless told to do it on screen, first \
+reply done with a question as answer, such as \"There's no direct way for that. Shall I open Settings and do it by \
+hand?\"; on a yes, do what was asked. Ordinary work in an app needs no question. Reply with \
 the single step impossible (with the reason) when the goal can't be reached on this computer: an app \
-it needs isn't installed, or a device or setting it needs isn't there. Never use a different app, \
+it needs isn't installed, or a device it needs isn't there. Never use a different app, \
 or a website, in place of an app the user named. To save or open a file in a given folder, type \
 its whole path (such as ~/Documents/notes.txt) into the file name field of the file dialog: a \
 click on a folder there only selects it. When the goal \
@@ -180,9 +183,8 @@ const CLOSE: &str = " The step close closes a window of the list, by its number,
 does: all of the window, with every tab in it. The app may ask something first, such as whether to \
 save.";
 /// What [`REPLY`] says of an app that isn't installed, and what it says where one can be.
-const NO_SUCH_APP: &str = "an app it needs isn't installed, or a device or setting it needs isn't \
-there.";
-const NO_APP_AT_ALL: &str = "a device or setting it needs isn't there, or an app it needs isn't \
+const NO_SUCH_APP: &str = "an app it needs isn't installed, or a device it needs isn't there.";
+const NO_APP_AT_ALL: &str = "a device it needs isn't there, or an app it needs isn't \
 installed and none that would do can be.";
 /// Told only where apps can be installed.
 const OFFER: &str = " When the goal needs an app that isn't installed, don't give up yet: look it up \
@@ -5096,8 +5098,8 @@ fn instructions(
         reply += CARD;
     }
     if settings.set {
-        reply += " Change a setting with the step set, with the setting's name and value as the \
-                   settings above say, never through a settings app.";
+        reply += " Change a listed setting with the step set, with its name and value as they are \
+                   listed, never through a settings app.";
     }
     if settings.revert {
         reply +=
@@ -11182,6 +11184,26 @@ mod tests {
         assert!(says(None, Some(&terminal), false).contains("focused terminal"));
         assert!(says(None, None, true).contains("Positions are"));
         assert!(!says(None, None, true).contains("numbered list"));
+    }
+
+    /// The model asks as its answer, not on a card: with a card up, a spoken "yes" is refused.
+    #[test]
+    fn a_yes_to_doing_it_by_hand_comes_with_what_was_asked() {
+        let request = "use a faster model for the agent";
+        let asks = "There's no direct way for that. Shall I open Settings and do it by hand?";
+        assert!(REPLY.contains(asks));
+        let reply = json!({
+            "steps": [{ "action": "done", "answer": asks }],
+            "finishes_goal": true,
+        });
+        let profile = Profile::for_model("qwen3-vl-2b");
+        let decided = decide(&profile, &observation(), None, &reply);
+        assert_eq!(decided, Ok(Decision::Done(Some(asks.into()))));
+        let ended = Ok(json!({ "steps": [{ "goal": request, "answer": asks }] }));
+        assert_eq!(
+            exchange_summary(request, &ended),
+            format!("{request:?} → answered: {asks}")
+        );
     }
 
     #[test]
