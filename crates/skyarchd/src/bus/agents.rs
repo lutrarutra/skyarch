@@ -37,7 +37,7 @@
 //! terminal. `SetDeveloper(agent, own)`: what programs for them, their own installation or skyarch's copy; without an
 //! agent they are asked when it matters.
 //!
-//! `OfferDesktop(start)` → word, `TakeDesktop(word)` → start: a coding agent that may use the desktop
+//! `OfferDesktop(start)` → word, `TakeDesktop(word)` → start: a developer agent that may use the desktop
 //! ([`crate::granted`]). Only the shell offers it, and only `skyarch agent begin` takes it.
 //!
 //! What changes something isn't taken from what the agent started ([`person`]).
@@ -556,7 +556,7 @@ impl Agents1 {
         Ok(())
     }
 
-    /// The person starts a coding agent that may use the desktop: `start` is the whole of it, as JSON. Returns the word
+    /// The person starts a developer agent that may use the desktop: `start` is the whole of it, as JSON. Returns the word
     /// that `TakeDesktop` takes once.
     async fn offer_desktop(
         &self,
@@ -568,7 +568,7 @@ impl Agents1 {
         granted::offer(&start).map_err(failed)
     }
 
-    /// The caller becomes the coding agent that was offered the desktop with `word`. Returns what it is to start.
+    /// The caller becomes the developer agent that was offered the desktop with `word`. Returns what it is to start.
     async fn take_desktop(
         &self,
         word: String,

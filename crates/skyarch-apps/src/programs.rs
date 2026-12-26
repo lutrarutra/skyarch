@@ -1,4 +1,4 @@
-//! Programs that the person may have installed for themselves, and that skyarch has a copy of too: the coding
+//! Programs that the person may have installed for themselves, and that skyarch has a copy of too: the developer
 //! agents (docs/architecture.md, "The agents in the person's terminal").
 //!
 //! skyarch's folder for them ([`shared`]) comes last in `PATH`, so the shell takes the person's own by itself.
@@ -77,7 +77,7 @@ pub fn persons_in(
         })
 }
 
-/// Whether the coding agent's program `name` can be started: the person's own, or skyarch's copy.
+/// Whether the developer agent's program `name` can be started: the person's own, or skyarch's copy.
 pub fn is_there(name: &str) -> bool {
     persons(name).is_some() || shared().is_some_and(|dir| is_program(&dir.join(name)))
 }

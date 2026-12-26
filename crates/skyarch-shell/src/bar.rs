@@ -19,7 +19,7 @@
 //! dashed outline, which is orange while one of them asks for attention. A click brings back the one
 //! used last. A "+N" that holds one has that outline too. A workspace that has nothing else stays in the bar for them.
 //!
-//! After the apps come the coding agents that run in terminals there (`coders`), each as its own logo with the mark
+//! After the apps come the developer agents that run in terminals there (`coders`), each as its own logo with the mark
 //! of how it stands (`sign`); one that waits makes the group yellow as well. A window that holds nothing else has no
 //! icon of the terminal's beside them. Past three, the most pressing show and all are in the list behind a "+N"
 //! of their own. A click brings the agent's window and its tab, also one that was hidden or closed a moment ago, which
@@ -165,7 +165,7 @@ struct Space {
     more_coders_label: Label,
 }
 
-/// One coding agent on a workspace.
+/// One developer agent on a workspace.
 struct LogoItem {
     pid: u32,
     logo: Rc<RefCell<Logo>>,
@@ -655,7 +655,7 @@ impl Space {
         }
     }
 
-    /// The "+N" of the coding agents, whose list has all that are on the workspace.
+    /// The "+N" of the developer agents, whose list has all that are on the workspace.
     fn agents_button(
         bar: &Rc<Bar>,
         id: i64,
@@ -727,7 +727,7 @@ impl Space {
             spoken.push_str(&said.to_lowercase());
         }
         if coder_waits {
-            spoken.push_str(", a coding agent waits for you");
+            spoken.push_str(", a developer agent waits for you");
         }
         self.number.set_tooltip_text(said);
         self.root
@@ -826,7 +826,11 @@ impl Space {
             .map(|logo| format!("{}: {}", logo.coder.name, logo.coder.words()))
             .collect();
         self.more_coders.set_tooltip_text(Some(&names.join("\n")));
-        let spoken = format!("{} more coding agents: {}", folded.len(), names.join(", "));
+        let spoken = format!(
+            "{} more developer agents: {}",
+            folded.len(),
+            names.join(", ")
+        );
         self.more_coders
             .update_property(&[gtk::accessible::Property::Label(&spoken)]);
         let popover = self.more_coders.popover();

@@ -183,7 +183,7 @@ pub enum Action {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         window: Option<String>,
     },
-    /// Start the person's coding agent in a terminal they see, with a task, and hear how it gets on: skyarch's own
+    /// Start the person's developer agent in a terminal they see, with a task, and hear how it gets on: skyarch's own
     /// agent writes no code.
     Develop {
         /// What it is to do: an argument of the program's, which no shell reads.

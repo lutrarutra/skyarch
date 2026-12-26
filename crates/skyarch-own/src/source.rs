@@ -26,7 +26,7 @@ const FEATURE: &str = "Feature";
 const LOCK: &str = "Cargo.lock";
 /// What a file is for that keeps the person safe (.gitattributes).
 const GUARD: &str = "skyarch-guard";
-/// Where the two skills for a coding agent are in the source, and where agents look for such.
+/// Where the two skills for a developer agent are in the source, and where agents look for such.
 const SKILLS: &str = "config/own-builds/skills";
 const LOOKED_FOR: [&str; 2] = [".agents/skills", ".claude/skills"];
 
@@ -132,7 +132,7 @@ impl Source {
         Ok(())
     }
 
-    /// Links the skills to where coding agents look, without them counting as a change.
+    /// Links the skills to where developer agents look, without them counting as a change.
     fn link_skills(&self) -> Result {
         let Ok(skills) = fs::read_dir(self.0.join(SKILLS)) else {
             return Ok(());
@@ -608,7 +608,7 @@ impl Source {
                 ("LC_ALL", "C.UTF-8"),
                 ("GIT_TERMINAL_PROMPT", "0"),
                 ("GIT_EDITOR", "true"),
-                // Only looking takes no lock, on which a coding agent's own Git would fail.
+                // Only looking takes no lock, on which a developer agent's own Git would fail.
                 ("GIT_OPTIONAL_LOCKS", "0"),
             ])
             // Those of a hook or another repository that this was started from.

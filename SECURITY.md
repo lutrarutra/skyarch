@@ -44,7 +44,7 @@ Something that is listed below is known, but a way to make it worse, or a good i
   until it is overwritten.
 - **A local model answers other programs.** While one is loaded, llama.cpp also listens on a second port of this computer, without a key. Programs here can use
   the model through it. Web pages are refused.
-- **Coding agents run as you.** Claude Code, Codex and the others follow their own rules in a terminal, not skyarch's cards. Some are installed with
+- **Developer agents run as you.** Claude Code, Codex and the others follow their own rules in a terminal, not skyarch's cards. Some are installed with
   their maker's own script.
 
 **The computer**

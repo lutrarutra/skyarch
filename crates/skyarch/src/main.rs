@@ -293,7 +293,7 @@ enum Command {
         #[command(subcommand)]
         command: Option<own::OwnCommand>,
     },
-    /// Draw icons for the apps: for a coding agent that was started for that.
+    /// Draw icons for the apps: for a developer agent that was started for that.
     #[command(hide = true)]
     Icons {
         #[command(subcommand)]

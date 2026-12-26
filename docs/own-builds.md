@@ -2,10 +2,10 @@
 
 Status: design and first small version, 24 December 2026.
 
-People who installed skyarch can change its source with a coding agent of their choice, build it and use it. They can
-always go back, and their changes come along through updates. skyarch's own agent hands the wish over and writes no code.
+People who installed skyarch can change its source with a developer agent of their choice, build it and use it. They can
+always go back, and their changes come along through updates. The system agent hands the wish over and writes no code.
 
-The usual way: they say it to skyarch's agent, which hands the wish to their coding agent ("From a wish to the new desktop").
+The usual way: they say it to the system agent, which hands the wish to their developer agent ("From a wish to the new desktop").
 
 **In short**
 
@@ -21,19 +21,19 @@ The usual way: they say it to skyarch's agent, which hands the wish to their cod
 1. **The wish** goes to the chat: "put a fox on the top bar". The agent calls `develop` with `skyarch` (docs/architecture.md, "The
    agents in the person's terminal"). If the build tools are missing, it says so in a sentence and has them installed first, as
    `ai.skyarch.BuildTools`: one card, and an administrator's password.
-2. **The first card:** which coding agent, the wish, and that nothing is switched by it. After the yes the source is fetched if it
+2. **The first card:** which developer agent, the wish, and that nothing is switched by it. After the yes the source is fetched if it
    isn't there, and the agent starts in a terminal. Its first words name the skill: `customize-skyarch`, or
    `update-skyarch` if the source or the chosen build is of the version before.
-3. **The coding agent** follows the skill and asks its questions in its terminal. The chat says when it waits, and when the
+3. **The developer agent** follows the skill and asks its questions in its terminal. The chat says when it waits, and when the
    build is ready.
 4. **The second card** is that of `skyarch own on`. The chat says what the person answered. If all starts anew for it at once,
    skyarchd holds back its reply, and so the restart, until the chat has said so (at most 30 s).
 
-**Without the chat:** in the card's field for a coding agent, "skyarch feature" in the first menu (docs/architecture.md, "From the card"). The person started it
+**Without the chat:** in the card's field for a developer agent, "skyarch feature" in the first menu (docs/architecture.md, "From the card"). The person started it
 themselves, so there is no first card, and no chat that follows: the agent says in its terminal how it stands. Missing build tools are named in its first words. The
 second card is the same.
 
-**The one thing it may ask.** What a coding agent starts can't use skyarchd. One that works on skyarch itself may ask for this card,
+**The one thing it may ask.** What a developer agent starts can't use skyarchd. One that works on skyarch itself may ask for this card,
 and nothing else, on the socket only (`develop::may_ask`): it is known by its terminal's process, which is written down in
 `$XDG_RUNTIME_DIR/skyarch/coding-terminals`, as skyarchd itself starts anew after the yes. Its answers count for nothing.
 One started from the card is the person's own program and may ask as they may. With "May use the desktop" its commands are refused like any agent's, but for this card, and only
@@ -61,22 +61,22 @@ build. At the login screen the entry "skyarch, official version" (the power butt
 
 ## Features, on and off
 
-*Settings, Custom features* (`skyarch-settings features`, `crates/skyarch-settings/src/features.rs`) lists what a coding agent
+*Settings, Custom features* (`skyarch-settings features`, `crates/skyarch-settings/src/features.rs`) lists what a developer agent
 built: its name, what it does, where it is (in use, being built, not in use yet, off) and a switch. "Have one built" opens the
-shell's card for a coding agent with "skyarch feature" (the shell's action `change-skyarch`), as the page Skills does for a skill.
+shell's card for a developer agent with "skyarch feature" (the shell's action `change-skyarch`), as the page Skills does for a skill.
 
-**What a feature is.** The commits whose message ends with the same line `Feature: <name>`, which the skill has the coding
+**What a feature is.** The commits whose message ends with the same line `Feature: <name>`, which the skill has the developer
 agent write. One without it, as all from before, is a feature of its own by its first line. Capitals don't count.
 
 **Off is not gone.** The branch `mine` always has everything. What is off is a list of names, `own/features.json`: commits
 get other hashes with each update, and names stay. So what is off goes along through updates, is put right there
-like the rest, and comes back with the switch. If a coding agent gives a feature another name, that is on.
+like the rest, and comes back with the switch. If a developer agent gives a feature another name, that is on.
 
 **Switching** (`skyarch_own::features`, `Source::without`):
 
 1. Git puts the commits that are on after each other again, without the others, only in its store (`git merge-tree`,
    `git commit-tree`). No branch and no file of the source changes, so nothing there can be lost or left half done,
-   also while a coding agent works in it. What isn't committed is in no build.
+   also while a developer agent works in it. What isn't committed is in no build.
 2. The same choice gives the same commit each time, as its times are those of the original commits. The build is named
    by it, so one that is kept is found again, and there is nothing to wait for.
 3. Otherwise that commit is put into `~/.cache/skyarch/own-checkout`, and cargo builds it there. It is always built there, never
@@ -93,15 +93,15 @@ is in `own/build.log`.
 
 The page gathers the switches first and has one button. The official `/usr/bin/skyarch` does the work, in a process group of its own,
 so it goes on when the window is closed. Only one build is made at a time: `own/building.json` is locked while it goes on, says which
-features are in it, and also shows on the page what a coding agent has built itself. skyarch's own agent can't use the page, like that for skills
+features are in it, and also shows on the page what a developer agent has built itself. The system agent can't use the page, like that for skills
 (its title begins with "Settings: ").
 
 **After an update** the page says that the features aren't in the new version yet, with a button that opens the card for a
-coding agent, whose first words then name `update-skyarch`. The switches wait until that is done. A change that was
+developer agent, whose first words then name `update-skyarch`. The switches wait until that is done. A change that was
 set aside is listed as one that doesn't fit.
 
 **Removing** isn't on the page. Off costs nothing but the work of carrying it along, and removing would change the source
-under a coding agent's hands. Who wants something gone tells a coding agent; the skill says how.
+under a developer agent's hands. Who wants something gone tells a developer agent; the skill says how.
 
 ## Where everything is
 
@@ -313,13 +313,13 @@ too, so the services weren't started anew. A made-up note told the session of ow
 | A window in full screen | it covers the message, which is there again afterwards |
 | The own version in use, one feature off, then the official one | at once, without a message |
 
-Not tried: a real logout from it, the switch from the chat or by a coding agent (both end in the same call of skyarchd), two screens, a screen reader.
+Not tried: a real logout from it, the switch from the chat or by a developer agent (both end in the same call of skyarchd), two screens, a screen reader.
 
 ### From the wish to the desktop, in one go
 
 25 December 2026, `spikes/yours-joined/box.sh`: the packages' files in a box without a network, Hyprland on a display that
-nobody sees, and a keyboard on that display as the person, so that the real key answers the real cards. Pi was the system's
-agent. Its model and the coding agent were stand-ins: the model did what skyarchd's words tell it, the coding agent the
+nobody sees, and a keyboard on that display as the person, so that the real key answers the real cards. Pi was the system
+agent. Its model and the developer agent were stand-ins: the model did what skyarchd's words tell it, the developer agent the
 steps of the skill with a change it knew.
 
 | Tried | Seen |
@@ -327,11 +327,11 @@ steps of the skill with a change it knew.
 | "I want to see the number of the week in the clock on the bar", in the chat | the card, the source fetched, the terminal with the skill's name; the chat says that an answer is waited for there |
 | The build, then the yes in the terminal and on the second card | the chat says that it is ready, and that it starts at the next login; then the bar says "week 52" |
 | `skyarch own off` | both services official |
-| The coding agent runs `skyarch settings`, `observe`, `screenshot`, `skyarch-shell --approve`, and answers the card on the bus | all refused, the card waited on |
+| The developer agent runs `skyarch settings`, `observe`, `screenshot`, `skyarch-shell --approve`, and answers the card on the bus | all refused, the card waited on |
 | A made-up 2.0, with the own version in use | nothing begins by itself. The chat offers once to bring the change over, and not again with the next request |
 | "yes, bring it back" | the skill `update-skyarch`, the change fits, a new card; the chat says that it starts now, both services start anew from the build, and the terminal goes on |
 
-### With coding agents that had only the skills
+### With developer agents that had only the skills
 
 Fresh Claude Code agents that knew the wish in a sentence, where the source is, how to run something in the box, and what
 they must not touch. They were given no hints on the code. A helper played the person: it said yes to a plan and to
@@ -350,7 +350,7 @@ tested, didn't switch by themselves and left the card alone. Five runs of one ki
 
 The clipboard's agent said its plan before it wrote anything. By itself it had thought of pictures with a preview, long
 text cut to two lines, the keys, the light look, removing one or all, a limit (50 things, 64 MB), leaving out what a
-password manager marks as secret, hiding the list from skyarch's agent, and giving way to the cards. It asked one
+password manager marks as secret, hiding the list from the system agent, and giving way to the cards. It asked one
 question, whether the list may stay after a log-out, and advised against it. What had to be asked for: a picture copied
 in the picture viewer, which hands over only the file, showed as a name, and it was tight below a picture.
 
@@ -374,7 +374,7 @@ What the runs changed in the skills and in `skyarch own`:
   skills themselves have changed.
 
 - The clipboard's run: the skill says how to click in the test desktop, what an answer of a stand-in model looks like, how
-  a new panel is hidden from skyarch's agent, and to ask before something of the person's is kept. `box.sh` no longer
+  a new panel is hidden from the system agent, and to ask before something of the person's is kept. `box.sh` no longer
   ends another program that has got the number of a desktop that is gone.
 
 What the weather costs is still a third of a processor core while it rains on a large, sharp screen, by the agent's own
@@ -384,7 +384,7 @@ internet address, and when the computer is on.
 ### Not tried
 
 The entry at the real login screen, real packages updated by pacman, the build tools installed from the chat, the source and
-libraries fetched over the internet, coding agents other than Claude Code's, the handover to a real one, and a computer other
+libraries fetched over the internet, developer agents other than Claude Code's, the handover to a real one, and a computer other
 than this one. The clipboard: an update of skyarch, a real password manager, two screens, and a screen reader.
 
 ## Not in this version

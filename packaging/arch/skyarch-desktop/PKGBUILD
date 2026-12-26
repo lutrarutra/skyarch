@@ -73,7 +73,7 @@ package_skyarch-config() {
   # zsh's settings, which kitty's shell.py names: only a zsh that kitty starts has them.
   install -Dm755 zsh/zsh "$pkgdir/usr/share/skyarch/zsh/zsh"
   install -Dm644 -t "$pkgdir/usr/share/skyarch/zsh" zsh/.zshenv zsh/.zshrc zsh/*.zsh
-  # The coding agents skyarch installed, by their names in every login's PATH.
+  # The developer agents skyarch installed, by their names in every login's PATH.
   install -Dm644 profile.d/skyarch-agents.sh "$pkgdir/etc/profile.d/skyarch-agents.sh"
   # The default terminal and applications in a Hyprland session; the user's own come first.
   install -Dm644 xdg-terminal-exec/hyprland-xdg-terminals.list \
@@ -109,7 +109,7 @@ package_skyarch-desktop() {
            kitty firefox nautilus xdg-user-dirs xdg-utils xdg-terminal-exec
            # The shell in kitty. Without it kitty starts the login shell.
            zsh zsh-syntax-highlighting zsh-autosuggestions
-           # The clipboard for programs in a terminal: editors, and coding agents that take pictures.
+           # The clipboard for programs in a terminal: editors, and developer agents that take pictures.
            wl-clipboard
            # Pictures, videos, text, sums, what fills the disk and what keeps the computer busy.
            loupe celluloid gnome-text-editor gnome-calculator baobab resources

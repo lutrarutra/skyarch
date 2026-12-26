@@ -372,7 +372,7 @@
     },
     {
       "tier": "physical",
-      "why": "starting a coding agent, which changes files and runs commands",
+      "why": "starting a developer agent, which changes files and runs commands",
       "actions": ["develop"]
     },
     {

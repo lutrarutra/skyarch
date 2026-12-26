@@ -1,4 +1,4 @@
-//! Handing programming over: the system's agent writes no code. It starts the person's coding agent
+//! Handing programming over: the system agent writes no code. It starts the person's developer agent
 //! ([`skyarch_models::terminal`]) in a terminal they see, with a folder and a task, and hears how it stands.
 //!
 //! Starting it is like a command in the terminal: judged as one, and with one card, which names the program, the
@@ -69,7 +69,7 @@ const SAYS_SO_WITHIN: Duration = Duration::from_secs(30);
 /// How long a program may take to say its version.
 const SAYS_WITHIN: Duration = Duration::from_secs(8);
 
-/// A coding agent that was handed a task.
+/// A developer agent that was handed a task.
 #[derive(Debug)]
 struct Work {
     chat: Option<String>,
@@ -92,7 +92,7 @@ struct At {
     stands: Stands,
     /// How it ended; `None` in it: its window was closed.
     ended: Option<Option<Ended>>,
-    /// The system's agent doesn't know of it.
+    /// The system agent doesn't know of it.
     news: bool,
     /// For one that works on skyarch itself.
     yours: Option<Yours>,
@@ -227,7 +227,7 @@ impl At {
     }
 }
 
-/// A terminal with a coding agent in it, as the next daemon finds it too.
+/// A terminal with a developer agent in it, as the next daemon finds it too.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Terminal {
     pid: u32,
@@ -279,7 +279,7 @@ fn note_terminal(pid: u32, yours: bool) -> Result<(), String> {
         .map_err(|e| format!("can't note the terminal: {e}"))
 }
 
-/// The processes of the terminals that coding agents are in.
+/// The processes of the terminals that developer agents are in.
 pub fn terminals() -> Vec<u32> {
     let mut open = open_terminals();
     open.retain(Terminal::is_there);
@@ -287,14 +287,14 @@ pub fn terminals() -> Vec<u32> {
 }
 
 /// Whether the process `pid`, which is an agent's command, may ask for `call` all the same: below the terminal of a
-/// coding agent that works on skyarch itself, or of one that the person started for that and let use the desktop, and only for the card for the person's own build. They answer it by hand,
+/// developer agent that works on skyarch itself, or of one that the person started for that and let use the desktop, and only for the card for the person's own build. They answer it by hand,
 /// and what a command does never counts as that.
 pub fn may_ask(pid: u32, call: &Call) -> bool {
     matches!(call, Call::OwnBuild { .. })
         && (yours_above(pid).is_some() || granted::is_for_skyarch(pid))
 }
 
-/// The terminal of a coding agent for skyarch itself that the process `pid` is below.
+/// The terminal of a developer agent for skyarch itself that the process `pid` is below.
 fn yours_above(pid: u32) -> Option<u32> {
     let mut open = open_terminals().clone();
     open.retain(|terminal| terminal.yours && terminal.is_there());
@@ -303,7 +303,7 @@ fn yours_above(pid: u32) -> Option<u32> {
         .find(|terminal| processes::descends(pid.into(), (*terminal).into()))
 }
 
-/// Tells the chat whose coding agent the process `pid` is of what the person `said` to the card for their own build.
+/// Tells the chat whose developer agent the process `pid` is of what the person `said` to the card for their own build.
 /// Where all is started anew for it, which ends the request, this waits until the request has said so.
 pub fn answered(held: &mut Taken<'_>, pid: u32, said: Said) {
     let Some(terminal) = yours_above(pid) else {
@@ -340,7 +340,7 @@ pub fn answered(held: &mut Taken<'_>, pid: u32, said: Said) {
     }
 }
 
-/// What came of the coding agent of `chat` that nobody heard yet: for the start of its next request.
+/// What came of the developer agent of `chat` that nobody heard yet: for the start of its next request.
 pub fn unheard(chat: Option<&str>) -> Option<String> {
     let work = last(chat)?;
     let mut at = work.at();
@@ -348,7 +348,7 @@ pub fn unheard(chat: Option<&str>) -> Option<String> {
     Some(told(&work.record(&at, state)))
 }
 
-/// What the system's agent is to know of the person's own features after an update, and whether it is to offer to have
+/// What the system agent is to know of the person's own features after an update, and whether it is to offer to have
 /// them carried over: once for each version. Nothing starts by itself.
 pub fn left_behind() -> Option<String> {
     let places = Places::user()?;
@@ -360,7 +360,7 @@ pub fn left_behind() -> Option<String> {
 fn left_said(left: &skyarch_own::LeftBehind, offers: bool) -> String {
     let names: Vec<String> = left.changes.iter().map(|name| visible(name)).collect();
     let about = format!(
-        "skyarch was updated to {}, and what the user had made their own in it isn't in use since: {}. A coding agent \
+        "skyarch was updated to {}, and what the user had made their own in it isn't in use since: {}. A developer agent \
          can carry it over: develop with skyarch true.",
         visible(&left.version),
         names.join("; ")
@@ -550,7 +550,7 @@ struct Itself {
     folder: PathBuf,
     /// It has to be fetched.
     fetch: bool,
-    /// The first words for the coding agent: the skill that says how it is done.
+    /// The first words for the developer agent: the skill that says how it is done.
     first: String,
 }
 
@@ -570,7 +570,7 @@ fn skyarch_itself(places: &Places, missing: &[&str]) -> Result<Itself, String> {
     }
     let wish = Wish::of(places, &official);
     Ok(Itself {
-        first: format!("{} The desktop's agent passes on their wish:", wish.words()),
+        first: format!("{} The system agent passes on their wish:", wish.words()),
         folder: wish.folder,
         fetch: wish.fetch,
     })
@@ -589,9 +589,9 @@ struct Wanted {
     icons: bool,
     /// The task is to write or change a skill of this kind.
     skill: Option<SkillKind>,
-    /// What the system's agent said is to be done, which the person reads.
+    /// What the system agent said is to be done, which the person reads.
     wish: String,
-    /// All that the coding agent is given: before the wish may be skyarch's own words.
+    /// All that the developer agent is given: before the wish may be skyarch's own words.
     task: String,
     why: String,
 }
@@ -645,7 +645,7 @@ impl Wanted {
                 let first = skyarch_skills::guide::words(kind, None);
                 (
                     folder,
-                    format!("{first} The desktop's agent passes on their wish:\n\n{task}"),
+                    format!("{first} The system agent passes on their wish:\n\n{task}"),
                 )
             }
             _ if *icons => {
@@ -653,7 +653,7 @@ impl Wanted {
                 let first = guide::words();
                 (
                     folder,
-                    format!("{first} The desktop's agent passes on their wish:\n\n{task}"),
+                    format!("{first} The system agent passes on their wish:\n\n{task}"),
                 )
             }
             true => {
@@ -829,7 +829,7 @@ fn developer(held: &mut Taken<'_>, id: &str, gave_up: &AtomicBool) -> Result<Fou
     }
     if all.is_empty() {
         return Err(
-            "not done: no coding agent is installed. The user can get one in Settings, Agents: say so, and don't \
+            "not done: no developer agent is installed. The user can get one in Settings, Agents: say so, and don't \
              write the code yourself"
                 .into(),
         );
@@ -845,7 +845,7 @@ fn developer(held: &mut Taken<'_>, id: &str, gave_up: &AtomicBool) -> Result<Fou
         .position(|choice| choice.label == answer);
     let Some(found) = at.and_then(|at| all.get(at)) else {
         return Err(
-            "not done: the user didn't say which coding agent they want. They can choose one in Settings, Agents"
+            "not done: the user didn't say which developer agent they want. They can choose one in Settings, Agents"
                 .into(),
         );
     };
@@ -868,9 +868,10 @@ fn which(all: &[Found], version: impl Fn(&Found) -> Option<String>) -> Question 
         about: String::new(),
     });
     Question {
-        question: "Which coding agent programs for you? You can change this in Settings, Agents."
-            .into(),
-        heading: "Coding agent".into(),
+        question:
+            "Which developer agent programs for you? You can change this in Settings, Agents."
+                .into(),
+        heading: "Developer agent".into(),
         choices: choices.collect(),
         ..Question::default()
     }
@@ -943,7 +944,7 @@ pub fn act(
             id,
             action,
             asking,
-            "a coding agent",
+            "a developer agent",
             effect,
             &deed,
             gave_up,
@@ -953,7 +954,7 @@ pub fn act(
         let now = held.away(|| Wanted::of(action, home(), itself))?;
         if now.folder != wanted.folder || now.task != wanted.task || !found.program.exists() {
             return Err(
-                "not done: the folder or the coding agent isn't as it was when the user was asked"
+                "not done: the folder or the developer agent isn't as it was when the user was asked"
                     .into(),
             );
         }
@@ -1035,7 +1036,7 @@ fn source(held: &mut Taken<'_>, fetch: bool, gave_up: &AtomicBool) -> Result<You
     })
 }
 
-/// Waits for news of what this chat's coding agent does (`development`). Without `minutes` it only says how it
+/// Waits for news of what this chat's developer agent does (`development`). Without `minutes` it only says how it
 /// stands.
 pub fn news(
     held: &mut Taken<'_>,
@@ -1043,7 +1044,7 @@ pub fn news(
     gave_up: &AtomicBool,
 ) -> Result<Value, Stopped> {
     let work = last(held.desktop.chat());
-    let work = work.ok_or("no coding agent was started in this chat")?;
+    let work = work.ok_or("no developer agent was started in this chat")?;
     match minutes {
         Some(minutes) => hear(
             held,
@@ -1068,7 +1069,7 @@ fn hear(
     let request = held.desktop.serving();
     let chats = held.agent.running().clone();
     let heard = away(held, gave_up, |tell, over| {
-        let _going = KeepsGoing::start("A coding agent works");
+        let _going = KeepsGoing::start("A developer agent works");
         let works = {
             let mut at = work.at();
             at.heard_by = request;
@@ -1092,9 +1093,9 @@ fn hear(
     }))
 }
 
-/// What the system's agent is told of how it stands.
+/// What the system agent is told of how it stands.
 pub fn told(result: &Value) -> String {
-    let name = result["name"].as_str().unwrap_or("The coding agent");
+    let name = result["name"].as_str().unwrap_or("The developer agent");
     let folder = result["folder"].as_str().unwrap_or("its folder");
     let there = format!("{name} works in {folder}");
     if result["yours"] == true
@@ -1184,7 +1185,7 @@ fn told_of_yours(result: &Value, name: &str) -> Option<String> {
              and that they can tell {name} in its terminal what they want different."
         ),
         "unanswered" => "Nobody answered the card for the user's own version, so nothing is switched. Say so in one \
-                         sentence. The coding agent can ask again."
+                         sentence. The developer agent can ask again."
             .into(),
         _ => return None,
     })
@@ -1192,7 +1193,7 @@ fn told_of_yours(result: &Value, name: &str) -> Option<String> {
 
 /// What was done, in words for people.
 pub fn said(result: &Value) -> String {
-    let name = result["name"].as_str().unwrap_or("A coding agent");
+    let name = result["name"].as_str().unwrap_or("A developer agent");
     let folder = result["folder"].as_str().unwrap_or("its folder");
     let yours = match result["state"].as_str().unwrap_or_default() {
         "talks" => format!("{name} waits for your answer in its terminal"),

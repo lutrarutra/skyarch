@@ -383,7 +383,7 @@ fn a_terminal_that_was_done_takes_the_next_request_s_command() {
     assert!(window.seen("Over once more. Press Enter"));
 }
 
-/// A coding agent that isn't one: it notes how it was started, and does what is typed.
+/// A developer agent that isn't one: it notes how it was started, and does what is typed.
 const STAND_IN: &str = r#"#!/usr/bin/python3 -I
 import json, os, subprocess, sys
 here = os.path.dirname(os.path.abspath(sys.argv[0]))

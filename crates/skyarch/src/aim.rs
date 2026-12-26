@@ -1,4 +1,4 @@
-//! What a coding agent needs that the person started from the card for something else than a project of theirs
+//! What a developer agent needs that the person started from the card for something else than a project of theirs
 //! ([`Aim`]): a skill, skyarch itself, icons for the apps, or a temporary project. It is made ready in the agent's
 //! terminal, just before it becomes the agent. One for a project, also a temporary one, is told nothing of skyarch.
 

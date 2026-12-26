@@ -114,7 +114,7 @@ pub enum Call {
         /// The whole list, in its order.
         items: Vec<Todo>,
     },
-    /// How the coding agent stands that this chat handed a task to ([`Action::Develop`]). Only an agent asks, as a
+    /// How the developer agent stands that this chat handed a task to ([`Action::Develop`]). Only an agent asks, as a
     /// tool of its request.
     Development {
         /// How long to wait for news; without it none is waited for.

@@ -1,4 +1,4 @@
-//! The coding agents for the person's own work ([`skyarch_models::terminal`]): `skyarch agent run`, which the names
+//! The developer agents for the person's own work ([`skyarch_models::terminal`]): `skyarch agent run`, which the names
 //! in skyarch's folder in `PATH` start; `skyarch agent open`, which the entries in the app search start, and which
 //! asks for a folder first; `skyarch agent begin`, which the conversation's card starts in a terminal, for a task that
 //! the person typed there; `skyarch agent models`, by which that card learns which models one can be started with; and
@@ -30,7 +30,7 @@ use skyarch_draw::guide;
 fn found(paths: &Paths, id: &str) -> Result<Found, Box<dyn Error>> {
     let agent = Agent::find(id)
         .filter(|agent| agent.is_harness())
-        .ok_or_else(|| Wrong::Invalid(format!("no coding agent {id:?}")))?;
+        .ok_or_else(|| Wrong::Invalid(format!("no developer agent {id:?}")))?;
     terminal::find(paths, agent).ok_or_else(|| {
         let name = agent.name;
         let why = match terminal::is_shared(paths, agent) {
@@ -83,7 +83,7 @@ fn stays(outcome: Result<(), Box<dyn Error>>) -> Result<(), Box<dyn Error>> {
     outcome
 }
 
-/// Becomes the coding agent that the person typed a task for in the card, which `file` has: in their folder, with the
+/// Becomes the developer agent that the person typed a task for in the card, which `file` has: in their folder, with the
 /// task as one argument, in a conversation that goes on with them.
 ///
 /// Nobody is asked, as the person started it. It gives no one more than `skyarch agent run` does: what the agent has a
@@ -114,7 +114,7 @@ fn begins(paths: &Paths, file: &Path) -> Result<(), Box<dyn Error>> {
     };
     let agent = Agent::find(&handed.agent)
         .filter(|agent| agent.is_harness())
-        .ok_or_else(|| gone(&handed, format!("no coding agent {:?}", handed.agent)))?;
+        .ok_or_else(|| gone(&handed, format!("no developer agent {:?}", handed.agent)))?;
     let found = which(paths, agent, handed.own).ok_or_else(|| {
         let why = format!("{} isn't there any more: see Settings, Agents", agent.name);
         gone(&handed, why)
@@ -132,8 +132,8 @@ fn begins(paths: &Paths, file: &Path) -> Result<(), Box<dyn Error>> {
     ))
 }
 
-/// `found` started as a developer, which is all that such an agent gets, from the card and from the agent that uses the
-/// desktop alike: `task`, `model`, the developer skills that are on (by links or a copy, see `takes_skills`), and with `desktop`, the person's switch, skyarch's
+/// `found` started as a developer, which is all that such an agent gets, from the card and from the system agent
+/// alike: `task`, `model`, the developer skills that are on (by links or a copy, see `takes_skills`), and with `desktop`, the person's switch, skyarch's
 /// tools for that and by these the system skills (`granted` in skyarchd). A system skill or a workflow is nowhere in what
 /// is made here.
 pub fn developer(
@@ -184,7 +184,7 @@ const LISTS_WITHIN: Duration = Duration::from_secs(10);
 pub fn models(paths: &Paths, id: &str, own: bool) -> Result<Models, Box<dyn Error>> {
     let agent = Agent::find(id)
         .filter(|agent| agent.is_harness())
-        .ok_or_else(|| Wrong::Invalid(format!("no coding agent {id:?}")))?;
+        .ok_or_else(|| Wrong::Invalid(format!("no developer agent {id:?}")))?;
     let Some(found) = which(paths, agent, own) else {
         return Ok(Models::unknown(&format!(
             "{} isn't there any more: see Settings, Agents.",
@@ -318,7 +318,7 @@ pub fn tell(
     Ok(())
 }
 
-/// Tells the daemon how the own turn goes of the coding agent that started this: `word` is one of [`turns::WORDS`].
+/// Tells the daemon how the own turn goes of the developer agent that started this: `word` is one of [`turns::WORDS`].
 ///
 /// The agent may wait for it: so it never takes long, says nothing and never fails, also with no daemon there, which it
 /// doesn't start. What it is handed on its input are the person's words and the answer: nothing of that is read.

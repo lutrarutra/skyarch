@@ -142,7 +142,7 @@ Then by hand:
 
 Run `check.sh` once more, so that the lock is in the report. Send that, and the numbers that failed.
 
-A coding agent can do this with you: start one in `~/dev/skyarch` and tell it to follow this page. Let it look first and change
+A developer agent can do this with you: start one in `~/dev/skyarch` and tell it to follow this page. Let it look first and change
 nothing, keep it away from partitions, the boot loader and macOS, and type passwords yourself.
 
 ## 5. Develop

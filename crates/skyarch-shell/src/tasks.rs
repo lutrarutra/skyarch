@@ -30,7 +30,7 @@ pub struct Tasks {
     windows: RefCell<Vec<Window>>,
     /// Those closed a moment ago, which can come back (closing.rs).
     closing: RefCell<Vec<Window>>,
-    /// The coding agents that run in terminals.
+    /// The developer agents that run in terminals.
     coders: RefCell<Vec<Coder>>,
     /// Window classes that matched no app when the apps were last read.
     unknown: RefCell<HashSet<String>>,
@@ -209,7 +209,7 @@ impl Tasks {
         shelf::spaces(&self.pins.borrow(), &self.apps.borrow(), &windows)
     }
 
-    /// The coding agents that run now.
+    /// The developer agents that run now.
     pub fn show_coders(&self, coders: Vec<Coder>) {
         if *self.coders.borrow() != coders {
             *self.coders.borrow_mut() = coders;
@@ -323,7 +323,7 @@ impl Tasks {
         self.open_in(app, &path.to_string_lossy(), apart);
     }
 
-    /// Starts the coding agent `name` in a new window of the terminal, with what `handed` has for it
+    /// Starts the developer agent `name` in a new window of the terminal, with what `handed` has for it
     /// ([`skyarch_apps::coding::Handed`]), in the same places. The task itself is on no command line of a shell's.
     pub fn begin_agent(&self, handed: &Path, name: &str, apart: bool) -> bool {
         let words = [
@@ -377,7 +377,7 @@ pub struct Begin {
     pub alone: bool,
 }
 
-/// Has `told` hear which models the person's coding agent `id` can be started with, their `own` or skyarch's copy, once
+/// Has `told` hear which models the person's developer agent `id` can be started with, their `own` or skyarch's copy, once
 /// that said so: `skyarch agent models`, which sees to it that it takes no longer than some seconds.
 pub fn agent_models(id: &str, own: bool, told: impl FnOnce(Result<Models, String>) + 'static) {
     let mut command = Command::new(beside("skyarch"));

@@ -22,10 +22,10 @@ plainly. They may never have programmed.
   `cargo xtask deploy`. No push, no pull request, no upload.
 - **`sudo` is the person's.** Give them the command and say what it does.
 
-If the desktop's own agent started you, or you may use the desktop (your first message says so), skyarch answers your
+If the system agent started you, or you may use the desktop (your first message says so), skyarch answers your
 commands only one thing: the card of `skyarch own on`. Other commands that ask it something, such as `skyarch settings`
 and `skyarch screenshot`, are refused. That is meant so: don't look for a way round it. `skyarch own` and
-`dev/own/box.sh` work. Where the desktop's agent started you, it tells the person too when a build is ready; the
+`dev/own/box.sh` work. Where the system agent started you, it tells the person too when a build is ready; the
 questions and the work are yours.
 
 ## What can be changed
@@ -52,7 +52,7 @@ settings window (`crates/skyarch-settings/src`) or with `skyarch settings`. Then
    and follow it: how it draws, when it moves (at most ten steps a second, not while nobody sees it, not at all with
    less motion), what it tells a screen reader, how it fails. The shell draws in software: what moves over the whole
    screen is expensive, so measure what it takes of the processor, and tell the person. New settings go into
-   `config/glib-2.0`: a build brings its own. A new panel of the shell is hidden from skyarch's agent, and closed to
+   `config/glib-2.0`: a build brings its own. A new panel of the shell is hidden from the system agent, and closed to
    its clicks, if its layer's name begins with `skyarch-` (`crates/skyarchd/src/own.rs`), and it has to give way to the
    cards that ask the person (`crates/skyarch-shell/src/cover.rs`). Use the libraries that `Cargo.lock` has already:
    one more is other people's code, which needs a yes of its own. One wish is one commit on the branch `mine`. To
@@ -74,7 +74,7 @@ settings window (`crates/skyarch-settings/src`) or with `skyarch settings`. Then
 6. **Build:** `skyarch own build`, in the background. It takes what is committed, without what the person switched off,
    and says what that is. If one can't be left out, as yours builds on it, ask them whether to switch it on again
    (`skyarch own features --on "<name>"`, which builds and shows them the card). It says what is missing:
-   packages, memory or disk. The packages are tools that turn the source into programs. The desktop's agent has had them
+   packages, memory or disk. The packages are tools that turn the source into programs. The system agent has had them
    installed before it started you. If they are missing all the same, the person needn't know what they are: have them say
    to skyarch "install the build tools for my own skyarch" (it shows a card and asks for their password), or run the line
    with `sudo pacman` that the build names. Where `rustup` is there without Rust, run `rustup default stable` yourself. A first build takes 2 to 3 GB of disk, and from five minutes on

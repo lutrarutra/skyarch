@@ -143,7 +143,7 @@ pub fn configuration(instructions: &str, server: Option<Server<'_>>) -> Value {
         AGENT.into(),
         json!({
             "mode": "primary",
-            "description": "The desktop agent",
+            "description": "The system agent",
             "system": instructions,
             "permissions": rules,
         }),

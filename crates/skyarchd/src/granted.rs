@@ -1,4 +1,4 @@
-//! The coding agents that the person lets use the desktop (docs/architecture.md, "A coding agent on the desktop"): one
+//! The developer agents that the person lets use the desktop (docs/architecture.md, "A developer agent on the desktop"): one
 //! that they start in the conversation's card with the switch on, for that one start.
 //!
 //! **Who.** The shell, and nobody else, offers a start ([`offer`]) and gets a word for it that is good once and not for
@@ -90,7 +90,7 @@ it and say so: don't look for another way.";
 const STOPPED: &str = "the user has ended your use of the desktop until they start you again with it: go on without it, \
                        say so, and don't look for another way";
 /// Said to what is left of an agent that has ended.
-const OVER: &str = "the coding agent that might use the desktop has ended";
+const OVER: &str = "the developer agent that might use the desktop has ended";
 /// Said to the first call of a request that needs to know what is there.
 const LOOK_FIRST: &str = "not done: observe first: you haven't looked yet, or not for a while, and the windows were \
                           free for others since";
@@ -102,7 +102,7 @@ struct Offer {
     at: Instant,
 }
 
-/// A coding agent that may use the desktop.
+/// A developer agent that may use the desktop.
 struct Granted {
     number: u32,
     /// Its process, which `skyarch agent begin` was.
@@ -162,7 +162,7 @@ pub fn actor(id: &'static str) -> &'static str {
 
 fn agent_of(start: &Handed) -> Result<&'static Agent, String> {
     let agent = Agent::find(&start.agent).filter(|agent| agent.is_harness());
-    let agent = agent.ok_or_else(|| format!("no coding agent {:?}", start.agent))?;
+    let agent = agent.ok_or_else(|| format!("no developer agent {:?}", start.agent))?;
     match terminal::takes_desktop(agent) {
         true => Ok(agent),
         false => Err(format!("{} can't be given the desktop", agent.name)),

@@ -173,7 +173,7 @@ pub struct ChatView {
     quick: Option<Rc<QuickSearch>>,
     /// The marks on the skills that the field calls.
     pill: Pill,
-    /// The field can be for the person's coding agent.
+    /// The field can be for the person's developer agent.
     develop: Option<Rc<Develop>>,
     /// Told what the suggestions take each time that may have changed.
     fitted: RefCell<Option<Fitted>>,
@@ -232,7 +232,7 @@ struct Row {
 }
 
 impl ChatView {
-    /// A view; `card` adds the quick search and the way to a coding agent, and makes it compact.
+    /// A view; `card` adds the quick search and the way to a developer agent, and makes it compact.
     /// Without it only skills are suggested.
     pub fn new(ask: Ask, card: Option<(Quick, Develops)>) -> Rc<ChatView> {
         let compact = card.is_some();
@@ -460,7 +460,7 @@ impl ChatView {
         let text = self.entry.text().trim().to_owned();
         let Some(chat) = self.chat() else { return };
         let develops = self.develop.as_ref().filter(|develop| develop.is_on());
-        // A coding agent can be opened without a word.
+        // A developer agent can be opened without a word.
         if develops.is_none() && text.is_empty() && self.tray.is_empty() {
             return;
         }
@@ -714,14 +714,14 @@ impl ChatView {
         self.develop.as_ref().is_some_and(|develop| develop.is_on())
     }
 
-    /// Has the field be for the person's coding agent, or for skyarch's again. Whether that is new.
+    /// Has the field be for the person's developer agent, or for skyarch's again. Whether that is new.
     pub fn set_develops(&self, on: bool) -> bool {
         let new = self.develop.as_ref().filter(|its| its.is_on() != on);
         new.inspect(|develop| develop.button.set_active(on));
         new.is_some()
     }
 
-    /// Has the field be for a coding agent that makes `aim`.
+    /// Has the field be for a developer agent that makes `aim`.
     pub fn develops_for(&self, aim: Aim) {
         self.set_develops(true);
         if let Some(develop) = &self.develop {
@@ -744,7 +744,7 @@ impl ChatView {
         self.set_develops(!self.is_for_develop());
     }
 
-    /// Has the field ask again, unless something was typed or attached for the coding agent.
+    /// Has the field ask again, unless something was typed or attached for the developer agent.
     pub fn forget_develop(&self) {
         if self.entry.text().trim().is_empty() && self.tray.is_empty() {
             self.set_develops(false);
@@ -756,7 +756,7 @@ impl ChatView {
         self.tray.set_by_path(on);
         if let Some(develop) = &self.develop {
             develop.turned(on);
-            // A slash there is the coding agent's own.
+            // A slash there is the developer agent's own.
             self.pill.is_off(on);
         }
         self.tray_changed();
@@ -862,7 +862,7 @@ impl ChatView {
         let does = match &self.develop {
             Some(develop) if develop.is_on() => match develop.name() {
                 Some(name) => format!("Start {name}"),
-                None => "Start a coding agent".to_owned(),
+                None => "Start a developer agent".to_owned(),
             },
             _ => "Ask".to_owned(),
         };
@@ -2546,7 +2546,7 @@ mod tests {
         window.destroy();
     }
 
-    /// A slash is the coding agent's own while the field is for that, and skyarch's again after. Needs a display.
+    /// A slash is the developer agent's own while the field is for that, and skyarch's again after. Needs a display.
     #[test]
     #[ignore = "needs a display"]
     fn a_coding_agent_has_its_own_slashes() {
@@ -2591,7 +2591,7 @@ mod tests {
         assert_eq!(view.typed(), "/");
     }
 
-    /// For the coding agent, what is typed goes to that and to nobody else, and it stays where it can't be started.
+    /// For the developer agent, what is typed goes to that and to nobody else, and it stays where it can't be started.
     /// Needs a display.
     #[test]
     #[ignore = "needs a display"]

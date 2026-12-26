@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=Pi
-GenericName=Coding agent
-Comment=Earendil's coding agent, in a terminal and a folder of your choice
+GenericName=Developer agent
+Comment=Earendil's agent, for development in a terminal and a folder of your choice
 Icon=agent-pi
 TryExec=pi
 X-Skyarch-CodingAgent=pi

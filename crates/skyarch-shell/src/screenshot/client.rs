@@ -60,7 +60,7 @@ fn call<B: serde::Serialize + zvariant::DynamicType>(
     };
     let connection = Connection::session().map_err(said)?;
     let (run, _) =
-        Run::now(&connection).ok_or("skyarch's agent is off, and it takes the pictures")?;
+        Run::now(&connection).ok_or("the system agent is off, and it takes the pictures")?;
     run.call_at(&connection, OBJECT, method, body).map_err(said)
 }
 

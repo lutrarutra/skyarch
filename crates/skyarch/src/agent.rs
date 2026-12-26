@@ -68,7 +68,7 @@ pub enum AgentCommand {
     },
     /// What requests to paid models cost: today, this month and in all, by model.
     Spend,
-    /// Start a coding agent for your own work: your own installation if you have one, else skyarch's copy, with
+    /// Start a developer agent for your own work: your own installation if you have one, else skyarch's copy, with
     /// your sign-in and settings and nothing of skyarch's. `claude`, `codex`, `pi`, `opencode` and `agy` do this.
     Run {
         /// The agent's ID: `claude-code`, `codex`, `pi`, `opencode` or `antigravity`.
@@ -82,10 +82,10 @@ pub enum AgentCommand {
         /// The agent's ID: `claude-code`, `codex`, `pi`, `opencode` or `antigravity`.
         id: String,
     },
-    /// Start a coding agent with the task that you typed for it in the conversation's card.
+    /// Start a developer agent with the task that you typed for it in the conversation's card.
     #[command(hide = true)]
     Begin { file: PathBuf },
-    /// The models that a coding agent of yours can be started with, as JSON, for the conversation's card.
+    /// The models that a developer agent of yours can be started with, as JSON, for the conversation's card.
     #[command(hide = true)]
     Models {
         id: String,
@@ -93,7 +93,7 @@ pub enum AgentCommand {
         #[arg(long)]
         own: bool,
     },
-    /// By which a coding agent that was handed a task says how it stands.
+    /// By which a developer agent that was handed a task says how it stands.
     #[command(hide = true)]
     Tell {
         socket: PathBuf,

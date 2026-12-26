@@ -1,4 +1,4 @@
-//! Which model a coding agent of the person's is started with ([`crate::terminal`]), where they chose one in the card.
+//! Which model a developer agent of the person's is started with ([`crate::terminal`]), where they chose one in the card.
 //!
 //! It is given by the agent's own option, for the one start, and nothing is written into its settings. What there is to
 //! choose from comes from the very program that will be started: skyarch's copy for its own agent has another sign-in, and

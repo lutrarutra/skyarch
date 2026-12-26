@@ -23,7 +23,7 @@ depends=(gcc-libs glibc hyprland kitty libxkbcommon gtk4 gtk4-layer-shell hyprlo
          libxcrypt
          # What skyarch's themes for GTK 3's programs, such as the file dialog, are laid over.
          adw-gtk-theme
-         # rsvg-convert, with which a coding agent looks at the icons it draws.
+         # rsvg-convert, with which a developer agent looks at the icons it draws.
          librsvg)
 optdepends=("skyarch-config: the rest of a skyarch system's defaults (kitty, dark, Firefox, login)"
             "at-spi2-core: the agent checks its work in the accessibility tree"
@@ -187,7 +187,7 @@ END
   install -dm755 "$pkgdir/usr/share/skyarch/icon-sets"
   cp -r --no-preserve=ownership config/icon-sets/*/ "$pkgdir/usr/share/skyarch/icon-sets/"
   # The person's own Claude Code and OpenCode tell with these when a turn is over, for the marks in the bar
-  # (docs/architecture.md, "How coding agents stand"). In backup: a change of the person's stays.
+  # (docs/architecture.md, "How developer agents stand"). In backup: a change of the person's stays.
   install -Dm644 config/claude-code/00-skyarch.json \
     "$pkgdir/etc/claude-code/managed-settings.d/00-skyarch.json"
   install -Dm644 -t "$pkgdir/etc/opencode/plugins/skyarch" config/opencode/skyarch/{server,tui}.js

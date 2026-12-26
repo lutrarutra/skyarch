@@ -21,7 +21,7 @@ const LINE: u64 = 1 << 20;
 pub enum Order {
     /// Run this.
     Run(Run),
-    /// Start a coding agent with a task, for the person to go on with: the only order of its terminal. It isn't
+    /// Start a developer agent with a task, for the person to go on with: the only order of its terminal. It isn't
     /// ended with the daemon, or by it.
     Develop(Develop),
     /// End what runs, with all it started.
@@ -57,7 +57,7 @@ pub struct Run {
     pub looks: Option<Looks>,
 }
 
-/// A coding agent to start, and its task.
+/// A developer agent to start, and its task.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Develop {
     /// Its ID, as `skyarch agent list` has it, and its name.
@@ -74,7 +74,7 @@ pub struct Develop {
     pub icons: bool,
 }
 
-/// How a coding agent stands.
+/// How a developer agent stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Stands {
@@ -106,7 +106,7 @@ pub struct Looks {
 pub enum News {
     /// The command goes on: the last line it printed, and whether it waits for a password.
     Goes { last: String, password: bool },
-    /// The coding agent stands otherwise than before.
+    /// The developer agent stands otherwise than before.
     Stands(Stands),
     /// It is over.
     Ended(Ended),

@@ -1,4 +1,4 @@
-//! The custom features: what a coding agent built into the person's own version of skyarch (docs/own-builds.md), which
+//! The custom features: what a developer agent built into the person's own version of skyarch (docs/own-builds.md), which
 //! of it is on, and having more built.
 //!
 //! A switch alone changes nothing yet: another version has to be built for it, so several are gathered first. The
@@ -24,7 +24,7 @@ use skyarch_ui::{self as ui, Row, Size, Toasts, Tone, Variant};
 use crate::pieces::{Place, Rows, Switch, away, shows, tried};
 
 const ICON: &str = "lucide-package-symbolic";
-/// The shell's, which shows its card for a coding agent that changes skyarch itself.
+/// The shell's, which shows its card for a developer agent that changes skyarch itself.
 const ACTION: &str = "change-skyarch";
 /// Several files change at once.
 const SETTLE: Duration = Duration::from_millis(150);
@@ -85,7 +85,7 @@ struct Notice {
 enum Does {
     /// Uses the version with what is on, in these words.
     Apply(&'static str),
-    /// Opens the card for a coding agent.
+    /// Opens the card for a developer agent.
     BringOver,
     /// Has the shell ask whether to log out, as the power menu does.
     LogOut,
@@ -95,11 +95,11 @@ impl FeaturesPage {
     pub fn new(toasts: &Toasts) -> Rc<FeaturesPage> {
         let page = gtk::Box::new(Orientation::Vertical, 12);
         page.append(&ui::muted(
-            "What a coding agent built for you. It is in a version of your own, beside the official one.",
+            "What a developer agent built for you. It is in a version of your own, beside the official one.",
         ));
         let empty = ui::nothing(
             ICON,
-            "Nothing yet. Say what you miss in skyarch, and a coding agent builds it for you.",
+            "Nothing yet. Say what you miss in skyarch, and a developer agent builds it for you.",
         );
         page.append(&empty);
         let rows = Rows::new();
@@ -109,11 +109,11 @@ impl FeaturesPage {
         page.append(notices.list());
         let new = ui::button_with_icon("lucide-plus-symbolic", "Have one built", Variant::Solid);
         new.set_halign(Align::Start);
-        ui::speak(&new, "Have a coding agent build a feature");
+        ui::speak(&new, "Have a developer agent build a feature");
         page.append(&new);
         let about = ui::notice(
             "What you switch off is kept, also when skyarch is updated. To be rid of something for good, or to have it \
-             changed, tell a coding agent in the same way.",
+             changed, tell a developer agent in the same way.",
             Tone::Plain,
         );
         page.append(&about);
@@ -517,7 +517,7 @@ fn to_do(look: &Look, changed: bool) -> Option<Notice> {
         ),
         Stands::Clash(clash) => (clashes(clash), Tone::Warning, None),
         Stands::Updated => (
-            "skyarch was updated, and your features aren't in the new version yet. A coding agent can bring them over."
+            "skyarch was updated, and your features aren't in the new version yet. A developer agent can bring them over."
                 .to_owned(),
             Tone::Warning,
             Some(Does::BringOver),

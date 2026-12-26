@@ -46,7 +46,7 @@ impl Switch {
     }
 }
 
-/// Has the shell show its card for a coding agent, by one of its actions. The person says there what is to be made.
+/// Has the shell show its card for a developer agent, by one of its actions. The person says there what is to be made.
 pub fn shows(action: &'static str, toasts: &Toasts) {
     asks_shell(action, None, toasts);
 }

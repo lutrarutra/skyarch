@@ -341,7 +341,7 @@ impl Terminal {
         }
     }
 
-    /// Runs a coding agent for the person, as they would in a terminal, and tells the daemon how it stands for as
+    /// Runs a developer agent for the person, as they would in a terminal, and tells the daemon how it stands for as
     /// long as there is one. It ends by itself or with the window, which is `None`.
     fn develop(&mut self, develop: &Develop) -> io::Result<Option<Ended>> {
         let failed = |why: String| {
@@ -479,7 +479,7 @@ impl Terminal {
 const LEAVES: &[u8] =
     b"\x1b[?1049l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?2004l\x1b[<u\x1b[?25h\x1b[0m\r\n";
 
-/// Where a coding agent says how it stands: a socket in a folder in memory, which is gone with this.
+/// Where a developer agent says how it stands: a socket in a folder in memory, which is gone with this.
 struct Hears {
     listener: UnixListener,
     socket: PathBuf,
@@ -513,7 +513,7 @@ impl Hears {
     }
 }
 
-/// How a coding agent stands: by what it says, and where it doesn't say all, by whether anything still changes
+/// How a developer agent stands: by what it says, and where it doesn't say all, by whether anything still changes
 /// in its terminal. All of them show that they are at work by something that moves.
 struct Standing {
     /// Whether it says all of it, once it has said anything.

@@ -455,7 +455,7 @@ fn notice(agent: &AgentOption) -> String {
     let (name, maker) = (&agent.name, maker(&agent.id));
     let whose = format!(
         "{name} is a product of {maker}. skyarch is an independent project, not affiliated with them. What \
-         skyarch's agent uses here is apart from what you use in the terminal: each has its own account and \
+         the system agent uses here is apart from what you use in the terminal: each has its own account and \
          settings. You sign in with {name} itself, and skyarch never sees the credentials."
     );
     match agent.id == ANTIGRAVITY {

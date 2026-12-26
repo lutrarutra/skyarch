@@ -1,4 +1,4 @@
-//! The mark of how an agent stands, the same wherever one shows: on a coding agent's logo in the bar (`coders`), at a
+//! The mark of how an agent stands, the same wherever one shows: on a developer agent's logo in the bar (`coders`), at a
 //! workspace's number for skyarch's own chats, on their tabs, in the bar's middle and on the map of all workspaces.
 //!
 //! Its shape and its colour say two things (theme.css, `.sign`). A ring that turns: something of it still runs. A filled

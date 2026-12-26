@@ -1,10 +1,10 @@
-//! Icons that a coding agent drew and the person hasn't taken yet: the drafts of `skyarch-draw`, on the page of the icons.
+//! Icons that a developer agent drew and the person hasn't taken yet: the drafts of `skyarch-draw`, on the page of the icons.
 //!
 //! The button here is the only way from a draft into a set: the agent has no tool for it, and gets neither this page nor
 //! its picture (skyarchd's `own::is_shells` goes by the title). What is taken is the draft as it was shown, also if the
 //! agent goes on with it meanwhile.
 //!
-//! What starts the drawing only fills the field where the person starts their coding agent: they add their wish and send it.
+//! What starts the drawing only fills the field where the person starts their developer agent: they add their wish and send it.
 
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -20,7 +20,7 @@ use skyarch_ui::{self as ui, Row, Toasts, Tone, Variant};
 use crate::icons::{from_file, original, quiet};
 use crate::pieces::{Rows, asks_shell, away, persons, window_of};
 
-/// The shell's action that has the person start their coding agent for icons.
+/// The shell's action that has the person start their developer agent for icons.
 const DRAW: &str = "draw-icons";
 /// Several files change at once.
 const SETTLE: Duration = Duration::from_millis(150);
@@ -90,7 +90,7 @@ struct Line {
     shots: Vec<Shot>,
 }
 
-/// Has the person start their coding agent for icons: `words` stand in the field already.
+/// Has the person start their developer agent for icons: `words` stand in the field already.
 pub fn ask(words: &str, toasts: &Toasts) {
     asks_shell(DRAW, Some(words.to_owned()), toasts);
 }

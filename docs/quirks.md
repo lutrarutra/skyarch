@@ -108,7 +108,7 @@ What asks: paying, deleting, passwords, terminal commands, installing, system se
 - **An install of an agent can't be cancelled.**
 - **Web search:** Claude Code and Codex use their makers' own search. The others search in the browser. Pages that need a sign-in or JavaScript, and PDFs, need a window.
 - **What the agent did is logged** with web addresses, search words and skills' parameters, never with typed text or commands, only their length.
-- **Claude Code:** its way of telling the plan's limits is experimental. It can use Claude only. **Open:** whether Anthropic counts a desktop agent that starts the user's own
+- **Claude Code:** its way of telling the plan's limits is experimental. It can use Claude only. **Open:** whether Anthropic counts a desktop that starts the user's own
   Claude Code as ordinary, individual use. It hasn't been asked.
 - **Codex** lists no local models until it is signed in. It doesn't tell which tools its model has, so skyarch can't check that.
 - **Pi and OpenCode** use Claude by API key only, as Anthropic doesn't let other programs use a subscription. skyarch turns off that they repeat a
@@ -126,13 +126,13 @@ What asks: paying, deleting, passwords, terminal commands, installing, system se
 - **API models:** a key goes only to the address it was given for, and never over http:// to the internet. A computer at home needs its IP address or a name in `.local`.
   No key can be added without a running keyring, and the keyring answers every program of the user's. Pi and OpenCode have no effort slider for these models.
 
-## Coding agents, own features and icons
+## Developer agents, own features and icons
 
-- **A coding agent in a terminal follows its own rules,** not skyarch's cards. With "May use the desktop" it can use windows on its terminal's workspace, but not
+- **A developer agent in a terminal follows its own rules,** not skyarch's cards. With "May use the desktop" it can use windows on its terminal's workspace, but not
   skyarch's settings. Antigravity can't have that.
 - **Marks in the bar** come up to 2 s late. Agents behind tmux or ssh are gray or missing, Codex doesn't tell of helpers that still run, and any program called `pi` has Pi's logo.
   skyarch's package puts a hook for Claude Code in `/etc`, so its `/status` names managed settings.
-- **The model for a coding agent** counts only for starts from the card. OpenCode 2 can't be started with one.
+- **The model for a developer agent** counts only for starts from the card. OpenCode 2 can't be started with one.
 - **Temporary projects:** files that nobody read or changed for 30 days are deleted, but not while the project's agent runs.
 - **Own features** are part of the programs, so switching one means a build of some minutes, which can't be stopped from the page. Four versions are kept. What is off is remembered by name.
 - **Icon sets:** SVG files with filters, masks or parts used twice are refused; PNG works. Some open programs keep the old icon until they are opened again. How good drawn icons are depends on the model.

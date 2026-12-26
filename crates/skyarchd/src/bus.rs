@@ -56,7 +56,7 @@
 //! The agent's questions to the person are `ai.skyarch.Questions1`'s ([`questions`]). They change
 //! `State` as an approval does, and nothing else here.
 //!
-//! The coding agents in the person's own terminals, and how they stand, are `ai.skyarch.CodingAgents1`'s ([`coders`]).
+//! The developer agents in the person's own terminals, and how they stand, are `ai.skyarch.CodingAgents1`'s ([`coders`]).
 //!
 //! Skills are turned on and off by hand over `ai.skyarch.Skills1` ([`skills`]), and the system agent's instructions written.
 //!

@@ -1,4 +1,4 @@
-# What the line editor tells kitty of itself, so that skyarch's agent never takes a grey suggestion for something
+# What the line editor tells kitty of itself, so that the system agent never takes a grey suggestion for something
 # typed, and types a command of its own only at an empty prompt (skyarchd's `zle.rs` reads it). No text is told:
 # kitty keeps it as the window's user variable `skyarch_zle`, of the words
 #

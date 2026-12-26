@@ -1,6 +1,6 @@
-//! The coding agents in the person's own terminal, for their own work.
+//! The developer agents in the person's own terminal, for their own work.
 //!
-//! The program is the one skyarch keeps for the system's agent ([`crate::own`]), so nobody installs a second one,
+//! The program is the one skyarch keeps for the system agent ([`crate::own`]), so nobody installs a second one,
 //! but it is started plainly: with the person's environment, home, sign-in and settings, and with nothing of
 //! skyarch's. An installation of the person's own always goes first: skyarch's folder of names ([`keep`]) is the
 //! last in `PATH`, and each name in it runs `skyarch agent run`, which looks for theirs again
@@ -26,7 +26,7 @@ use crate::{
     opencode, own, pi,
 };
 
-/// A coding agent's program to start for the person.
+/// A developer agent's program to start for the person.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Found {
     pub agent: &'static Agent,
@@ -48,7 +48,7 @@ pub struct Developer {
 fn harness(id: &str) -> Result<&'static Agent> {
     Agent::find(id)
         .filter(|agent| agent.is_harness())
-        .ok_or_else(|| Error::Invalid(format!("no coding agent {id:?}")))
+        .ok_or_else(|| Error::Invalid(format!("no developer agent {id:?}")))
 }
 
 /// Whether the person uses skyarch's copy of `agent` in the terminal, where they have none of their own. So it is
@@ -353,7 +353,7 @@ impl Telling<'_> {
     }
 }
 
-/// skyarch's MCP server for a coding agent that the person lets use the desktop, for the one start.
+/// skyarch's MCP server for a developer agent that the person lets use the desktop, for the one start.
 #[derive(Debug, Clone, Copy)]
 pub struct Desktop<'a> {
     pub skyarch: &'a Path,

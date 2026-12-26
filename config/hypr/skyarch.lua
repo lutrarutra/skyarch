@@ -44,7 +44,7 @@ local FAMILIES = {
 -- Keys that write nothing and move nothing: these need no other key held.
 local SILENT = { print = true, sys_req = true, pause = true, scroll_lock = true, menu = true, insert = true, help = true }
 
--- The folder with the names of the coding agents that skyarch installed: last in PATH, so that the user's own go first.
+-- The folder with the names of the developer agents that skyarch installed: last in PATH, so that the user's own go first.
 -- The package has it in /etc/profile.d too, for logins without Hyprland.
 local function name_agents()
   local data = os.getenv("XDG_DATA_HOME")
@@ -720,9 +720,9 @@ function M.setup(opts)
     keys = "SUPER + space", run = hl.dsp.exec_cmd(shell .. " --conversation"),
   })
 
-  -- Super + Shift + D shows it with its field for the user's own coding agent (toggle-develop). It starts none.
+  -- Super + Shift + D shows it with its field for the user's own developer agent (toggle-develop). It starts none.
   M.bind("develop", {
-    group = "agent", description = "Start a coding agent: what you type goes to it",
+    group = "agent", description = "Start a developer agent: what you type goes to it",
     keys = "SUPER + SHIFT + d", run = hl.dsp.exec_cmd(shell .. " --develop"),
   })
 
@@ -2403,11 +2403,11 @@ function M.setup(opts)
     tag = "+" .. practice,
   })
 
-  -- The window in which the folder for a coding agent is picked. The card that asks for it is no window it could belong
+  -- The window in which the folder for a developer agent is picked. The card that asks for it is no window it could belong
   -- to, so Hyprland takes it for one of its own and would tile it.
   hl.window_rule({
     name = "skyarch-folder",
-    match = { title = "^The folder your coding agent works in$", class = "^(ai\\.skyarch\\.Shell|xdg-desktop-portal-gtk)$" },
+    match = { title = "^The folder your developer agent works in$", class = "^(ai\\.skyarch\\.Shell|xdg-desktop-portal-gtk)$" },
     float = true,
     size = { 900, 600 },
     center = true,

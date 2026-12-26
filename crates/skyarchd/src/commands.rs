@@ -1208,7 +1208,7 @@ impl Chosen {
     }
 }
 
-/// Opens a terminal for a coding agent, which stays with the person when the request is over ([`crate::develop`]).
+/// Opens a terminal for a developer agent, which stays with the person when the request is over ([`crate::develop`]).
 pub fn open_link(
     held: &mut Taken<'_>,
     apps: &Apps,

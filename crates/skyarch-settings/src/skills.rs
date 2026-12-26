@@ -921,12 +921,12 @@ mod tests {
         report.schedule = Some("Fri 16:00".into());
         let all = vec![focus, slides, review, site, morning, report];
         let told = Instructions {
-            text: "You are the desktop agent of skyarch, a Linux desktop.\nThe user asks by voice or by typing; carry the request \
+            text: "You are the system agent of skyarch, a Linux desktop.\nThe user asks by voice or by typing; carry the request \
                    out on their desktop with the skyarch tools, or answer it.\nAnswer me in Finnish, in one sentence.\nStart with \
                    observe to see the screen."
                 .into(),
-            original: "You are the desktop agent of skyarch, a Linux desktop.\nObserve again after acting.".into(),
-            from: Some("You are the desktop agent of skyarch, a Linux desktop.".into()),
+            original: "You are the system agent of skyarch, a Linux desktop.\nObserve again after acting.".into(),
+            from: Some("You are the system agent of skyarch, a Linux desktop.".into()),
         };
         for scheme in ["dark", "light"] {
             theme.scheme(scheme);

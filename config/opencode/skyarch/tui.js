@@ -1,4 +1,4 @@
-// Tells skyarch when OpenCode's own turn is over, for its logo in the bar (skyarch's docs/architecture.md, "How coding
+// Tells skyarch when OpenCode's own turn is over, for its logo in the bar (skyarch's docs/architecture.md, "How developer
 // agents stand"): to the terminal it says that it works for as long as a helper does. Nothing of what is asked or answered
 // is read or passed on: skyarch gets one word, and decides by the process that said it whose that is.
 //

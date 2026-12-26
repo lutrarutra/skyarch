@@ -126,7 +126,7 @@ impl Request {
                 care: true,
                 ..fact(
                     "program",
-                    "It comes from skyarch's agent, not from you".into(),
+                    "It comes from the system agent, not from you".into(),
                 )
             });
         }
@@ -387,12 +387,12 @@ pub(crate) mod tests {
         // Only the program that would do it is the agent's.
         request.asker = None;
         request.service.as_mut().unwrap().agent = true;
-        assert!(texts(&request)[1].0.contains("skyarch's agent"));
+        assert!(texts(&request)[1].0.contains("the system agent"));
         request.service.as_mut().unwrap().agent = false;
         assert!(
             !texts(&request)
                 .iter()
-                .any(|t| t.0.contains("skyarch's agent"))
+                .any(|t| t.0.contains("the system agent"))
         );
         request.asker = Some(Asker {
             name: "Update".into(),

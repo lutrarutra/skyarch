@@ -165,7 +165,7 @@ pub struct Tray {
     next: Cell<u64>,
     /// Why whoever answers can't have them.
     cannot: RefCell<Option<String>>,
-    /// They are for the person's coding agent, which opens the files itself: whatever the daemon says of them, they
+    /// They are for the person's developer agent, which opens the files itself: whatever the daemon says of them, they
     /// can be given.
     by_path: Cell<bool>,
     /// More came than a message takes.
@@ -283,7 +283,7 @@ impl Tray {
         ready.collect()
     }
 
-    /// Whether they are for the person's coding agent from now on.
+    /// Whether they are for the person's developer agent from now on.
     pub fn set_by_path(self: &Rc<Self>, on: bool) {
         if self.by_path.replace(on) != on {
             self.show();

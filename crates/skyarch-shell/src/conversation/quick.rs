@@ -111,7 +111,7 @@ pub struct QuickSearch {
     /// What Enter and Escape do in the field, in words.
     enter: Label,
     escape: Label,
-    /// The field is for the person's coding agent.
+    /// The field is for the person's developer agent.
     develops: Cell<bool>,
     /// Something is attached: the field asks the agent, and searches nothing.
     asks: Cell<bool>,
@@ -392,7 +392,7 @@ impl QuickSearch {
         self.say(asks_on);
     }
 
-    /// The workspace for what the field sends apart now: a request, or a coding agent, which is free as for an app.
+    /// The workspace for what the field sends apart now: a request, or a developer agent, which is free as for an app.
     pub fn next(&self) -> Option<i64> {
         match self.develops.get() {
             true => apart::next(),
@@ -400,7 +400,7 @@ impl QuickSearch {
         }
     }
 
-    /// The field is for the person's coding agent now, where Enter does what `enter` says, or for skyarch's again.
+    /// The field is for the person's developer agent now, where Enter does what `enter` says, or for skyarch's again.
     pub fn develops(&self, enter: Option<&str>) {
         self.develops.set(enter.is_some());
         self.enter.set_label(enter.unwrap_or("Ask skyarch"));
@@ -548,7 +548,7 @@ impl QuickSearch {
         self.over.set(true);
     }
 
-    /// Lists the skills for the name that is typed in `entry`, if one is; none while the field is for a coding agent.
+    /// Lists the skills for the name that is typed in `entry`, if one is; none while the field is for a developer agent.
     pub fn name(&self, entry: &gtk::Entry) -> bool {
         let (text, cursor) = (entry.text(), entry.position());
         if !self.develops.get()

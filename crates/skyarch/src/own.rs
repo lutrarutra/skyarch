@@ -29,7 +29,7 @@ const SHELL: &str = "ai.skyarch.Shell";
 
 #[derive(Debug, Subcommand)]
 pub enum OwnCommand {
-    /// Get the source of the installed version, to change it with a coding agent of your choice.
+    /// Get the source of the installed version, to change it with a developer agent of your choice.
     Source,
     /// Build your changes. Nothing is switched.
     Build,
@@ -84,7 +84,7 @@ pub fn run(out: &mut impl Write, command: Option<OwnCommand>) -> Result {
             }
             writeln!(
                 out,
-                "Start your coding agent there and say what you want to have different. What it has to know is in \
+                "Start your developer agent there and say what you want to have different. What it has to know is in \
                  .agents/skills/customize-skyarch/SKILL.md."
             )?;
         }
@@ -229,7 +229,7 @@ fn switch(out: &mut impl Write, places: &Places, switches: &[(String, bool)]) ->
             .find(|change| change.why.is_empty())
         {
             return Err(format!(
-                "“{}” doesn't say what it is for, which you are to read before you use it. Have your coding agent add \
+                "“{}” doesn't say what it is for, which you are to read before you use it. Have your developer agent add \
                  that",
                 change.feature()
             )

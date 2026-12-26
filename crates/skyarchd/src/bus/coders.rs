@@ -1,4 +1,4 @@
-//! `ai.skyarch.CodingAgents1` at `/ai/skyarch/CodingAgents1`: the coding agents that run in the person's own terminals,
+//! `ai.skyarch.CodingAgents1` at `/ai/skyarch/CodingAgents1`: the developer agents that run in the person's own terminals,
 //! whoever started them, and how each stands (`coders.rs`), for the logos in the shell's bar.
 //!
 //! - `Running` (property): a JSON list, the one started first first. Of each:
@@ -8,7 +8,7 @@
 //!     `ready` with it isn't at rest, and has nothing new;
 //!   - `window`: Hyprland's address of the window it is in, or null where that can't be told: then `workspace` is the
 //!     one that all windows of its terminal are on;
-//!   - `front`: its pane is the one that shows in that window; `alone`: nothing but coding agents is in it.
+//!   - `front`: its pane is the one that shows in that window; `alone`: nothing but developer agents is in it.
 //! - `Show(pid)`: has its pane show in its window, which the shell has given the focus. Only for the shell.
 //! - `Turn(word)`: how its own turn goes, one of [`skyarch_models::turns::WORDS`]. Only for `skyarch agent turn`, which the
 //!   hooks and the plugin of skyarch's package start: it is taken as said of the agent that the caller belongs to, and of

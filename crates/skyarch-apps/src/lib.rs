@@ -852,12 +852,12 @@ fn desktop_file_id(dir: &Path, path: &Path) -> Option<String> {
     Some(relative.to_string_lossy().replace('/', "-"))
 }
 
-/// In skyarch's entries for the coding agents, in place of `TryExec`: the program that has to be there, the
+/// In skyarch's entries for the developer agents, in place of `TryExec`: the program that has to be there, the
 /// person's own or skyarch's copy ([`programs`]).
 const CODING_AGENT: &str = "X-Skyarch-CodingAgent";
 
 /// Parses the `text` of the desktop entry `id` at `path`. `None` for entries that aren't launchable applications: not
-/// `Type=Application`, `Hidden=true`, no `Exec`, or a `TryExec` program (or coding agent) that isn't installed.
+/// `Type=Application`, `Hidden=true`, no `Exec`, or a `TryExec` program (or developer agent) that isn't installed.
 pub fn parse(id: &str, path: &Path, text: &str) -> Option<App> {
     let (mut in_entry, mut in_new_window) = (false, false);
     let mut values: HashMap<&str, String> = HashMap::new();

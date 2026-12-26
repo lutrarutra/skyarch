@@ -52,7 +52,7 @@ pub struct IconsPage {
     selects: [Select; 2],
     list: Rows<Listed>,
     inside: Inside,
-    /// What a coding agent drew and isn't in a set yet.
+    /// What a developer agent drew and isn't in a set yet.
     drafts: Rc<DraftsPart>,
     /// What was read last.
     known: RefCell<Known>,
@@ -83,7 +83,7 @@ struct Inside {
     in_it_title: gtk::Label,
     not_in_it: Rows<Line>,
     not_in_it_title: gtk::Box,
-    /// Has the person's coding agent draw those.
+    /// Has the person's developer agent draw those.
     draws: gtk::Button,
     others: gtk::Label,
     /// What changes with a switch, by the icon's key.
@@ -370,7 +370,7 @@ impl IconsPage {
         }
     }
 
-    /// Shows the draft `id`, which a coding agent has the person look at.
+    /// Shows the draft `id`, which a developer agent has the person look at.
     pub fn open_draft(self: &Rc<Self>, id: &str) {
         self.drafts.open(id);
     }

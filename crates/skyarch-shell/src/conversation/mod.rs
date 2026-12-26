@@ -9,7 +9,7 @@
 //!   last chosen in front. Typing there also searches (`search`, `quick`): settings pages, apps
 //!   and files show as suggestions under the field; Tab moves to them, and choosing one opens it
 //!   and hides the card. So does turning to something else (`away`). Ctrl+Enter asks in a new chat. Its field can also be for
-//!   the person's own coding agent (`develop`). Where the card was dragged to is kept in `~/.config/skyarch/shell`
+//!   the person's own developer agent (`develop`). Where the card was dragged to is kept in `~/.config/skyarch/shell`
 //!   (`[Conversation] Place=left;bottom`, its margins).
 //! - Pinned chats (`pinned`): a chat opened as a window that stays. The card still shows the same
 //!   chat, and asking in either works. Several chats can be pinned.
@@ -99,7 +99,7 @@ use sent::{Sent, View};
 use view::ChatView;
 use view::{Ask, Uncover, Where};
 
-/// The shell's action that shows the card for a coding agent to write a skill. It starts none.
+/// The shell's action that shows the card for a developer agent to write a skill. It starts none.
 pub const WRITE_SKILL: &str = "write-skill";
 /// As it, for one that changes skyarch itself.
 pub const CHANGE_SKYARCH: &str = "change-skyarch";
@@ -542,7 +542,7 @@ impl Conversation {
         }
     }
 
-    /// Shows the card with its field for a coding agent that makes `aim`.
+    /// Shows the card with its field for a developer agent that makes `aim`.
     pub fn develop_for(self: &Rc<Self>, aim: Aim) {
         if password::is_up() {
             return;
@@ -828,7 +828,7 @@ impl Conversation {
                     self.early.borrow_mut().insert(*message, request.clone());
                 }
             },
-            // A coding agent's use of the desktop is no message of a chat's: the bar and the map show it.
+            // A developer agent's use of the desktop is no message of a chat's: the bar and the map show it.
             Request::Started { actor, .. } if actor.starts_with("develop/") => {}
             Request::Started { id, text, actor } => {
                 // Ours by number, or asked here and started before the number came back; one
@@ -1167,7 +1167,7 @@ impl Conversation {
         }
     }
 
-    /// Starts the person's coding agent in a terminal, as an app: where they are, or apart. The card goes first, as for
+    /// Starts the person's developer agent in a terminal, as an app: where they are, or apart. The card goes first, as for
     /// an app too, and comes back if it can't be started.
     fn develop(&self, start: &Start) -> Result<(), String> {
         let task = start
@@ -1224,7 +1224,7 @@ impl Conversation {
                 offered,
                 move |word: Result<String, String>| {
                     let word = word.unwrap_or_else(|e| {
-                        eprintln!("skyarch-shell: a coding agent without the desktop: {e}");
+                        eprintln!("skyarch-shell: a developer agent without the desktop: {e}");
                         String::new()
                     });
                     let handed = Handed {
@@ -1254,7 +1254,7 @@ impl Conversation {
             return;
         };
         let dialog = gtk::FileDialog::new();
-        dialog.set_title("The folder your coding agent works in");
+        dialog.set_title("The folder your developer agent works in");
         dialog.set_accept_label(Some("Choose"));
         let from = from.map_or_else(glib::home_dir, Path::to_owned);
         dialog.set_initial_folder(Some(&gio::File::for_path(from)));

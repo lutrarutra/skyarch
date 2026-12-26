@@ -1,11 +1,11 @@
-//! What a coding agent is told that draws icons, and where it works. The person starts it for that from the card, or
-//! skyarch's agent hands their wish over: in both cases it is told this, and no other agent is.
+//! What a developer agent is told that draws icons, and where it works. The person starts it for that from the card, or
+//! the system agent hands their wish over: in both cases it is told this, and no other agent is.
 
 use std::path::PathBuf;
 
 use crate::Drafts;
 
-/// Its guide, which is put where coding agents look for theirs.
+/// Its guide, which is put where developer agents look for theirs.
 pub const NAME: &str = "draw-app-icons";
 pub const GUIDE: &str = include_str!("../../../config/coding/draw-app-icons/SKILL.md");
 /// In the environment of such an agent, and so of its commands: without it `skyarch icons` does nothing. It is a bound for

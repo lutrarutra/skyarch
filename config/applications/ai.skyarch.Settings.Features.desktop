@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Custom features
-Comment=What a coding agent built into your own version of skyarch
+Comment=What a developer agent built into your own version of skyarch
 Icon=ai.skyarch.Settings
 Exec=skyarch-settings features
 Categories=Settings;

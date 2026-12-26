@@ -14,7 +14,7 @@ pub fn input(placeholder: &str) -> gtk::Entry {
     entry
 }
 
-/// A secret: dots, a button to look at it, and the password role, by which skyarch's agent and
+/// A secret: dots, a button to look at it, and the password role, by which the system agent and
 /// its approvals know it. Read it once, for the call that needs it, and [`clear`](gtk::Entry) it.
 pub fn password(spoken: &str) -> gtk::PasswordEntry {
     let entry = gtk::PasswordEntry::new();

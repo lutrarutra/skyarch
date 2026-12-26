@@ -16,7 +16,7 @@ use crate::develop::{self, Said};
 use crate::seat::Taken;
 
 /// Has programs that start from now on be of build `id`, once the person said yes; `call` is the audit record of the
-/// call. Nothing is started here. The chat whose coding agent `asker` is of hears what the person said.
+/// call. Nothing is started here. The chat whose developer agent `asker` is of hears what the person said.
 pub fn choose(
     held: &mut Taken<'_>,
     call: &str,

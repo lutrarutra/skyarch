@@ -279,7 +279,7 @@ button.workspace .sign {
 
 /* An app on a workspace: its icon; a short blue rule under the focused one, a count when it has
    several windows there, an orange dot when one wants attention, a ring while the agent
-   acts in it. A coding agent's logo is one too, with its mark at the bottom right. */
+   acts in it. A developer agent's logo is one too, with its mark at the bottom right. */
 button.task {
   min-width: 0;
   min-height: 0;
@@ -1517,7 +1517,7 @@ window.conversation-host.floating .conversation > .header {
   background: var(--solid-hover);
 }
 
-/* What is typed goes to a coding agent (conversation/develop.rs): quiet beside the send button, and blue while it does. */
+/* What is typed goes to a developer agent (conversation/develop.rs): quiet beside the send button, and blue while it does. */
 .conversation button.develop {
   min-width: 36px;
   min-height: 0;

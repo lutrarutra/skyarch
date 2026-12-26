@@ -1,4 +1,4 @@
-//! The coding agents in the person's own terminals, whoever started them, as the bar shows them: each main one as its own
+//! The developer agents in the person's own terminals, whoever started them, as the bar shows them: each main one as its own
 //! logo on the workspace of its window, with a mark of how it stands (`sign`). Which there are and how they stand the
 //! daemon tells (`ai.skyarch.CodingAgents1`); where their windows are, the shell knows itself. Without GTK.
 
@@ -35,7 +35,7 @@ pub struct Coder {
     workspace: Option<i64>,
     /// Its pane is the one that shows in the window.
     front: bool,
-    /// Nothing but coding agents is in the window.
+    /// Nothing but developer agents is in the window.
     alone: bool,
 }
 

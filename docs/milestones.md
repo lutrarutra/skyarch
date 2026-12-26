@@ -239,7 +239,7 @@ teach it their app, without weakening safety.
 - [ ] "Remember that when I say focus mode…" saves a working skill by voice, and the next
       "focus mode" runs it.
 - [ ] `morning-routine` runs on its schedule and its answer waits in the conversation.
-- [ ] Starting from an empty directory, a coding agent using only the `skills` commands and the
+- [ ] Starting from an empty directory, a developer agent using only the `skills` commands and the
       author guide writes a working skill with a tool for an app it hasn't seen before. Record how
       long it took and where it got stuck.
 - [ ] With `init.lua`: a script that tries to read a file, run a command or loop forever is stopped;

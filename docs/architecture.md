@@ -2,7 +2,7 @@
 
 Status: draft, 2026-12-19.
 
-skyarch is an Arch Linux + Hyprland system where the main way to use the computer is a desktop
+skyarch is an Arch Linux + Hyprland system where the main way to use the computer is an
 agent you talk to. It sees the screen and operates it. Keyboard and mouse always work.
 
 This document describes the components, where privileges sit, how the agent sees and acts, and how
@@ -22,8 +22,8 @@ The names go by what an agent does, not by which program it is.
 - A developer agent knows nothing of the system agent's tools and skills, unless the person switches on "May use the desktop" for it.
 - Skills go by the same names: system skills for the system agent, developer skills for developer agents. Workflows are started by the person, with `/name`.
 
-Use these names in the interface, the documents and the website. Older texts say "coding agent" or "development agent" for the developer agent, and
-"desktop agent" for the system agent: change them when you touch them.
+Use these names in the interface, the documents and the website, and no others for the two: `cargo xtask ci` looks for the names they had before
+(`xtask/src/names.rs`). Where a text is about any agent, "agent" alone is enough.
 
 ## Principles
 
@@ -142,12 +142,12 @@ app with the focused window, an orange dot one whose window asked for attention 
 `urgent` event, until it gets focus) and an orange outline its workspace while the person is
 elsewhere, and a pulsing ring the focused app while the agent acts (its keys and clicks go
 there). A mark at a workspace's number tells what skyarch's own chats there do (2026-12-21; its signs since
-2026-12-25 are those of "How coding agents stand"): yellow, with the whole group,
+2026-12-25 are those of "How developer agents stand"): yellow, with the whole group,
 while an action of one waits for approval (the daemon's `Approvals` name their requests), a ring that
 turns while one is queued or working, and red or blue for a request that ended in an error or
 done while the person was on another workspace, until they go there (one that stopped as the person
 declined its action, or stopped it, leaves no mark: it was their answer); of several chats, the most pressing shows
-(waiting, error, working, done). After a workspace's apps come the coding agents in its terminals, each as its own logo. The Apps menu by the skyarch mark (Super + A) holds the pinned apps (the same file) and a
+(waiting, error, working, done). After a workspace's apps come the developer agents in its terminals, each as its own logo. The Apps menu by the skyarch mark (Super + A) holds the pinned apps (the same file) and a
 search of all installed apps; it takes the keyboard while open.
 
 **What is started opens where it was started**, however long it takes and wherever the person is by then (2026-12-24).
@@ -244,7 +244,7 @@ pixel borders (white at 10% in dark), 8 px controls, 14 px sheets, a soft focus 
 (ISC, built into the binary as GResources in GTK's stroked symbolic format), tooltips for names
 where an icon is enough. Colour marks meaning on the neutral base (Tailwind's scale): blue for
 focus, selection and where you are, orange for a card or a window that needs you, red for
-errors and Close, and for how an agent stands the signs of "How coding agents stand": yellow, blue, green, red, and gray for work. The bar, dock, menus and conversation are tinted glass over a blur of what is
+errors and Close, and for how an agent stands the signs of "How developer agents stand": yellow, blue, green, red, and gray for work. The bar, dock, menus and conversation are tinted glass over a blur of what is
 behind them, dense enough that muted text keeps 4.5:1 over any wallpaper. The blur is the
 compositor's, asked for by the client: GTK 4.24 turns CSS `backdrop-filter: blur()` into an
 `ext-background-effect-v1` blur region shaped to the sheet, and Hyprland blurs exactly that. A
@@ -658,7 +658,7 @@ few exchanges (`AskIn` on `ai.skyarch.Agent1`) and gives them to the model as
 context, so "and half of that?" follows on from the question before. Ctrl+Enter asks in a new
 chat instead; while Ctrl is held over a chat that has exchanges, the send button turns into a
 green plus. Super+Enter asks in a new chat on a new workspace (`apart.rs`). The button beside the send button, or Super+Shift+D, has the
-field start the person's own coding agent instead ("The agents in the person's terminal"). What is sent while the chat's agent works is a message for that agent ("Messages while an agent works").
+field start the person's own developer agent instead ("The agents in the person's terminal"). What is sent while the chat's agent works is a message for that agent ("Messages while an agent works").
 
 **Chats run at once.** Each request runs on a thread of its own, and requests take turns at the
 desktop (the seat, under "Agent loop"). The daemon lists the chats, running and ended in the last
@@ -696,7 +696,7 @@ last focused on the workspace they are on, skyarch's own aside. A window that ne
 counts too, after the others: the agent opens windows without it, and skyarch's card has the keyboard
 while the person asks about them. On an empty workspace the request has no window, whatever was
 focused elsewhere before: the agent sees the empty workspace, keys are refused, and launching,
-opening or switching gives it a window. The same goes for skyarch's agent and for every harness
+opening or switching gives it a window. The same goes for skyarch's own agent and for every harness
 (Claude Code, Codex, Pi, OpenCode, Antigravity).
 
 **The card is also a quick search.** Typing suggests, under the field, settings pages, apps and
@@ -1299,10 +1299,10 @@ A set holds icons for apps, and the person chooses one for the light and one for
   (`crates/skyarch-settings/src/app_icon.rs`), which draws again when the theme changes, also an icon that was missing before.
 - **The agent can't use the page:** its title is among those that only the person uses, as with the skills.
 
-#### Icons drawn by a coding agent
+#### Icons drawn by a developer agent
 
-The person's coding agent draws icons from their wish: a set, some apps, one icon anew, or those that a set lacks. It is started as for
-everything it makes for skyarch ("What a coding agent makes for skyarch"), with "skyarch icons" in the search card's menu; skyarch's own agent draws none.
+The person's developer agent draws icons from their wish: a set, some apps, one icon anew, or those that a set lacks. It is started as for
+everything it makes for skyarch ("What a developer agent makes for skyarch"), with "skyarch icons" in the search card's menu; the system agent draws none.
 
 - **A style and its icons.** A style has notes (the rules, for whoever draws the next icon), a frame that all icons share, with the
   places `{icon}`, `{back}` and `{detail}`, and named colours, each for light and for dark. An icon has only its own shapes, and colours
@@ -1313,11 +1313,11 @@ everything it makes for skyarch ("What a coding agent makes for skyarch"), with 
   person's click makes a set of it** ("Use", or "Add to …" for a draft that belongs to a set) in Settings, Icons, which agents neither
   see nor operate. It takes the draft as it was shown, also if the agent draws on meanwhile, and the page writes the pictures anew from the
   checked shapes before it shows them. `skyarch icons` reaches no set, theme or setting. The agent has a shell of its own, as every
-  coding agent: its guide tells it to leave those alone, and it asks before it writes outside its folder, as the person has set it.
+  developer agent: its guide tells it to leave those alone, and it asks before it writes outside its folder, as the person has set it.
 - **The command** (`crates/skyarch/src/icons.rs`): `skyarch icons list` tells of the apps, with what each is the default app for as in
   Settings (`skyarch_apps::kinds`), sets and drafts; `skyarch icons draft FILE` takes a style and
   up to eight icons from a JSON file and says what was refused and why; both end with the paths of pictures to open. `skyarch icons show` opens
-  the page with the draft. An icon goes by an installed app's name from the list, no other. A command and not a server: every coding agent can use it
+  the page with the draft. An icon goes by an installed app's name from the list, no other. A command and not a server: every developer agent can use it
   as it is, and it needs neither skyarchd nor the desktop.
 - **Only for that start.** The agent gets the first words that name the guide (`config/coding/draw-app-icons`, put in `.agents/skills` of the drafts'
   folder, where it works) and `SKYARCH_ICONS` in its environment, without which the command refuses. Agents started for anything else get
@@ -1328,7 +1328,7 @@ everything it makes for skyarch ("What a coding agent makes for skyarch"), with 
   nothing, has no network, 10 s of processor time and 1 GB of memory. It gets only what the checker wrote. GTK, which shows the icons later, can't do
   it without a display, and a confined program can't have one. It needs Linux 7.2, as the skills' tools do.
 - **On the page:** "Have a set drawn", "Draw the missing ones" in a set, "Have it drawn" for one of its icons, "Change" and "Redo" in a draft.
-  Each opens the card for a coding agent with "skyarch icons" chosen and the beginning of the wish in the field (the shell's action `draw-icons`); the
+  Each opens the card for a developer agent with "skyarch icons" chosen and the beginning of the wish in the field (the shell's action `draw-icons`); the
   person adds to it and starts it.
 - **By asking.** A harness that is asked for icons in ordinary words hands the wish over with `develop` and `icons` ("The handover"), with the
   same card as for programming.
@@ -2746,7 +2746,7 @@ back, so neither can be picked by mistake.
 **By hand.** What has no direct tool, setting or skill, the agent does as a person would: in the app, or on the page of Settings
 that has it. If it wasn't told to do it on screen, it first asks one short question ("There's no direct way for that. Shall I
 open Settings and do it by hand?"). Ordinary work in an app needs none. It says that it can't only when that fails too, and
-hands over to the coding agent only programming, and changes to skyarch beyond its settings. All of this is wording for the
+hands over to the developer agent only programming, and changes to skyarch beyond its settings. All of this is wording for the
 model (`INSTRUCTIONS` in `harness/mod.rs`, `REPLY` in `agent.rs`): nothing in the code looks for such requests, the approvals are the same, and
 what was refused or declined isn't done by hand instead. The question is the agent's reply, not a card of its `ask`: while a card
 waits, a spoken "yes" is refused, but after a reply it is the chat's next request, and the agent has what was asked before.
@@ -2965,7 +2965,7 @@ The `skills` context provider (Context above) does it in the usual tiers:
 - **What calls.** Only a whole word that is an existing workflow's ID (`skyarch_skills::called`), so `/usr/bin`, an address,
   and another program's own `/command` stay text, and are sent as they are. Up to four in one message, all given in the
   order written.
-- **While the field is for a coding agent** a slash is that program's: nothing is listed or marked, and the text goes to
+- **While the field is for a developer agent** a slash is that program's: nothing is listed or marked, and the text goes to
   it as it is.
 - **The mark.** A recognized name has a pill behind it and the accent's colour, drawn over the text, which doesn't move
   (`conversation/pill.rs`); so has the message once it is sent. One that is off has a grey pill, and a message with it
@@ -3145,7 +3145,7 @@ The API names are illustrative; the API is designed in its milestone.
 The agent never writes `init.lua`: code that runs inside the daemon is written by people.
 
 The developer kit grows the command line for skills with code: `skyarch skills new` (a skill
-directory with type definitions for the `agent` API and an `AGENTS.md` for coding agents),
+directory with type definitions for the `agent` API and an `AGENTS.md` for developer agents),
 `test` (Lua tests against the simulated desktop, no model), `dev` (load from the working directory
 and reload on save, with a development badge), `try` (how a request is routed and the prompt it
 would get), `logs`, `explain` (the effective configuration across layers) and `pack`. The same
@@ -3490,7 +3490,7 @@ otherwise one could write the sign-in back.
 With a Claude plan, `claude -p` and the Agent SDK draw from the subscription's limits (Anthropic
 support, "Use the Claude Agent SDK with your plan", update of 2026-10-07; a separate credit for
 programmatic use announced for 2026-06-15 was paused). **Open:** whether the live article still says so,
-and whether Anthropic agrees that a desktop agent starting the user's own Claude Code counts as "ordinary,
+and whether Anthropic agrees that a desktop starting the user's own Claude Code counts as "ordinary,
 individual usage", which the plans' limits assume. In `-p` mode an `ANTHROPIC_API_KEY` in the
 environment always wins over the subscription, so neither the keyring's Anthropic key nor one in the user's
 environment gets into a harness's, and `--bare` (which ignores the claude.ai login) is never used.
@@ -3499,7 +3499,7 @@ environment gets into a harness's, and `--bare` (which ignores the claude.ai log
 
 The user can install Claude Code, Codex or another harness for their own work, such as coding, and that one
 and skyarch's know nothing of each other: not the version, the account, the settings, `CLAUDE.md`,
-`AGENTS.md`, hooks, plugins, skills and MCP servers, nor the history. The system's agent is never one found on
+`AGENTS.md`, hooks, plugins, skills and MCP servers, nor the history. The system agent is never one found on
 `PATH` or in `~/.local/bin`, and skyarch writes nothing where the makers' installers do (`~/.claude`, `~/.claude.json`,
 `~/.local/share/claude`, `~/.codex`). The user's own sign-in isn't taken over: they sign in once more in skyarch.
 
@@ -3776,7 +3776,7 @@ is threads without an async runtime.
 
 - **Identity.** The daemon reads the peer's credentials on the socket. A client is the harness the
   daemon started when that harness's process is an ancestor of the peer (`skyarch mcp` is its child).
-  So is a coding agent that the person let use the desktop, with fewer tools ("A coding agent on the desktop").
+  So is a developer agent that the person let use the desktop, with fewer tools ("A developer agent on the desktop").
   Other clients are refused, unless the daemon's environment has `SKYARCH_DEVELOPER=1`: a stand-in for
   developer mode (below) until the shell's physical confirmation exists, for testing with any MCP
   client.
@@ -3931,7 +3931,7 @@ yourself in the terminal"; "Default agent for development" chooses among all tha
 copies.
 
 **From the card.** The button with the angle brackets left of the send button, or Super + Shift + D (`develop` in Settings, Shortcuts),
-has the card's field be for the development agent (`conversation/develop.rs`): "What should Claude Code build?". The suggestions step
+has the card's field be for the developer agent (`conversation/develop.rs`): "What should Claude Code build?". The suggestions step
 aside, and a line under the field shows the folder: the last one, to be changed for another of the last five, one picked in GTK's window, or a
 new one, which is made at the start. Without a last one the person has to choose; it is never the home folder by itself. Enter starts the agent in the
 default terminal with the words as its task, and without words just opens it there. With Super that is on the next free workspace,
@@ -3944,7 +3944,7 @@ There is no card to approve, as the person typed and sent it themselves. So noth
 `toggle-develop` of the shell, and `write-skill` and `change-skyarch`, which Settings calls, only show the field, into which the agent can't type, as into no window of the shell's. The shell opens the terminal as it opens an
 app's, through Hyprland and a shell, which isn't given the task: that goes through a file that only the user can read, to `skyarch agent
 begin`, which deletes it and gives it to the agent as one argument (`skyarch_apps::coding`). A command of the agent's can run that program too, but gets no
-further than with `claude "…"`: it is judged as any command. The coding agent is then the person's program, as if started in their terminal, and skyarchd doesn't follow it:
+further than with `claude "…"`: it is judged as any command. The developer agent is then the person's program, as if started in their terminal, and skyarchd doesn't follow it:
 the chat hears nothing of it, unlike after a handover.
 
 **The model.** "Default" is the agent's own setting: nothing is passed, and the start is the same as before there was a choice. Any other is given to
@@ -3980,7 +3980,7 @@ agent starts (`crates/skyarch/src/aim.rs`), so a start that is given up leaves n
   and shows the person's words again. Settings, Custom features leads here too, and switches what was built on and off
   (docs/own-builds.md, "Features, on and off").
 - **skyarch icons.** Icons for the apps, as a draft that the person takes in Settings, Icons. The agent starts in the drafts' folder with the guide
-  for it ("Icons drawn by a coding agent"). The buttons on that page lead here too.
+  for it ("Icons drawn by a developer agent"). The buttons on that page lead here too.
 - **A temporary project.** A new empty folder, `/var/tmp/projects-<uid>/dec-25`, for the person alone (0700). `/var/tmp` is on the disk and outlives a restart;
   `/tmp` is memory. If the parent folder is a link or someone else's, nothing starts. systemd-tmpfiles deletes in `/var/tmp` what nobody
   used for 30 days, file by file; the menu says the time that `tmpfiles.d` has. It leaves out a folder on which a program holds a lock, so
@@ -3988,7 +3988,7 @@ agent starts (`crates/skyarch/src/aim.rs`), so a start that is given up leaves n
 
 A folder and a temporary project tell the agent nothing of skyarch: its words are the person's alone (a test in `aim.rs`).
 
-**A coding agent on the desktop.** Beside the folder is "May use the desktop": off at first, and kept for each folder
+**A developer agent on the desktop.** Beside the folder is "May use the desktop": off at first, and kept for each folder
 (`$XDG_STATE_HOME/skyarch/coding-desktop`). Off, and with no developer skill on, the agent is started with the same arguments, environment and files as without
 skyarch (a test compares them), and so is one started any other way: typed in a terminal, from the app search, or by a handover. On, this
 one start gets skyarch's MCP server, by the agent's own options. Nothing is written to its settings or the project's:
@@ -4023,10 +4023,10 @@ Where the agent has a setting for it, it doesn't ask before each of these tools 
 **What this doesn't keep out.** The grant is a bound for the agent, not a wall between programs of the same user. Whoever runs as the user, outside a sandbox,
 can type into the agent's terminal through its pseudo-terminal or debugger, act through a program below it, or be quicker with
 the word in the handed file, though it then only gets the start that the person made. Such a program could also use Hyprland's socket or the screen
-capture protocol directly, without skyarch. The coding agent's own shell is such a program: the confinement holds for skyarch's tools, not for what it does in its commands.
+capture protocol directly, without skyarch. The developer agent's own shell is such a program: the confinement holds for skyarch's tools, not for what it does in its commands.
 Changing the kept folders only sets the tick, which the person sees before they start.
 
-**The handover.** The system's agent writes no code. Its tool `develop` starts the development agent in a visible
+**The handover.** The system agent writes no code. Its tool `develop` starts the developer agent in a visible
 terminal with a folder and a task; `development` tells how it stands. It is for the harnesses, which have commands in the
 terminal; skyarch's own loop has neither. With several agents and none chosen, the person is asked once. Starting it is
 like a command: one card, with the agent, the folder and the task. The task is one argument, which no shell reads. What
@@ -4048,9 +4048,9 @@ A wish about skyarch itself is `develop` with `skyarch`: it works in the source 
 when a build is ready and what the person answered to the card for it (docs/own-builds.md, "From a wish to the new
 desktop"). A wish for icons is `develop` with `icons`: it works beside the drafts, with the guide for that.
 
-### How coding agents stand
+### How developer agents stand
 
-The bar shows each coding agent that runs in a terminal of the person's as its own logo on the workspace of its window, with
+The bar shows each developer agent that runs in a terminal of the person's as its own logo on the workspace of its window, with
 a mark of how it stands (2026-12-25): Claude Code, Codex, Pi, OpenCode and Antigravity, whoever started them. A click goes to
 the window and its tab, also one that was hidden, or closed less than 20 s ago.
 
@@ -4141,7 +4141,7 @@ daemon over the control socket and has no extra privileges.
 
 ### Later, based on demand
 
-The rest of this section is a design kept for later. A coding agent started from the card has a part of it already: "A coding agent on the
+The rest of this section is a design kept for later. A developer agent started from the card has a part of it already: "A developer agent on the
 desktop" in "The agents in the person's terminal".
 
 #### Inbound: external agents use the desktop (MCP)
@@ -4164,7 +4164,7 @@ agents too.
   loop. An observe grant warns that the screen will go to whatever model that agent uses, possibly a
   cloud model.
 
-Coding agents need this for tasks outside the terminal: checking a UI they just built, reproducing a
+Developer agents need this for tasks outside the terminal: checking a UI they just built, reproducing a
 bug in a running app, or filling in a form.
 
 #### Coding mode: a harness's own tools, with skyarch approvals

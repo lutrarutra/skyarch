@@ -14,12 +14,12 @@ An experimental Linux desktop, based on Arch Linux and Hyprland, with an AI agen
 ## Features
 
 - **An agent that works where you can see it.** It has its own pointer, lists each step, is made to ask before it pays or deletes, and stops with one key combination.
-- **Features built by asking.** Your coding agent changes skyarch itself. You see the result, switch it on, and can always go back.
+- **Features built by asking.** Your developer agent changes skyarch itself. You see the result, switch it on, and can always go back.
 - **Skills by asking.** Describe one in a sentence, then call it with `/name`.
 - **New app icons by asking.** They are drawn as a draft that you look at first.
-- **Coding agents in the top bar.** Claude Code, Codex, Pi, OpenCode and Antigravity: who works, who is done, who waits for you.
+- **Developer agents in the top bar.** Claude Code, Codex, Pi, OpenCode and Antigravity: who works, who is done, who waits for you.
 - **Voice and dictation.** Talk to the agent, or dictate into the app you're in. Speech is recognised on your computer.
-- **Local or hosted models.** llama.cpp on your computer, a provider's API, or a coding agent you already use.
+- **Local or hosted models.** llama.cpp on your computer, a provider's API, or an agent you already use, such as Claude Code.
 - **Workspaces as desktops of their own.** What you start on one opens and stays there, the agent's work too.
 - **Undo for closed windows.** Bring one back within 20 seconds.
 
@@ -29,7 +29,7 @@ An experimental Linux desktop, based on Arch Linux and Hyprland, with an AI agen
     <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/voice-dark.webp"><img src="docs/pictures/voice-light.webp" alt="A spoken question and its answer in the chat, with the sound wave of the voice below"></picture></td>
   </tr>
   <tr>
-    <td align="center">Features that a coding agent built</td>
+    <td align="center">Features that a developer agent built</td>
     <td align="center">A question asked aloud</td>
   </tr>
 </table>

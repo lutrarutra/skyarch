@@ -19,7 +19,7 @@ use super::frame::{keys, page};
 use crate::later::{Say, later};
 
 /// What the pages say until the daemon has said something.
-const WAITING: &str = "Waiting for skyarch's agent to start…";
+const WAITING: &str = "Waiting for the system agent to start…";
 /// How long the speed slider rests before its step is sent.
 const SETTLE: Duration = Duration::from_millis(400);
 

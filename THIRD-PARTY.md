@@ -56,7 +56,7 @@ The Mac's list for it (`release/src/image.rs`) follows the form of [Asahi's own]
 | Speech: [Phonon](https://huggingface.co/gradium/phonon-31m-en) and its [voices](https://huggingface.co/gradium/phonon-voices) | Apache-2.0 |
 | Pictures for a local model: [Qwen3-VL](https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct) | Apache-2.0 |
 
-Coding agents, apps and other models come from their makers, under their makers' terms.
+Agents, apps and other models come from their makers, under their makers' terms.
 
 ## Hyprland's license
 

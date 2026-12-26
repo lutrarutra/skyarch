@@ -252,7 +252,7 @@ impl Safety {
             Step::Stop => (
                 3,
                 "Stop the agent",
-                "This stops skyarch's agent at once, in the middle of anything. Press the keys now.",
+                "This stops the system agent at once, in the middle of anything. Press the keys now.",
             ),
             Step::Start | Step::Learned => (3, "The agent is stopped", stopped.as_str()),
         };

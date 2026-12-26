@@ -1,7 +1,7 @@
-//! The card's field for programming: what is typed there goes to the person's coding agent, in a terminal, and not
+//! The card's field for programming: what is typed there goes to the person's developer agent, in a terminal, and not
 //! to skyarch's. The button left of the send button switches to it and back, and so does its shortcut. Under the field
 //! a line shows the folder the agent works in, to be changed with a click, also for a temporary project, a skill for
-//! skyarch's agent, icons for the apps, or skyarch itself ([`Aim`]). A second button says which agent it is, the same choice as in Settings,
+//! the system agent, icons for the apps, or skyarch itself ([`Aim`]). A second button says which agent it is, the same choice as in Settings,
 //! Agents, and a third with which model it is started: the agent's own setting, or one that is kept for that agent and
 //! given to it at each start. Beside them is whether it may use the desktop: off until the person ticks it, and kept for
 //! each folder.
@@ -51,7 +51,7 @@ const LIST_LOW: i32 = 240;
 /// What a menu has around its list, with the gap to its button and to what is below, in pixels.
 const AROUND: i32 = 12;
 
-/// A coding agent that programs for the person.
+/// A developer agent that programs for the person.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Developer {
     pub id: String,
@@ -123,7 +123,7 @@ impl Who {
     }
 }
 
-/// A coding agent to start with what was typed.
+/// A developer agent to start with what was typed.
 #[derive(Debug)]
 pub struct Start {
     pub developer: Developer,
@@ -236,7 +236,7 @@ pub struct Develops {
     pub start: Starts,
     /// Has the person pick a folder in a window, beginning in this one. The card is away meanwhile.
     pub pick: Picks,
-    /// Opens the settings where coding agents are installed.
+    /// Opens the settings where developer agents are installed.
     pub settings: Box<dyn Fn()>,
     /// Asks an agent for its models, in the background.
     pub models: AsksModels,
@@ -306,9 +306,12 @@ impl Develop {
         // The keyboard stays in the field.
         button.set_focus_on_click(false);
         shortcuts::follow(&button, |button| {
-            button.set_tooltip_text(Some(&shortcuts::beside("Start a coding agent", "develop")));
+            button.set_tooltip_text(Some(&shortcuts::beside(
+                "Start a developer agent",
+                "develop",
+            )));
         });
-        button.update_property(&[gtk::accessible::Property::Label("Start a coding agent")]);
+        button.update_property(&[gtk::accessible::Property::Label("Start a developer agent")]);
 
         let line = gtk::Box::new(Orientation::Vertical, 6);
         line.add_css_class("develop-line");
@@ -331,7 +334,7 @@ impl Develop {
         without.set_ellipsize(gtk::pango::EllipsizeMode::End);
         row.append(&without);
         let nobody = gtk::Box::new(Orientation::Horizontal, 10);
-        let none = Label::new(Some("No coding agent is installed yet."));
+        let none = Label::new(Some("No developer agent is installed yet."));
         none.set_ellipsize(gtk::pango::EllipsizeMode::End);
         nobody.append(&none);
         let settings = ui::button("Open Settings", Variant::Outline);
@@ -552,7 +555,7 @@ impl Develop {
                 }
                 let before = this.before.take();
                 if let Err(e) = done {
-                    eprintln!("skyarch-shell: keeping which coding agent it is: {e}");
+                    eprintln!("skyarch-shell: keeping which developer agent it is: {e}");
                     if let Some(before) = before {
                         this.who.replace(before);
                         this.show();
@@ -653,7 +656,7 @@ impl Develop {
             }
             Who::Unknown => {
                 let why =
-                    "Which coding agents there are isn't known while skyarch's own agent is off.";
+                    "Which developer agents there are isn't known while the system agent is off.";
                 self.say(Some(why));
                 return false;
             }
@@ -783,7 +786,7 @@ impl Develop {
         let (all, who) = (self.all.borrow(), self.who.borrow());
         if *who == Who::Unknown {
             list.append(&said(
-                "Which agents you have is known in a moment, once skyarch's own agent is on.",
+                "Which agents you have is known in a moment, once the system agent is on.",
             ));
         }
         for one in all.iter() {
@@ -1012,7 +1015,7 @@ impl Develop {
         let kept = one.map(|one| coding::keep_model(&one.id, model));
         self.show();
         if let Some(Err(e)) = kept {
-            eprintln!("skyarch-shell: keeping the model of a coding agent: {e}");
+            eprintln!("skyarch-shell: keeping the model of a developer agent: {e}");
             self.say(Some("Your choice couldn't be kept."));
         }
     }

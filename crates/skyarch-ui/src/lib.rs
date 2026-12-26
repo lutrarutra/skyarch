@@ -35,7 +35,7 @@
 //! a [`Sidebar`], or one after the other under [`Steps`]; what came of an action is a toast, what stays true a [`notice`].
 //!
 //! Every control without words of its own takes a name for the accessibility tree (`spoken`):
-//! skyarch's agent, like a screen reader, finds it by that. A field for a secret is [`password`],
+//! the system agent, like a screen reader, finds it by that. A field for a secret is [`password`],
 //! which has the password role: the agent types there only after the person's own card says so.
 //!
 //! `cargo run -p skyarch-ui --example gallery` shows everything, dark and light.

@@ -1,4 +1,4 @@
-//! A wish of the person's about skyarch itself, for a coding agent: where it works, and its first words.
+//! A wish of the person's about skyarch itself, for a developer agent: where it works, and its first words.
 
 use std::path::PathBuf;
 
@@ -36,7 +36,7 @@ impl Wish {
         }
     }
 
-    /// The first words for the coding agent: the skill that says how it is done, and why.
+    /// The first words for the developer agent: the skill that says how it is done, and why.
     pub fn words(&self) -> String {
         let skill = self.skill;
         let then = match skill {

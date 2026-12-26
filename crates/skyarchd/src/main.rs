@@ -360,7 +360,7 @@ fn desktop_thread(
     if let Some(status) = &status
         && let Err(e) = coders::start(&status.connection(), &hyprland, &locked)
     {
-        eprintln!("skyarchd: the bar doesn't show how coding agents stand: {e}");
+        eprintln!("skyarchd: the bar doesn't show how developer agents stand: {e}");
     }
     harness::clean_up();
     develop::remember();

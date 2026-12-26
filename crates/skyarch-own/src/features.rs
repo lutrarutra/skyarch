@@ -1,4 +1,4 @@
-//! The person's features: what their coding agent built into their own version of skyarch, and which of it is on.
+//! The person's features: what their developer agent built into their own version of skyarch, and which of it is on.
 //!
 //! All of it stays in the source, also what is off. A build leaves that out ([`Source::without`]), so switching never
 //! touches the source, and what is off goes along through updates and can come back. Which are off is kept by their
@@ -110,7 +110,7 @@ struct Failed {
     why: String,
 }
 
-/// Whether two names are of the same feature: a coding agent may write one with a capital once and once without.
+/// Whether two names are of the same feature: a developer agent may write one with a capital once and once without.
 fn same(one: &str, other: &str) -> bool {
     one.to_lowercase() == other.to_lowercase()
 }

@@ -1162,7 +1162,7 @@ fn facts_of(sources: &Sources<'_>, action: &Action, control: Option<&Control>) -
         }],
         Action::Develop { task, .. } => vec![Facts {
             action: name,
-            target: "a coding agent".into(),
+            target: "a developer agent".into(),
             typed: Some(task.clone()),
             ..Facts::default()
         }],
@@ -3396,7 +3396,7 @@ mod tests {
         let develop = |task: &str| {
             tier(Facts {
                 action: "develop",
-                target: "a coding agent".into(),
+                target: "a developer agent".into(),
                 typed: Some(task.into()),
                 ..Facts::default()
             })

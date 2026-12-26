@@ -28,6 +28,7 @@ mod install;
 mod iso;
 mod licenses;
 mod look;
+mod names;
 #[cfg(test)]
 mod packages;
 #[cfg(test)]
@@ -143,6 +144,7 @@ fn has_libraries(packages: &[&str]) -> bool {
 
 fn ci() -> Result {
     let root = workspace_root();
+    names::check(&root)?;
     let cargo = env::var("CARGO").unwrap_or_else(|_| "cargo".into());
     // skyarch's windows and the Flatpak worker build where their libraries' development files are
     // (Arch, CI); elsewhere they are left out.

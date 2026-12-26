@@ -139,7 +139,7 @@ fn main() -> ExitCode {
                  Shows the bar (and the dock, if on) on every monitor until stopped. Normally \
                  started by systemd (skyarch-shell.service).\n\n\
                  --conversation  shows or hides the conversation of the shell that runs\n\
-                 --develop       shows it with its field for a coding agent, or has that ask again\n\
+                 --develop       shows it with its field for a developer agent, or has that ask again\n\
                  --apps          opens or closes the Apps menu on the monitor in use\n\
                  --status        opens or closes the list of the status icons and background apps\n\
                  --load          opens or closes what the models take of the computer: memory and processor

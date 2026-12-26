@@ -1,5 +1,5 @@
-//! The coding agents that run in the person's own terminals, whoever started them, and how each stands: for the logos
-//! in the shell's bar (docs/architecture.md, "How coding agents stand").
+//! The developer agents that run in the person's own terminals, whoever started them, and how each stands: for the logos
+//! in the shell's bar (docs/architecture.md, "How developer agents stand").
 //!
 //! **Which.** A process of an agent's name that belongs to a terminal and wasn't started by another agent: a subagent,
 //! and an agent that an agent runs, is part of that one's work. The daemon's own harnesses are its children, and have
@@ -917,7 +917,7 @@ impl Watch {
     fn tell(&self, shown: &[Shown], ways: Ways) {
         let running = serde_json::to_string(shown).unwrap_or_else(|_| "[]".into());
         if let Err(e) = coders::publish(&self.connection, running, ways) {
-            eprintln!("skyarchd: telling how the coding agents stand: {e}");
+            eprintln!("skyarchd: telling how the developer agents stand: {e}");
         }
     }
 }

@@ -103,7 +103,7 @@ pub enum Target {
     Skill(Box<Listed>),
     /// A page of the settings.
     Page(&'static str),
-    /// A skill that a coding agent is to write.
+    /// A skill that a developer agent is to write.
     Written,
 }
 

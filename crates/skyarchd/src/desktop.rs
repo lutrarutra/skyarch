@@ -316,7 +316,7 @@ fn skills_followed(called: &[String], words: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// All that a coding agent in a terminal may use of the desktop: the windows on its terminal's workspace, but for the
+/// All that a developer agent in a terminal may use of the desktop: the windows on its terminal's workspace, but for the
 /// terminal itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Within {
@@ -2147,7 +2147,7 @@ impl Desktop {
             // Nor this one (develop.rs).
             Action::Develop { .. } => {
                 return Err(
-                    "a coding agent is started by asking the agent, which asks you first".into(),
+                    "a developer agent is started by asking the agent, which asks you first".into(),
                 );
             }
             // No window's business, and never without the person's approval, which a call that comes
@@ -4030,7 +4030,7 @@ impl Desktop {
         self.tell_whereabouts();
     }
 
-    /// Request `request` of a coding agent in a terminal begins, which may use only what is `within` that. It is in no
+    /// Request `request` of a developer agent in a terminal begins, which may use only what is `within` that. It is in no
     /// window until it looks or opens one.
     pub fn begin_within(&mut self, request: u32, goal: &str, within: Within) {
         if self.alone.is_none() {
@@ -4747,7 +4747,7 @@ impl Desktop {
     pub(crate) fn arrangeable(&self, address: &str) -> Result<Window, Error> {
         let window = self.open_window(address)?;
         if let Some(work) = self.work() {
-            // A coding agent's own terminal too.
+            // A developer agent's own terminal too.
             let elsewhere = (work.within.as_ref()).and_then(|within| within.elsewhere(&window));
             if let Some(why) = elsewhere.or_else(|| self.why_others(&window)) {
                 return Err(why.into());
@@ -8362,7 +8362,7 @@ mod tests {
         assert!(matches!(arrived, Arrived::Opened(w) if w.address == Address(0x20)));
     }
 
-    /// The person stops the request, whichever way: all of them set the same mark. Or the coding agent whose call it is
+    /// The person stops the request, whichever way: all of them set the same mark. Or the developer agent whose call it is
     /// gives it up.
     #[test]
     fn a_stop_ends_the_wait_for_a_window_that_never_comes() {

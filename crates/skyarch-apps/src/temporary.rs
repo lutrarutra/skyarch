@@ -1,4 +1,4 @@
-//! Temporary projects of the person's coding agents: each a new folder of its own in `/var/tmp/projects-<user>`, which is
+//! Temporary projects of the person's developer agents: each a new folder of its own in `/var/tmp/projects-<user>`, which is
 //! on the disk (`/tmp` is memory) and outlives a restart. Nothing of skyarch's deletes one: systemd-tmpfiles does, once a day,
 //! file by file, what nobody used for as long as its configuration says ([`kept_for`]). It leaves out a folder that somebody
 //! holds a lock on, which `skyarch agent begin` does for as long as the agent runs.

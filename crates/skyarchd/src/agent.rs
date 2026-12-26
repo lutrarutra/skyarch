@@ -8912,7 +8912,7 @@ fn asked(
         // Its card has the command by itself (commands.rs).
         Action::Run { .. } => "Run a command in the terminal".into(),
         // And develop.rs of this one.
-        Action::Develop { .. } => "Have a coding agent program in a terminal".into(),
+        Action::Develop { .. } => "Have a developer agent program in a terminal".into(),
         Action::Tool {
             skill,
             tool,
@@ -9227,7 +9227,7 @@ fn describe(action: &Action) -> String {
         Action::Remove { app, data: true } => format!("removed {app} and its data"),
         Action::Upgrade => "upgraded the system".into(),
         Action::Run { command, .. } => format!("ran {command:?} in the terminal"),
-        Action::Develop { .. } => "handed a task to the coding agent".into(),
+        Action::Develop { .. } => "handed a task to the developer agent".into(),
     }
 }
 

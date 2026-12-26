@@ -1,5 +1,5 @@
-//! Coding agents in the person's terminal telling when their own turn is over, for the logos in the bar
-//! (docs/architecture.md, "How coding agents stand"): Claude Code and OpenCode, which say to the terminal only that they
+//! Developer agents in the person's terminal telling when their own turn is over, for the logos in the bar
+//! (docs/architecture.md, "How developer agents stand"): Claude Code and OpenCode, which say to the terminal only that they
 //! work for as long as a helper or a command of theirs does.
 //!
 //! Each reads what the system has for all its users: skyarch's package puts two hooks for Claude Code into

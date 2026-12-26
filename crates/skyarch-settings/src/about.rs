@@ -141,7 +141,7 @@ fn said(runs: &Runs, build: &Build, why: Option<&str>) -> (String, String) {
         (Runs::Outdated(_), _) => (
             "The official version runs",
             format!(
-                "It was updated, and yours, with {count}, was made for {}. Have your coding agent put your changes on the new one.",
+                "It was updated, and yours, with {count}, was made for {}. Have your developer agent put your changes on the new one.",
                 build.version
             ),
         ),

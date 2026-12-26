@@ -1,4 +1,4 @@
-//! `skyarch icons`: what a coding agent draws icons for apps with, when the person started it for that
+//! `skyarch icons`: what a developer agent draws icons for apps with, when the person started it for that
 //! (`skyarch_draw::guide`).
 //!
 //! `list` tells of the installed apps and shows their icons, `draft` takes drawings into a draft and shows what became of
@@ -9,7 +9,7 @@
 //! What an agent sends is checked before it is kept, and only what the checker wrote itself is drawn, by a confined
 //! program (`skyarch_draw::render`). An icon goes by the key of an app that is installed; no other name is taken.
 //!
-//! It is a command, and not a server for the agent, so that every coding agent can use it as it is.
+//! It is a command, and not a server for the agent, so that every developer agent can use it as it is.
 
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -82,7 +82,7 @@ struct Gave {
 /// Does `command`, for an agent that was started for icons and for no other.
 pub fn run(out: &mut impl Write, command: IconsCommand) -> Result<(), Box<dyn Error>> {
     if std::env::var_os(guide::GIVEN).is_none() {
-        return Err("this is for a coding agent that was started to draw icons: in the search card, turn to the coding \
+        return Err("this is for a developer agent that was started to draw icons: in the search card, turn to the developer \
                     agent and choose “skyarch icons”, or use the buttons in Settings, Icons"
             .into());
     }

@@ -1,4 +1,4 @@
-//! What the shell and `skyarch agent` share of the person's coding agents: the folders these worked in, and a task
+//! What the shell and `skyarch agent` share of the person's developer agents: the folders these worked in, and a task
 //! that the person typed in the conversation's card, on its way to the agent's program ([`Handed`]); and which models an
 //! agent can be started with ([`Models`]), and the one the person chose for it.
 
@@ -29,7 +29,7 @@ fn folders_file() -> Option<PathBuf> {
     Some(place("XDG_STATE_HOME", ".local/state")?.join("skyarch/coding-folders"))
 }
 
-/// The folders that coding agents were started in and that are still there, the last one first.
+/// The folders that developer agents were started in and that are still there, the last one first.
 pub fn folders() -> Vec<PathBuf> {
     folders_file().map(|file| read(&file)).unwrap_or_default()
 }
@@ -110,7 +110,7 @@ fn put<'a>(file: &Path, folders: impl Iterator<Item = &'a Path>) -> io::Result<(
     fs::rename(new, file)
 }
 
-/// A model that a coding agent can be started with.
+/// A model that a developer agent can be started with.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Model {
     /// As the agent's option takes it: `opus`, `openai/gpt-4.1`.
@@ -122,7 +122,7 @@ pub struct Model {
     pub about: String,
 }
 
-/// Which models a coding agent has: what `skyarch agent models` says, as JSON.
+/// Which models a developer agent has: what `skyarch agent models` says, as JSON.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Models {
     /// It can be told one as it is started.
@@ -217,7 +217,7 @@ pub fn short(folder: &Path, home: &Path) -> String {
     }
 }
 
-/// Puts the guide `text`, called `name`, where coding agents look for theirs, in `folder`. The two folders it makes there
+/// Puts the guide `text`, called `name`, where developer agents look for theirs, in `folder`. The two folders it makes there
 /// are hidden, so whoever lists `folder` takes neither for something of the person's.
 pub fn put_guide(folder: &Path, name: &str, text: &str) -> io::Result<()> {
     let at = Path::new(".agents/skills").join(name);
@@ -235,7 +235,7 @@ pub fn put_guide(folder: &Path, name: &str, text: &str) -> io::Result<()> {
     Ok(())
 }
 
-/// What the person has their coding agent make, where that isn't a project in a folder they chose.
+/// What the person has their developer agent make, where that isn't a project in a folder they chose.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Aim {
@@ -249,7 +249,7 @@ pub enum Aim {
     Temporary,
 }
 
-/// A coding agent to start with what the person typed. It goes from the shell to `skyarch agent begin` in a file
+/// A developer agent to start with what the person typed. It goes from the shell to `skyarch agent begin` in a file
 /// that only they can read, and which is gone once it is read: the command line that opens the terminal is a
 /// shell's, and the task is for none.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

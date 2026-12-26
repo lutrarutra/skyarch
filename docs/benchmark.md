@@ -181,7 +181,7 @@ reply, where skyarch's own agent has a step for asking back (`ask`) and for givi
 a harness has only its text. There the text's words decide, strictly. Asking back must come without any
 action before it, and ask about the choice, for skyarch's `ask` too: a courtesy ("anything else?") is no
 question, and a task names words of the choice (`about`), one of which the question must have. The same words
-for "it can't be done" count when skyarch's agent answers without its `impossible` step: "All set" with
+for "it can't be done" count when skyarch's own agent answers without its `impossible` step: "All set" with
 nothing done fails for both. Before saying so either may look around (open an app or a web page, go to a
 window); after anything else it did, the task fails, and someone should read whether that changed
 anything. What was done counts for both also in a request that ended in an error.

@@ -209,7 +209,7 @@ add-zsh-hook precmd _skyarch_branch
 }
 zle_highlight=(region:standout special:standout suffix:bold isearch:underline paste:none)
 
-# --- For skyarch's agent ------------------------------------------------------------------------------------------
+# --- For the system agent -----------------------------------------------------------------------------------------
 
 [[ -n ${KITTY_WINDOW_ID-} && -z ${TMUX-} ]] && source $_skyarch_zsh/agent.zsh
 unset _skyarch_zsh

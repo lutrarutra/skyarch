@@ -65,7 +65,7 @@ pub const MESSAGES_INTERFACE: &str = "ai.skyarch.Messages1";
 const QUESTIONS_PATH: &str = "/ai/skyarch/Questions1";
 const QUESTIONS_INTERFACE: &str = "ai.skyarch.Questions1";
 
-/// The daemon's object for the coding agents in the person's terminals (skyarchd's `bus::coders`).
+/// The daemon's object for the developer agents in the person's terminals (skyarchd's `bus::coders`).
 const CODERS_PATH: &str = "/ai/skyarch/CodingAgents1";
 const CODERS_INTERFACE: &str = "ai.skyarch.CodingAgents1";
 
@@ -100,7 +100,7 @@ const QUESTIONS: Waits = Waits {
     none: || Update::Questions(Vec::new()),
 };
 const CODERS: Waits = Waits {
-    name: "coding agents",
+    name: "developer agents",
     path: CODERS_PATH,
     interface: CODERS_INTERFACE,
     property: "Running",
@@ -187,7 +187,7 @@ pub enum Update {
     Pictures(Vec<Wanted>),
     /// What the agents ask the person, oldest first.
     Questions(Vec<Asked>),
-    /// The coding agents that run in the person's terminals, and how they stand.
+    /// The developer agents that run in the person's terminals, and how they stand.
     Coders(Vec<Coder>),
     /// The daemon didn't take the answers to the questions `id`.
     NotAnswered {
@@ -1594,7 +1594,7 @@ pub fn answer_questions(id: Id, answers: Option<Value>, updates: Sender<Update>)
     });
 }
 
-/// Has the pane of the coding agent `pid` show in its window, in a thread: the window itself has been brought.
+/// Has the pane of the developer agent `pid` show in its window, in a thread: the window itself has been brought.
 pub fn show_coder(pid: u32) {
     thread::spawn(move || {
         let shown = Connection::session().and_then(|connection| {
@@ -1602,7 +1602,7 @@ pub fn show_coder(pid: u32) {
             connection.call_method(to.0, to.1, to.2, "Show", &(pid,))
         });
         if let Err(e) = shown {
-            eprintln!("skyarch-shell: bringing a coding agent's tab: {e}");
+            eprintln!("skyarch-shell: bringing a developer agent's tab: {e}");
         }
     });
 }
