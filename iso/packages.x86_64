@@ -19,6 +19,7 @@ wireless-regdb
 # The system it installs, so that it can be tried first.
 skyarch-desktop
 gnome-text-editor
+skyarch-plymouth
 # Does nothing outside a VMware virtual machine.
 skyarch-hw-vmware
 

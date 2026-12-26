@@ -76,7 +76,7 @@ pub fn config(answers: &Answers, disk: &Disk, keymap: &str, vmware: bool) -> Val
             json!({"encryption_type": "luks", "partitions": [ROOT_ID], "lvm_volumes": []});
     }
 
-    let mut packages = vec!["skyarch-desktop", "gnome-text-editor"];
+    let mut packages = vec!["skyarch-desktop", "skyarch-plymouth", "gnome-text-editor"];
     if vmware {
         packages.push("skyarch-hw-vmware");
     }

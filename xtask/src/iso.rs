@@ -25,10 +25,11 @@ const REPO: &str = "skyarch-medium";
 const HYPRLAND: &str = "hyprland-skyarch";
 
 /// In the order they are built. hyprland-skyarch comes first, since it takes longest to fail.
-const PACKAGES: [&str; 4] = [
+const PACKAGES: [&str; 5] = [
     HYPRLAND,
     "skyarch-git",
     "skyarch-desktop",
+    "skyarch-plymouth",
     "skyarch-installer",
 ];
 

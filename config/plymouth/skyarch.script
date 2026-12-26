@@ -1,0 +1,305 @@
+# skyarch's start-up picture, for Plymouth's module "script".
+#
+# Every size below is for a screen of about 1080 lines and is multiplied by `scale`. The pictures are there in
+# four sizes, so nothing is stretched (Plymouth's own doubling is off: DeviceScale=1 in plymouthd.conf).
+# A picture that is missing is left out: the passphrase can be typed without any of them.
+
+Window.SetBackgroundTopColor(0, 0, 0);
+Window.SetBackgroundBottomColor(0, 0, 0);
+Plymouth.SetRefreshRate(30);
+
+LINES = 4;
+line_x[0] = 0;  line_x[1] = -5; line_x[2] = 4;  line_x[3] = -2;
+line_peak[0] = 0.95; line_peak[1] = 0.8; line_peak[2] = 0.65; line_peak[3] = 0.5;
+STEP = 0.075;   # How far the light moves in one picture, in lines
+TRAVEL = 6.5;   # From above the first line to below the last one
+BULLETS = 22;   # As many as fit into the field
+
+time = 0;
+asking = 0;       # The field is shown
+wrong = 0;        # The last passphrase wasn't right
+typed = 0;        # Something is in the field
+answered = "";    # The question that was answered last
+question = "";
+messages_count = 0;
+
+# --- Sizes ---------------------------------------------------------------------------------------------------
+
+# All screens show the same picture, each in its own middle. It is as large as the finest screen wants it, but
+# never too large for the smallest one.
+fun measure()
+{
+  height = Window.GetHeight();
+  smallest_height = height;
+  smallest_width = Window.GetWidth();
+  for (i = 0; Window.GetWidth(i); i++)
+  {
+    smallest_width = Math.Min(smallest_width, Window.GetWidth(i));
+    smallest_height = Math.Min(smallest_height, Window.GetHeight(i));
+  }
+  global.scale = 1;
+  global.size = "100";
+  if (height >= 1300) { global.scale = 1.5; global.size = "150"; }
+  if (height >= 1900) { global.scale = 2;   global.size = "200"; }
+  if (height >= 2700) { global.scale = 3;   global.size = "300"; }
+  if (smallest_width < 380 * scale || smallest_height < 540 * scale) { global.scale = 1; global.size = "100"; }
+  global.middle_x = Window.GetX() + Window.GetWidth() / 2;
+  global.middle_y = Window.GetY() + Window.GetHeight() / 2;
+  global.field_y = Math.Max(0.1825 * smallest_height, 150 * scale);
+  global.message_y = Math.Min(smallest_height * 0.4, smallest_height / 2 - 20 * scale);
+}
+
+fun picture(name)
+{
+  return Image(name + "-" + size + ".png");
+}
+
+# Puts `sprite` with its middle at x, y from the middle of the screen.
+fun place(sprite, image, x, y, z)
+{
+  if (!image) return;
+  sprite.SetImage(image);
+  sprite.SetPosition(Math.Int(middle_x + x - image.GetWidth() / 2),
+                     Math.Int(middle_y + y - image.GetHeight() / 2), z);
+}
+
+fun text(words, height, red, green, blue)
+{
+  return Image.Text(words, red, green, blue, 1, "Adwaita Sans " + Math.Int(height * scale) + "px");
+}
+
+# --- The logo and the lines ----------------------------------------------------------------------------------
+
+fun draw_logo()
+{
+  image = picture("logo");
+  global.logo = Sprite();
+  place(logo, image, 0, 0, 1);
+  for (i = 0; i < LINES; i++)
+  {
+    global.lines[i] = Sprite();
+    lines[i].SetOpacity(0);
+    place(lines[i], picture("line" + i), line_x[i] * scale, (100 + 15 * i) * scale, 1);
+  }
+}
+
+fun refresh()
+{
+  if (asking)
+  {
+    caps = Plymouth.GetCapslockState();
+    if (caps != caps_shown) draw_notes();
+    return;
+  }
+  global.time += STEP;
+  if (time > TRAVEL) global.time -= TRAVEL;
+  for (i = 0; i < LINES; i++)
+  {
+    away = Math.Abs(time - 1 - i) / 1.6;
+    light = 0;
+    if (away < 1) light = (Math.Cos(away * Math.Pi) + 1) / 2;
+    lines[i].SetOpacity(line_peak[i] * (0.07 + 0.93 * light));
+  }
+}
+
+# --- The field -----------------------------------------------------------------------------------------------
+
+# How the disk's passphrase is asked for by mkinitcpio's hook "encrypt" and by systemd. For these the words in the
+# field are enough. Any other question (a second disk, a PIN) is shown as it is.
+fun is_the_disk(prompt)
+{
+  if (prompt == "A password is required to access the root volume") return 1;
+  if (prompt == "A password is required to access the cryptlvm volume") return 1;
+  return 0;
+}
+
+fun new_field()
+{
+  global.field = Sprite();
+  global.arrow = Sprite();
+  global.cursor = Sprite();
+  global.hint = Sprite();
+  global.ask = Sprite();
+  global.note = Sprite();
+  global.layout = Sprite();
+  for (i = 0; i < BULLETS; i++) global.bullets[i] = Sprite();
+}
+
+# Whether Caps Lock is on, what went wrong, and the keyboard layout (written into the initramfs by our hook).
+fun draw_notes()
+{
+  global.caps_shown = Plymouth.GetCapslockState();
+  words = "";
+  if (wrong) words = "Wrong passphrase. Try again.";
+  if (caps_shown && wrong) words = "Wrong passphrase. Caps Lock is on.";
+  if (caps_shown && !wrong) words = "Caps Lock is on";
+  note.SetOpacity(0);
+  if (words != "")
+  {
+    if (wrong) image = text(words, 14, 0.97, 0.44, 0.44);
+    else image = text(words, 14, 0.98, 0.75, 0.14);
+    place(note, image, 0, field_y + 46 * scale, 3);
+    note.SetOpacity(1);
+  }
+  if (global.KeyboardLayout)
+    place(layout, text("Keyboard: " + KeyboardLayout, 13, 0.55, 0.55, 0.58), 0, field_y + 70 * scale, 3);
+  layout.SetOpacity(1);
+}
+
+fun show_field(prompt, words)
+{
+  if (!asking)
+  {
+    global.asking = 1;
+    global.wrong = (answered != "" && answered == prompt);
+    global.typed = 0;
+    for (i = 0; i < LINES; i++) lines[i].SetOpacity(0);
+    if (wrong) place(field, picture("field-wrong"), 0, field_y, 2);
+    else place(field, picture("field"), 0, field_y, 2);
+    place(arrow, picture("arrow"), 146 * scale, field_y, 3);
+    place(cursor, picture("cursor"), -154 * scale, field_y, 3);
+    field.SetOpacity(1);
+    arrow.SetOpacity(1);
+    draw_notes();
+  }
+  if (question != prompt)
+  {
+    global.question = prompt;
+    ask.SetOpacity(0);
+    if (!is_the_disk(prompt))
+    {
+      place(ask, text(prompt, 14, 0.8, 0.8, 0.82), 0, field_y - 44 * scale, 3);
+      ask.SetOpacity(1);
+    }
+    image = text(words, 16, 0.72, 0.72, 0.74);
+    place(hint, image, 0, field_y, 3);
+    if (image) hint.SetX(Math.Int(middle_x - 146 * scale));
+  }
+}
+
+fun hide_field()
+{
+  if (typed) global.answered = question;
+  global.asking = 0;
+  global.question = "";
+  field.SetOpacity(0);
+  arrow.SetOpacity(0);
+  cursor.SetOpacity(0);
+  hint.SetOpacity(0);
+  ask.SetOpacity(0);
+  note.SetOpacity(0);
+  layout.SetOpacity(0);
+  for (i = 0; i < BULLETS; i++) bullets[i].SetOpacity(0);
+}
+
+fun password(prompt, count)
+{
+  if (is_the_disk(prompt)) show_field(prompt, "Passphrase for the disk");
+  else show_field(prompt, "Passphrase");
+  global.typed = count;
+  hint.SetOpacity(count == 0);
+  cursor.SetOpacity(count == 0);
+  image = picture("bullet");
+  if (!image) image = text("*", 16, 0.95, 0.95, 0.96);
+  for (i = 0; i < BULLETS; i++)
+  {
+    if (i < count) place(bullets[i], image, (-148 + 13 * i) * scale, field_y, 3);
+    bullets[i].SetOpacity(i < count);
+  }
+}
+
+# Something that may be read while it is typed.
+fun ask_question(prompt, entry)
+{
+  show_field(prompt, "");
+  global.typed = 0;
+  cursor.SetOpacity(0);
+  image = text(entry + "_", 16, 0.95, 0.95, 0.96);
+  place(hint, image, 0, field_y, 3);
+  if (image) hint.SetX(Math.Int(middle_x - 146 * scale));
+  hint.SetOpacity(1);
+}
+
+fun normal()
+{
+  hide_field();
+}
+
+# --- Messages: a file system check, for example ----------------------------------------------------------------
+
+fun draw_message()
+{
+  message_sprite.SetOpacity(0);
+  if (messages_count == 0) return;
+  place(message_sprite, text(messages[messages_count - 1], 14, 0.72, 0.72, 0.74), 0, message_y, 3);
+  message_sprite.SetOpacity(1);
+}
+
+fun message(words)
+{
+  hide_message(words);
+  global.messages[messages_count] = words;
+  global.messages_count++;
+  draw_message();
+}
+
+fun hide_message(words)
+{
+  kept = 0;
+  for (i = 0; i < messages_count; i++)
+  {
+    if (messages[i] != words)
+    {
+      global.messages[kept] = messages[i];
+      kept++;
+    }
+  }
+  global.messages_count = kept;
+  draw_message();
+}
+
+fun update(progress)
+{
+  message_sprite.SetOpacity(0);
+  place(message_sprite, text("Updating: " + Math.Int(progress) + " %", 14, 0.72, 0.72, 0.74), 0, message_y, 3);
+  message_sprite.SetOpacity(1);
+}
+
+# ---------------------------------------------------------------------------------------------------------------
+
+fun draw()
+{
+  measure();
+  draw_logo();
+  new_field();
+  global.message_sprite = Sprite();
+  global.question = "";
+  global.asking = 0;
+  draw_message();
+}
+
+# A screen came or went. What was being asked is drawn again with the next key, and at once here.
+fun screens_changed()
+{
+  was_asking = asking;
+  prompt = question;
+  count = typed;
+  was_wrong = wrong;
+  draw();
+  if (was_asking)
+  {
+    password(prompt, count);
+    global.wrong = was_wrong;
+    draw_notes();
+  }
+}
+
+draw();
+Plymouth.SetRefreshFunction(refresh);
+Plymouth.SetDisplayNormalFunction(normal);
+Plymouth.SetDisplayPasswordFunction(password);
+Plymouth.SetDisplayQuestionFunction(ask_question);
+Plymouth.SetMessageFunction(message);
+Plymouth.SetHideMessageFunction(hide_message);
+Plymouth.SetSystemUpdateFunction(update);
+Plymouth.SetDisplayHotplugFunction(screens_changed);

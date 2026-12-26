@@ -1,0 +1,20 @@
+#!/usr/bin/ash
+# After mkinitcpio's hook "encrypt": if the disk is still closed, because Plymouth crashed or Ctrl+C was pressed,
+# the passphrase is asked for again in text.
+
+run_hook() {
+    [ -n "$cryptdevice" ] || return 0
+    [ -f /hooks/encrypt ] || return 0
+
+    local name="${cryptdevice#*:}"
+    name="${name%%:*}"
+    [ ! -b "/dev/mapper/$name" ] || return 0
+
+    plymouth --wait quit 2>/dev/null
+    # A crash leaves the keyboard switched off for the console.
+    kbd_mode -u -C /dev/tty1 2>/dev/null
+    # Without Plymouth it asks until the passphrase is right.
+    ( . /hooks/encrypt; run_hook )
+}
+
+# vim: set ft=sh ts=4 sw=4 et:

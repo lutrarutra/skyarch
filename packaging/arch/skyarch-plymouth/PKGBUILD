@@ -1,0 +1,48 @@
+# Maintainer: the skyarch contributors <https://skyarch.ai>
+#
+# The start-up picture: skyarch's theme for Plymouth, and what puts it into the initramfs. On its own: nothing of
+# skyarch's needs it, so an update never brings it to a computer. The installer adds it to new PCs.
+#
+# SKYARCH_GIT builds from another clone and SKYARCH_COMMIT one commit, as in skyarch-git.
+
+pkgname=skyarch-plymouth
+pkgver=0.0.1.r0.g0000000
+pkgrel=1
+pkgdesc="skyarch's start-up picture, with the field for an encrypted disk's passphrase"
+# Not for Macs: how those start is Asahi's.
+arch=(x86_64)
+url="https://skyarch.ai"
+license=(MIT)
+depends=(adwaita-fonts bash gawk mkinitcpio plymouth systemd xkeyboard-config)
+makedepends=(git librsvg)
+backup=(etc/mkinitcpio.conf.d/skyarch-plymouth.conf)
+options=(!debug)
+install=skyarch-plymouth.install
+_git=${SKYARCH_GIT:-https://github.com/lutrarutra/skyarch.git}
+[[ $_git == /* ]] && _git=file://$_git
+source=("skyarch::git+$_git${SKYARCH_COMMIT:+#commit=$SKYARCH_COMMIT}")
+sha256sums=(SKIP)
+
+pkgver() {
+  cd skyarch
+  bash packaging/version.sh
+}
+
+# Not build(): dev/release/build.sh would install all that the package needs where it runs.
+prepare() {
+  cd skyarch
+  bash config/plymouth/render.sh target/start-picture
+}
+
+package() {
+  local theme=$pkgdir/usr/share/plymouth/themes/skyarch
+  cd skyarch
+  install -Dm644 -t "$theme" target/start-picture/*.png
+  cd config/plymouth
+  install -Dm644 -t "$theme" skyarch.plymouth skyarch.script
+  install -Dm644 initcpio-install "$pkgdir/usr/lib/initcpio/install/skyarch-plymouth"
+  install -Dm644 initcpio-hook "$pkgdir/usr/lib/initcpio/hooks/skyarch-plymouth"
+  install -Dm644 mkinitcpio.conf "$pkgdir/etc/mkinitcpio.conf.d/skyarch-plymouth.conf"
+  install -Dm644 plymouth-start.conf "$pkgdir/usr/lib/systemd/system/plymouth-start.service.d/skyarch.conf"
+  install -Dm644 ../../LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

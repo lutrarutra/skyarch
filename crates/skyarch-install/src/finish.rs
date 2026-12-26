@@ -29,9 +29,10 @@ pub fn finish(answers: &Answers, disk: &Disk, reporter: &Reporter) -> Result<(),
         return Err(format!("The new system isn't complete: {missing}"));
     }
     let step = |what: &str, result: io::Result<()>| result.map_err(|e| format!("{what}: {e}"));
-    step("The boot menu", name_boot_entries(target))?;
+    step("The boot menu", finish_boot_entries(target))?;
     step("The keyboard layout", copy_keyboard(Path::new("/"), target))?;
-    step("The networks", copy_networks(Path::new("/"), target))
+    step("The networks", copy_networks(Path::new("/"), target))?;
+    build_initramfs(target)
 }
 
 /// What a finished system has and this one lacks.
@@ -71,17 +72,41 @@ fn missing(target: &Path, user: &str) -> Option<&'static str> {
     }
 }
 
-/// `archinstall` calls its boot entry "Arch Linux (linux)", which isn't this system's name.
-fn name_boot_entries(target: &Path) -> io::Result<()> {
+/// `archinstall` calls its boot entry "Arch Linux (linux)", which isn't this system's name. The start-up
+/// picture is shown for "splash", and "quiet" keeps the kernel's lines from under it.
+fn finish_boot_entries(target: &Path) -> io::Result<()> {
     for entry in fs::read_dir(target.join("boot/loader/entries"))? {
         let path = entry?.path();
         let text = fs::read_to_string(&path)?;
-        let named = text.replace("title\tArch Linux (", "title\tskyarch (");
-        if named != text {
-            fs::write(&path, named)?;
+        let mut new = String::new();
+        for line in text
+            .replace("title\tArch Linux (", "title\tskyarch (")
+            .lines()
+        {
+            new += line;
+            if line.split_whitespace().next() == Some("options") {
+                for word in ["quiet", "splash"] {
+                    if !line.split_whitespace().any(|is| is == word) {
+                        new = new + " " + word;
+                    }
+                }
+            }
+            new.push('\n');
+        }
+        if new != text {
+            fs::write(&path, new)?;
         }
     }
     Ok(())
+}
+
+/// Once more, after the layout is there: the passphrase is typed on the keyboard that the initramfs knows,
+/// and `archinstall` built it with the console's keymap only.
+fn build_initramfs(target: &Path) -> Result<(), String> {
+    run(Command::new("arch-chroot")
+        .arg(target)
+        .args(["mkinitcpio", "-P"]))
+    .map_err(|e| format!("The initramfs: {e}"))
 }
 
 /// The layout with its variant, as Hyprland reads it. `archinstall` writes the console's part of
@@ -386,11 +411,14 @@ mod tests {
         assert_eq!(mode & 0o777, 0o600);
 
         let entry = "boot/loader/entries/2026_linux.conf";
-        target.put(entry, "title\tArch Linux (linux)\nlinux\t/vmlinuz-linux\n");
-        name_boot_entries(&target.0).unwrap();
-        assert_eq!(
-            target.get(entry),
-            "title\tskyarch (linux)\nlinux\t/vmlinuz-linux\n"
-        );
+        target.put(entry, "title\tArch Linux (linux)\noptions root=UUID=1 rw\n");
+        // Twice changes nothing more.
+        for _ in 0..2 {
+            finish_boot_entries(&target.0).unwrap();
+            assert_eq!(
+                target.get(entry),
+                "title\tskyarch (linux)\noptions root=UUID=1 rw quiet splash\n"
+            );
+        }
     }
 }

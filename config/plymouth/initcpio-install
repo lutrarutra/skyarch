@@ -1,0 +1,76 @@
+#!/bin/bash
+# After mkinitcpio's hook "plymouth": tells the start-up picture which keyboard the passphrase is typed on.
+
+build() {
+    local theme=/usr/share/plymouth/themes/skyarch/skyarch.plymouth
+    local console=/etc/vconsole.conf
+    local KEYMAP='' XKBLAYOUT='' XKBMODEL='' XKBVARIANT='' XKBOPTIONS='' names
+
+    # Plymouth reads the XKB lines only and takes a US keyboard without them, where the text start has
+    # KEYMAP's. systemd's table says which belongs to which.
+    if [[ -s $console ]]; then
+        . "$console"
+        if [[ -z $XKBLAYOUT && -n $KEYMAP ]]; then
+            read -r XKBLAYOUT XKBMODEL XKBVARIANT XKBOPTIONS < <(
+                awk -v map="$KEYMAP" '$1 == map { print $2, $3, $4, $5; exit }' \
+                    /usr/share/systemd/kbd-model-map
+            )
+            if [[ -n $XKBLAYOUT ]]; then
+                # add_file compares with a file that is there already, and that reads the pipe empty.
+                rm -f "$BUILDROOT$console"
+                {
+                    cat "$console"
+                    printf '\nXKBLAYOUT=%s\n' "$XKBLAYOUT"
+                    [[ ${XKBMODEL:--} == - ]] || printf 'XKBMODEL=%s\n' "$XKBMODEL"
+                    [[ ${XKBVARIANT:--} == - ]] || printf 'XKBVARIANT=%s\n' "$XKBVARIANT"
+                    [[ ${XKBOPTIONS:--} == - ]] || printf 'XKBOPTIONS=%s\n' "$XKBOPTIONS"
+                } | add_file - "$console" 644
+            else
+                warning "No XKBLAYOUT for the keymap '%s': a passphrase is typed on a US keyboard" "$KEYMAP"
+            fi
+        fi
+    fi
+
+    # With systemd there are no such scripts: plymouth-start.service.d/skyarch.conf does it there.
+    if ! command -v add_systemd_unit >/dev/null; then
+        add_runscript
+    fi
+
+    [[ -f $BUILDROOT$theme ]] || return 0
+    # Without its script the theme would be a black screen. Without the theme Plymouth asks in text.
+    if [[ ! -s $BUILDROOT${theme%/*}/skyarch.script ]]; then
+        warning 'The start-up picture is incomplete: the start will be in text'
+        rm -f "$BUILDROOT$theme"
+        return 0
+    fi
+    names=$(skyarch_layout_names "${XKBLAYOUT:-us}" "${XKBVARIANT#-}")
+    rm -f "$BUILDROOT$theme"
+    { cat "$theme"; printf '\n[script-env-vars]\nKeyboardLayout=%s\n' "$names"; } | add_file - "$theme" 644
+}
+
+# "de,us" and "nodeadkeys," are "German (no dead keys), English (US)", as xkeyboard-config calls them.
+skyarch_layout_names() {
+    awk -v layouts="$1" -v variants="$2" '
+        /^!/ { part = $2; next }
+        { key = $1; $1 = ""; sub(/^ +/, "") }
+        part == "layout" { layout[key] = $0 }
+        part == "variant" { of = $1; sub(/:$/, "", of); sub(/^[^:]*: */, ""); variant[of, key] = $0 }
+        END {
+            n = split(layouts, l, ","); split(variants, v, ",")
+            for (i = 1; i <= n; i++) {
+                name = l[i] in layout ? layout[l[i]] : l[i]
+                if (v[i] != "" && (l[i], v[i]) in variant) name = variant[l[i], v[i]]
+                all = all (i > 1 ? ", " : "") name
+            }
+            print all
+        }' /usr/share/X11/xkb/rules/evdev.lst
+}
+
+help() {
+    cat <<HELPEOF
+Tells skyarch's start-up picture the keyboard layout of /etc/vconsole.conf. Goes after "plymouth".
+/etc/mkinitcpio.conf.d/skyarch-plymouth.conf puts both in.
+HELPEOF
+}
+
+# vim: set ft=sh ts=4 sw=4 et:

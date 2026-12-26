@@ -20,6 +20,7 @@ hand is in a package, or in the installer. All PKGBUILDs are in `packaging/arch/
 | `skyarch-desktop` | `skyarch-desktop/` | the meta-package: installing it on a plain Arch system makes it a skyarch one |
 | `skyarch-hw-vmware` | `skyarch-desktop/` | only for a VMware virtual machine |
 | `skyarch-hw-asahi` | `skyarch-hw-asahi/` | only for an Apple Silicon Mac ([reports/apple-silicon.md](reports/apple-silicon.md)). |
+| `skyarch-plymouth` | `skyarch-plymouth/` | the start-up picture ([start-picture.md](start-picture.md)). The installer adds it to new PCs; nothing depends on it, and there is none for Macs |
 | `skyarch-keyring` | `skyarch-keyring/` | the key that published packages are signed with ([release.md](release.md)). |
 | `skyarch-installer` | `skyarch-installer/` | only for the live medium: `skyarch-installd`, which erases a disk and installs. A PKGBUILD of its own, so building the desktop never brings it along |
 
@@ -86,7 +87,8 @@ ARM lacks both, so our repository has to hold `ggml`, `ggml-vulkan` and `llama-c
 the skyarch desktop as the user `live`; the installer is a window there.
 
 - **UEFI only**, because `archinstall` puts systemd-boot on the disk.
-- **The packages:** `skyarch-desktop` with everything it needs, `skyarch-installer`, firmware. skyarch's own
+- **The start:** the start-up picture. *Start in text* in the boot menu is the same without it.
+- **The packages:** `skyarch-desktop` with everything it needs, `skyarch-plymouth`, `skyarch-installer`, firmware. skyarch's own
   packages are also carried as a pacman repository (`/usr/share/skyarch-medium/repo`), from which installs
   take them. Everything else comes from Arch's mirrors, so installing needs a network.
 - **`/etc/pacman.conf`** is copied to the new system by `archinstall`. It includes `/etc/pacman.d/skyarch*.conf`:

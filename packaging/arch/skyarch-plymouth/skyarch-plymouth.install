@@ -1,0 +1,18 @@
+# Which theme Plymouth shows is one line in its own configuration, which no other package can add to. A theme that
+# was chosen before stays. pacman's hooks build the initramfs after this.
+_conf=etc/plymouth/plymouthd.conf
+
+post_install() {
+  if grep -q '^[[:space:]]*Theme[[:space:]]*=' $_conf 2>/dev/null; then
+    echo "$_conf names a theme already, so it stays. For skyarch's: Theme=skyarch and DeviceScale=1"
+  else
+    # DeviceScale=1: the theme has pictures of its own for fine screens.
+    grep -q '^\[Daemon\]' $_conf 2>/dev/null || printf '\n[Daemon]\n' >>$_conf
+    sed -i '/^\[Daemon\]/a Theme=skyarch\nDeviceScale=1' $_conf
+  fi
+  echo 'The picture is shown when the kernel line has "quiet splash" (docs/start-picture.md).'
+}
+
+post_remove() {
+  [ ! -f $_conf ] || sed -i '/^Theme=skyarch$/,/^DeviceScale=1$/d' $_conf
+}
