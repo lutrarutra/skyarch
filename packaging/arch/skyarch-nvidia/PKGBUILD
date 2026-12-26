@@ -1,0 +1,39 @@
+# Maintainer: the skyarch contributors <https://skyarch.ai>
+#
+# What skyarch adds to NVIDIA's driver, which is Arch's own packages: an entry in the boot menu that starts without it, and
+# nouveau for a card that it doesn't take. Only for PCs with such a card: the installer and the first setup offer it there
+# (docs/nvidia.md). Nothing of NVIDIA's is in here.
+#
+# SKYARCH_GIT builds from another clone and SKYARCH_COMMIT one commit, as in skyarch-git.
+
+pkgname=skyarch-nvidia
+pkgver=0.0.1.r0.g0000000
+pkgrel=1
+pkgdesc="NVIDIA's driver on a skyarch system, with a way back"
+arch=(x86_64)
+url="https://skyarch.ai"
+license=(MIT)
+# NVIDIA-MODULE: nvidia-open, or the one for another kernel. vulkan-nouveau: without it nouveau draws nothing on the cards
+# that NVIDIA's driver is for, as Mesa has OpenGL go through Vulkan there.
+depends=(gawk kmod nvidia-utils NVIDIA-MODULE systemd vulkan-nouveau)
+makedepends=(git)
+options=(!debug)
+install=skyarch-nvidia.install
+_git=${SKYARCH_GIT:-https://github.com/lutrarutra/skyarch.git}
+[[ $_git == /* ]] && _git=file://$_git
+source=("skyarch::git+$_git${SKYARCH_COMMIT:+#commit=$SKYARCH_COMMIT}")
+sha256sums=(SKIP)
+
+pkgver() {
+  cd skyarch
+  bash packaging/version.sh
+}
+
+package() {
+  cd skyarch/config/nvidia
+  install -Dm755 -t "$pkgdir/usr/lib/skyarch" nvidia-start nvidia-way-back
+  install -Dm644 -t "$pkgdir/usr/lib/systemd/system" skyarch-nvidia.service
+  install -dm755 "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
+  ln -s ../skyarch-nvidia.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/skyarch-nvidia.service"
+  install -Dm644 ../../LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

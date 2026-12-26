@@ -53,6 +53,7 @@ mod model;
 mod names_data;
 mod night;
 mod numbers;
+mod nvidia;
 mod overview;
 mod own;
 mod own_data;

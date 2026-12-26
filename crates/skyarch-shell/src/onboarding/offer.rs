@@ -5,7 +5,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use gtk::{gio, glib};
-use skyarch_setup::first::Facts;
+use skyarch_setup::first::{Driver, Facts};
 use skyarch_system::network::{Internet, Manager};
 use skyarch_system::voice::{Told, Voice, Voice1};
 
@@ -25,7 +25,10 @@ impl Waiting {
     /// Calls `ready` once. Follows as long as it is kept.
     pub fn new(ready: impl FnOnce(Facts) + 'static) -> Rc<Waiting> {
         let waiting = Rc::new(Waiting {
-            facts: Cell::default(),
+            facts: Cell::new(Facts {
+                graphics: Driver::here(),
+                ..Facts::default()
+            }),
             ready: RefCell::new(Some(Box::new(ready))),
         });
         let this = Rc::downgrade(&waiting);

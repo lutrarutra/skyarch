@@ -4,6 +4,7 @@
 //! What is done is read from the system each time ([`Facts`]). Only what can't be read is kept
 //! ([`Remembered`], the GSettings of `ai.skyarch.Setup`).
 
+use skyarch_nvidia::State;
 use skyarch_system::Error;
 use skyarch_system::voice::{Now, Standing as Can};
 
@@ -27,14 +28,18 @@ pub enum SetupPage {
     Safety,
     /// The tour of the basic shortcuts.
     Shortcuts,
+    /// NVIDIA's driver: only on a computer where there is something to say of it. Late, as it needs a restart.
+    Graphics,
     Ready,
 }
 
-use SetupPage::{Agents, Disclaimer, Model, Network, Ready, Safety, Shortcuts, Speech, Voice};
+use SetupPage::{
+    Agents, Disclaimer, Graphics, Model, Network, Ready, Safety, Shortcuts, Speech, Voice,
+};
 
 impl Page for SetupPage {
     const ALL: &'static [SetupPage] = &[
-        Disclaimer, Network, Agents, Model, Speech, Voice, Safety, Shortcuts, Ready,
+        Disclaimer, Network, Agents, Model, Speech, Voice, Safety, Shortcuts, Graphics, Ready,
     ];
 
     fn id(self) -> &'static str {
@@ -47,6 +52,7 @@ impl Page for SetupPage {
             Voice => "voice",
             Safety => "safety",
             Shortcuts => "shortcuts",
+            Graphics => "graphics",
             Ready => "ready",
         }
     }
@@ -61,6 +67,7 @@ impl Page for SetupPage {
             Voice => "Voice",
             Safety => "Staying in charge",
             Shortcuts => "Shortcuts",
+            Graphics => "Graphics",
             Ready => "Ready",
         }
     }
@@ -78,7 +85,7 @@ impl SetupPage {
 
     /// Whether it gets something from the network, so that it can wait for one.
     fn needs_network(self) -> bool {
-        matches!(self, Agents | Model | Speech | Voice)
+        matches!(self, Agents | Model | Speech | Voice | Graphics)
     }
 }
 
@@ -94,9 +101,48 @@ pub struct Facts {
     /// Hearing, and speaking.
     pub speech: Option<Can>,
     pub voice: Option<Can>,
+    /// NVIDIA's driver. Known from the start: it is read from files.
+    pub graphics: Driver,
+}
+
+/// How it is with NVIDIA's driver, as far as there is something to say.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Driver {
+    /// No such card, or it has its driver: the page isn't there.
+    #[default]
+    Settled,
+    Offered,
+    /// Installed, and used from the next start on.
+    Restart,
+    /// Arch has none for this card any more.
+    TooOld,
+    /// Arch has none ready for this kernel.
+    OtherKernel,
+}
+
+impl Driver {
+    /// Of this computer.
+    pub fn here() -> Driver {
+        Driver::of(&skyarch_nvidia::state())
+    }
+
+    pub fn of(state: &State) -> Driver {
+        match state {
+            State::Nothing | State::Used => Driver::Settled,
+            State::Missing(_) => Driver::Offered,
+            State::Unused => Driver::Restart,
+            State::TooOld => Driver::TooOld,
+            State::OtherKernel => Driver::OtherKernel,
+        }
+    }
 }
 
 impl Facts {
+    /// Whether this computer has `page`.
+    pub fn has(&self, page: SetupPage) -> bool {
+        page != Graphics || self.graphics != Driver::Settled
+    }
+
     /// Whether everything has been said: the window doesn't open on a page that is done.
     pub fn all_known(&self) -> bool {
         self.online.is_some()
@@ -170,7 +216,8 @@ impl Remembered {
             return;
         }
         for page in SetupPage::ALL {
-            if !matches!(page, Disclaimer | Safety | Ready) {
+            // One that wasn't shown may be for a card that is put in later.
+            if !matches!(page, Disclaimer | Safety | Graphics | Ready) {
                 add(&mut self.skipped, *page);
             }
         }
@@ -216,6 +263,11 @@ fn reading(page: SetupPage, facts: &Facts) -> Standing {
         Model => done(facts.model),
         Speech => can(facts.speech),
         Voice => can(facts.voice),
+        Graphics => match facts.graphics {
+            Driver::Offered => Standing::Open,
+            Driver::Restart => Standing::Done,
+            Driver::Settled | Driver::TooOld | Driver::OtherKernel => Standing::Unable,
+        },
         Disclaimer | Safety | Shortcuts | Ready => Standing::Open,
     }
 }
@@ -239,6 +291,16 @@ pub fn opens_by_itself(remembered: &Remembered, medium: bool) -> bool {
     !medium && (remembered.finished < VERSION || !remembered.has_agreed())
 }
 
+/// Whether the window opens on the driver alone, for who has been through the setup: the card or skyarch's page for it
+/// is new. That is once: the person is taken to have skipped it when it opens.
+pub fn offers_driver(remembered: &mut Remembered, driver: Driver) -> bool {
+    let offers = driver == Driver::Offered && !remembered.has_skipped(Graphics);
+    if offers {
+        add(&mut remembered.skipped, Graphics);
+    }
+    offers
+}
+
 /// One opening of the window.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Opening {
@@ -252,7 +314,11 @@ impl Opening {
     /// with new pages, on those; and once all has been set up, on everything from the start. The disclaimer
     /// comes before all else until it is agreed to, and is alone where only that is missing.
     pub fn new(facts: &Facts, remembered: &Remembered) -> Opening {
-        let all = SetupPage::ALL.to_vec();
+        let all: Vec<SetupPage> = SetupPage::ALL
+            .iter()
+            .copied()
+            .filter(|page| facts.has(*page))
+            .collect();
         if remembered.finished >= VERSION && !remembered.has_agreed() {
             return Opening::of(&[Disclaimer]);
         }
@@ -275,7 +341,7 @@ impl Opening {
         let fresh = remembered.skipped.is_empty()
             && !remembered.learned
             && all.iter().all(|page| {
-                matches!(page, Disclaimer | Network) || stands(*page) != Standing::Done
+                matches!(page, Disclaimer | Network | Graphics) || stands(*page) != Standing::Done
             });
         if fresh {
             let first = if remembered.has_agreed() {
@@ -334,6 +400,7 @@ mod tests {
         model: Some(false),
         speech: Some(Can::Open),
         voice: Some(Can::Open),
+        graphics: Driver::Settled,
     };
 
     /// Somebody who agreed to the disclaimer, and did nothing else.
@@ -342,6 +409,12 @@ mod tests {
             agreed: disclaimer::VERSION,
             ..Remembered::default()
         }
+    }
+
+    /// The pages of a computer without an NVIDIA card, or with its driver.
+    fn usual() -> Vec<SetupPage> {
+        let all = SetupPage::ALL.iter().copied();
+        all.filter(|page| *page != Graphics).collect()
     }
 
     fn pages(opening: &mut Opening) -> Vec<SetupPage> {
@@ -362,7 +435,7 @@ mod tests {
                 online: Some(online),
                 ..NEW
             };
-            assert_eq!(pages(&mut Opening::new(&facts, &nothing)), SetupPage::ALL);
+            assert_eq!(pages(&mut Opening::new(&facts, &nothing)), usual());
         }
         // Voice isn't in this skyarch: its pages say so.
         let facts = Facts {
@@ -370,7 +443,7 @@ mod tests {
             voice: Some(Can::Unable),
             ..NEW
         };
-        assert_eq!(pages(&mut Opening::new(&facts, &nothing)), SetupPage::ALL);
+        assert_eq!(pages(&mut Opening::new(&facts, &nothing)), usual());
     }
 
     #[test]
@@ -462,7 +535,7 @@ mod tests {
         // By hand it shows everything again, from the welcome on.
         let mut again = Opening::new(&facts, &remembered);
         assert!(again.flow.can_go_back(), "the disclaimer can be read again");
-        assert_eq!(pages(&mut again), SetupPage::ALL[1..]);
+        assert_eq!(pages(&mut again), usual()[1..]);
     }
 
     #[test]
@@ -579,5 +652,45 @@ mod tests {
         assert_eq!(standing(Shortcuts, &NEW, &remembered), Standing::Skipped);
         remembered.toured = true;
         assert_eq!(standing(Shortcuts, &NEW, &remembered), Standing::Done);
+    }
+
+    #[test]
+    fn the_driver_is_offered_where_there_is_a_card_for_it() {
+        let with = |graphics| Facts { graphics, ..NEW };
+        let first = |graphics| pages(&mut Opening::new(&with(graphics), &agreed()));
+        assert!(!first(Driver::Settled).contains(&Graphics));
+        for driver in [
+            Driver::Offered,
+            Driver::Restart,
+            Driver::TooOld,
+            Driver::OtherKernel,
+        ] {
+            assert_eq!(first(driver), SetupPage::ALL[1..], "{driver:?}");
+        }
+        // Skipped, it isn't stopped at again, and after a restart with it the page is gone.
+        let mut remembered = agreed();
+        remembered.skip(Agents, true);
+        let left = |remembered: &Remembered, driver| {
+            pages(&mut Opening::new(&with(driver), remembered)).contains(&Graphics)
+        };
+        assert!(left(&remembered, Driver::Offered));
+        assert!(!left(&remembered, Driver::Settled));
+        remembered.skip(Graphics, true);
+        assert!(!left(&remembered, Driver::Offered));
+    }
+
+    #[test]
+    fn a_card_that_comes_later_opens_the_page_once() {
+        let mut remembered = agreed();
+        remembered.learned = true;
+        remembered.finish();
+        assert!(!offers_driver(&mut remembered, Driver::Settled));
+        assert!(!offers_driver(&mut remembered, Driver::TooOld));
+        assert!(offers_driver(&mut remembered, Driver::Offered));
+        assert!(!offers_driver(&mut remembered, Driver::Offered));
+        // Also for who put the lesson off when there was no card.
+        let mut remembered = agreed();
+        remembered.finish();
+        assert!(offers_driver(&mut remembered, Driver::Offered));
     }
 }

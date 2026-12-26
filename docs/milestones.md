@@ -290,7 +290,7 @@ In rough priority order, each decided on demand and on what the M-reports show:
 - AUR as an opt-in source with PKGBUILD review, malware-pattern warnings and clean-chroot builds.
 - Update assistant: Arch news check before upgrades, snapshots once rollback exists.
 - Gestures with webcam hand tracking.
-- NVIDIA support.
+- NVIDIA support: built, waiting for somebody with a card ([nvidia.md](nvidia.md)).
 - Apple Silicon through Asahi: M1 and M2 first, M3 once its GPU driver lands. Base: `asahi-alarm`, or
   official Arch aarch64 if it exists by then. Install path: Asahi installer, then our packages; later a
   skyarch image for the Asahi installer. Findings and steps: [reports/apple-silicon.md](reports/apple-silicon.md).

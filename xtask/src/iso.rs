@@ -25,11 +25,12 @@ const REPO: &str = "skyarch-medium";
 const HYPRLAND: &str = "hyprland-skyarch";
 
 /// In the order they are built. hyprland-skyarch comes first, since it takes longest to fail.
-const PACKAGES: [&str; 5] = [
+const PACKAGES: [&str; 6] = [
     HYPRLAND,
     "skyarch-git",
     "skyarch-desktop",
     "skyarch-plymouth",
+    "skyarch-nvidia",
     "skyarch-installer",
 ];
 
@@ -223,6 +224,8 @@ fn build_packages(root: &Path, commit: &str, dir: &Path, ready: Option<&Path>) -
         eprintln!("xtask: building {package}");
         run(Command::new("makepkg")
             .args(["--cleanbuild", "--clean", "--force"])
+            // Its driver needn't be on this computer to put two scripts into a package.
+            .args((package == "skyarch-nvidia").then_some("--nodeps"))
             .current_dir(&build)
             .env("SKYARCH_GIT", root)
             .env("SKYARCH_COMMIT", commit)

@@ -141,7 +141,7 @@ fn main() -> ExitCode {
                  --overview      opens or closes the map of all workspaces; =open and =close only that\n\
                  --models        opens the settings at the agents: install them, sign in, choose models\n\
                  --setup[=PAGE]  opens Set up skyarch, on one of its pages: network, agents, model, \
-                 speech, voice, safety, shortcuts, ready\n\
+                 speech, voice, safety, shortcuts, graphics, ready\n\
                  --install       opens Install skyarch, on the live medium\n\
                  --level=WHAT    shows for a moment how loud or bright it is: volume, microphone, \
                  brightness, keyboard-light\n\

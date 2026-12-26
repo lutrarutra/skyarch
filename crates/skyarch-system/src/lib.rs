@@ -16,6 +16,7 @@ pub mod bluetooth;
 mod bus;
 pub mod computer;
 pub mod desktop;
+pub mod driver;
 pub mod idle;
 pub mod inputs;
 pub mod kept;

@@ -166,7 +166,7 @@ fn run(paths: &Paths) -> Result<(), String> {
         version: kept::version(&[&paths.compositor, &paths.config, &paths.greeter]),
     };
     // Without a place to remember that it was tried, a computer that stops at it would try for ever.
-    let mut kept = Kept::open(&paths.state, now)
+    let mut kept = Kept::open(&paths.state, &kernel, now)
         .map_err(|e| format!("It can't write to {}: {e}.", paths.state.display()))?;
     kept.may_start()?;
     if !screen(&paths.screens) {

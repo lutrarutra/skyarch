@@ -13,16 +13,18 @@ use skyarch_settings::api::ApiPage;
 use skyarch_settings::local::LocalPage;
 use skyarch_settings::network::NetworkList;
 use skyarch_setup::disclaimer;
-use skyarch_setup::first::{Facts, Opening, Remembered, SetupPage, standing};
+use skyarch_setup::first::{Driver, Facts, Opening, Remembered, SetupPage, standing};
 use skyarch_setup::flow::{Page, Standing};
 use skyarch_setup::system;
 use skyarch_system::agents::{Agents, Daemon};
 #[cfg(test)]
-use skyarch_system::agents::{Listed, MadeUp, Pretended};
+use skyarch_system::agents::{Listed, MadeUp, Pretended, Program};
+use skyarch_system::driver::Graphics1;
 use skyarch_system::voice::{Told, Voice, Voice1};
 use skyarch_ui::{self as ui, Row, Tone, Variant};
 
 use super::frame::{Act, Frame, page};
+use super::graphics::Graphics;
 use super::safety::Safety;
 use super::speech::{Speech, Spoken};
 use super::{Store, notice};
@@ -54,6 +56,7 @@ pub struct Setup {
     /// A speech model or a voice is being downloaded.
     downloading: Cell<bool>,
     safety: Rc<Safety>,
+    graphics: Rc<Graphics>,
     /// Says that the tour was gone through, and the button that starts it.
     toured: gtk::Box,
     tour: gtk::Button,
@@ -73,6 +76,16 @@ impl Setup {
             Arc::new(Voice1::default()),
             Arc::new(Daemon::default()),
         )
+        .with_driver(Driver::here())
+    }
+
+    /// Follows the daemon only where there is something to install: most computers have no such card.
+    fn with_driver(self: Rc<Self>, driver: Driver) -> Rc<Setup> {
+        self.learn(|facts| facts.graphics = driver);
+        if driver == Driver::Offered {
+            self.graphics.follow();
+        }
+        self
     }
 
     fn with(
@@ -151,6 +164,8 @@ impl Setup {
              here at the end. Later you find it in Settings, under Shortcuts.",
         ));
 
+        let graphics = Graphics::new(Arc::new(Graphics1), &say);
+
         let ready = page("skyarch is ready", "");
         let summary = gtk::Box::new(Orientation::Vertical, 12);
         ready.append(&summary);
@@ -162,6 +177,7 @@ impl Setup {
             });
             frame.add(SetupPage::Safety, safety.root());
             frame.add(SetupPage::Shortcuts, &shortcuts);
+            frame.add(SetupPage::Graphics, graphics.root());
             frame.add(SetupPage::Ready, &ready);
             Setup {
                 frame,
@@ -180,6 +196,7 @@ impl Setup {
                 spoken,
                 downloading: Cell::default(),
                 safety,
+                graphics,
                 toured,
                 tour,
                 ready: summary,
@@ -245,6 +262,12 @@ impl Setup {
                 });
             }
             glib::Propagation::Proceed
+        });
+        let this = Rc::downgrade(self);
+        self.graphics.connect_changed(move || {
+            if let Some(this) = this.upgrade() {
+                this.learn(|facts| facts.graphics = Driver::here());
+            }
         });
         let (this, voice) = (Rc::downgrade(self), voice.clone());
         glib::spawn_future_local(async move {
@@ -356,7 +379,10 @@ impl Setup {
 
     /// Whether the daemon has something to finish that stopping it would end.
     fn is_busy(&self) -> bool {
-        self.downloading.get() || self.local.is_busy() || self.harnesses.is_busy()
+        self.downloading.get()
+            || self.local.is_busy()
+            || self.harnesses.is_busy()
+            || self.graphics.is_busy()
     }
 
     // The person's way through.
@@ -412,6 +438,9 @@ impl Setup {
                 _ => "Skip",
             };
             self.frame.set_skip((!settled).then_some(words));
+        }
+        if page == SetupPage::Graphics {
+            self.graphics.show(self.facts.get().graphics);
         }
         if page == SetupPage::Ready {
             self.show_ready();
@@ -478,7 +507,8 @@ impl Setup {
             .append(&super::frame::shortcut_keys("conversation"));
         let list = ui::list();
         for page in SetupPage::ALL {
-            if matches!(page, SetupPage::Disclaimer | SetupPage::Ready) {
+            let listed = !matches!(page, SetupPage::Disclaimer | SetupPage::Ready);
+            if !listed || !facts.has(*page) {
                 continue;
             }
             let (name, icon) = match page {
@@ -488,6 +518,7 @@ impl Setup {
                 SetupPage::Speech => ("Talking to it", "lucide-mic-symbolic"),
                 SetupPage::Voice => ("Spoken answers", "lucide-volume-2-symbolic"),
                 SetupPage::Safety => ("Staying in charge", "lucide-check-symbolic"),
+                SetupPage::Graphics => ("NVIDIA's driver", "lucide-monitor-symbolic"),
                 SetupPage::Shortcuts | SetupPage::Disclaimer | SetupPage::Ready => {
                     ("Shortcuts", "lucide-zap-symbolic")
                 }
@@ -499,6 +530,7 @@ impl Setup {
                 Standing::Open | Standing::Skipped if *page == SetupPage::Shortcuts => {
                     "Not tried yet"
                 }
+                Standing::Done if *page == SetupPage::Graphics => "Used after a restart",
                 Standing::Done => "Ready",
                 Standing::Unable => "Not available",
                 Standing::Open | Standing::Skipped => "Not set up yet",
@@ -526,7 +558,12 @@ impl Setup {
 impl Setup {
     /// The window on one of its pages, for the gallery: nothing is remembered, and no voice service
     /// is asked.
-    pub fn pictured(app: &Application, page: SetupPage, agent: &Agent) -> Rc<Setup> {
+    pub fn pictured(
+        app: &Application,
+        page: SetupPage,
+        agent: &Agent,
+        (driver, program): &(Driver, Program),
+    ) -> Rc<Setup> {
         let voice = Arc::new(skyarch_system::voice::MadeUp::untouched());
         let asked = MadeUp::new(Pretended {
             listed: Some(Listed {
@@ -536,6 +573,8 @@ impl Setup {
             ..Pretended::default()
         });
         let setup = Setup::with(app, &[], Rc::new(|| {}), None, voice, Arc::new(asked));
+        setup.learn(|facts| facts.graphics = *driver);
+        setup.graphics.told(Some(program));
         setup.show_agent(agent);
         // What comes after the first frame may not be drawn.
         setup.learn(|facts| facts.online = Some(true));

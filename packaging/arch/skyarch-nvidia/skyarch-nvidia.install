@@ -1,0 +1,13 @@
+# The boot menu's entries that start without the driver. While skyarch is being installed there is no menu yet, and the
+# installer makes them.
+post_install() {
+  usr/lib/skyarch/nvidia-way-back
+}
+
+post_upgrade() {
+  usr/lib/skyarch/nvidia-way-back
+}
+
+pre_remove() {
+  usr/lib/skyarch/nvidia-way-back remove
+}

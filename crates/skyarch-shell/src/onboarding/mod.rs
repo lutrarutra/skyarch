@@ -14,6 +14,7 @@
 mod frame;
 #[cfg(test)]
 mod gallery;
+mod graphics;
 mod install;
 mod notice;
 mod offer;
@@ -28,7 +29,7 @@ use std::rc::Rc;
 
 use gtk::prelude::*;
 use gtk::{Application, ApplicationWindow, gio, glib};
-use skyarch_setup::first::{self, Remembered, SetupPage};
+use skyarch_setup::first::{self, Driver, Remembered, SetupPage};
 use skyarch_setup::flow::Page;
 use skyarch_setup::install1::{Install1, State, Status, Told};
 
@@ -183,8 +184,12 @@ impl Onboarding {
     /// Not without its settings, which would have it open at every login.
     fn open_setup_if_due(self: &Rc<Self>) {
         let Some(store) = Store::open() else { return };
-        if first::opens_by_itself(&store.read(), false) {
+        let mut remembered = store.read();
+        if first::opens_by_itself(&remembered, false) {
             self.open_setup(&[]);
+        } else if first::offers_driver(&mut remembered, Driver::here()) {
+            store.write(&remembered);
+            self.open_setup(&[SetupPage::Graphics]);
         } else {
             self.offer_when_online();
         }

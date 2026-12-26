@@ -16,6 +16,7 @@ mod job;
 mod keys;
 mod medium;
 mod ntfs;
+mod nvidia;
 mod others;
 mod password;
 mod pretend;

@@ -1,0 +1,22 @@
+#!/bin/sh
+# Before the login screen: NVIDIA's driver, and nouveau for each card that it doesn't take. Without this such a card
+# would have no driver at all, as nvidia-utils keeps nouveau from loading by itself. That is so when the computer
+# is started without the driver (module_blacklist=nvidia), and when a newer driver drops the card or doesn't fit the kernel.
+#
+# SKYARCH_SYS is another /sys, for the tests.
+
+modprobe nvidia_drm || echo "NVIDIA's driver didn't start"
+
+for device in "${SKYARCH_SYS:-/sys}"/bus/pci/devices/*; do
+  [ "$(cat "$device/vendor" 2>/dev/null)" = 0x10de ] || continue
+  case $(cat "$device/class") in 0x0300* | 0x0302*) ;; *) continue ;; esac
+  if [ ! -e "$device/driver" ]; then
+    echo "${device##*/} gets nouveau"
+    # By its name: what is said against it in modprobe.d holds only for loading it by itself.
+    modprobe nouveau
+    break
+  fi
+done
+
+# The login screen looks for screens at once.
+udevadm settle --timeout=10

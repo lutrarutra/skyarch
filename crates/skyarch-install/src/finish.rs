@@ -14,6 +14,7 @@ use crate::container;
 use crate::disks::{self, Disk, Sources};
 use crate::job::{Reporter, Stage, TARGET};
 use crate::medium::Medium;
+use crate::nvidia;
 use crate::others;
 use crate::space::Made;
 
@@ -38,6 +39,10 @@ pub fn finish(
     }
     let step = |what: &str, result: io::Result<()>| result.map_err(|e| format!("{what}: {e}"));
     step("The boot menu", finish_boot_entries(target, made))?;
+    // Without it the system is whole all the same.
+    if let Err(e) = nvidia::finish(target) {
+        reporter.line(&format!("The way back from NVIDIA's driver: {e}"));
+    }
     if let Some(made) = made {
         let has_windows = disk
             .partitions

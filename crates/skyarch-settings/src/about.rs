@@ -9,7 +9,7 @@ use skyarch_own::{Build, Places, Runs};
 use skyarch_system::computer;
 use skyarch_ui::{self as ui, Row, Toasts, Tone, Variant};
 
-use crate::pieces::away;
+use crate::pieces::{asks_shell, away};
 use crate::window::Made;
 
 pub(crate) fn page(toasts: &Toasts) -> Made {
@@ -36,6 +36,17 @@ pub(crate) fn page(toasts: &Toasts) -> Made {
             words.set_selectable(true);
             words.set_xalign(1.0);
             list.append(Row::new(name, "").with(&words).root());
+        }
+        // The way back to its page, for who passed by it in the setup.
+        if title == "Computer" && skyarch_nvidia::state() != skyarch_nvidia::State::Nothing {
+            let open = ui::button("Open", ui::Variant::Outline);
+            ui::speak(&open, "Open the page on NVIDIA's driver");
+            let told = toasts.clone();
+            open.connect_clicked(move |_| {
+                asks_shell("show-setup", Some("graphics".to_owned()), &told)
+            });
+            let about = "Whether it is used, and what to do when the screen stays black.";
+            list.append(Row::new("NVIDIA's driver", about).with(&open).root());
         }
         page.append(&list);
         if title == "Software" {

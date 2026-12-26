@@ -122,7 +122,8 @@ package_skyarch-desktop() {
   # Linux ARM has neither package: there they come from our repository, once there is one.
   # Disks, for partitions and drives, isn't brought to a Mac: it lists macOS's and Apple's own partitions
   # beside Linux's, and without some of them the Mac doesn't start.
-  depends_x86_64=(vulkan-radeon vulkan-intel gnome-disk-utility)
+  # vulkan-nouveau: without it a newer NVIDIA card has no fast drawing where its own driver isn't used, on the medium too.
+  depends_x86_64=(vulkan-radeon vulkan-intel vulkan-nouveau gnome-disk-utility)
   # The key of skyarch's own packages, once there is one: so a new one reaches everybody before the old one ends.
   [[ ! -e $srcdir/skyarch/packaging/arch/skyarch-keyring/skyarch.gpg ]] || depends+=(skyarch-keyring)
   optdepends=("llama-cpp: local models (Settings, Local model, installs it)"

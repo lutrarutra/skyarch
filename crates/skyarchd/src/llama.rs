@@ -4,6 +4,8 @@
 //! It comes as packages, from the repositories pacman is set up with, and through skyarch-pkgd like all others
 //! ([`crate::packages`]), which has the person asked for an administrator's password. Nothing of it is asked of a
 //! repository that isn't set up: where none has it, the page says that it isn't offered for this computer.
+//!
+//! NVIDIA's driver comes the same way ([`crate::nvidia`]).
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -71,14 +73,33 @@ pub struct Ended {
 
 /// What it is asked of; another in tests.
 #[derive(Debug, Clone)]
-struct Around {
-    server: PathBuf,
-    pacman: PathBuf,
-    settings: PathBuf,
+pub struct Around {
+    pub kit: Kit,
+    /// What is installed; the first says whether it is there as packages.
+    pub packages: Vec<String>,
+    /// There once it is installed.
+    pub server: PathBuf,
+    pub pacman: PathBuf,
+    pub settings: PathBuf,
     /// None where skyarch-pkgd isn't installed.
-    service: fn() -> Option<Arc<dyn Packages>>,
+    pub service: fn() -> Option<Arc<dyn Packages>>,
     /// Has nothing of it run any more.
-    quiet: fn() -> Result<(), String>,
+    pub quiet: fn() -> Result<(), String>,
+}
+
+impl Around {
+    /// This computer, for what `packages` bring.
+    pub fn here(kit: Kit, packages: Vec<String>, server: &str) -> Around {
+        Around {
+            kit,
+            packages,
+            server: server.into(),
+            pacman: "/usr/bin/pacman".into(),
+            settings: PACMAN_CONF.into(),
+            service: || Service::find().map(|service| Arc::new(service) as Arc<dyn Packages>),
+            quiet: || Ok(()),
+        }
+    }
 }
 
 /// See the module. Clones share it.
@@ -94,22 +115,19 @@ pub struct Llama {
 impl Default for Llama {
     fn default() -> Llama {
         Llama::with(Around {
-            server: SERVER.into(),
-            pacman: "/usr/bin/pacman".into(),
-            settings: PACMAN_CONF.into(),
-            service: || Service::find().map(|service| Arc::new(service) as Arc<dyn Packages>),
             quiet: || {
                 if let Some(model) = crate::model::local_in_use() {
                     return Err(format!("a chat is working with {model}"));
                 }
                 skyarch_models::stop_local_server().map_err(|e| e.to_string())
             },
+            ..Around::here(Kit::Llama, PACKAGES.map(str::to_owned).to_vec(), SERVER)
         })
     }
 }
 
 impl Llama {
-    fn with(around: Around) -> Llama {
+    pub fn with(around: Around) -> Llama {
         Llama {
             around,
             going: Arc::default(),
@@ -134,7 +152,11 @@ impl Llama {
         let holds = last.filter(|(removed, ended)| ended.ok || *removed == installed);
         let mut state = State {
             installed,
-            removable: installed && self.packages().iter().any(|name| name == PACKAGES[0]),
+            removable: installed
+                && self
+                    .packages()
+                    .iter()
+                    .any(|name| *name == self.around.packages[0]),
             busy: self.going().clone(),
             ended: holds.map(|(_, ended)| ended),
             ..State::default()
@@ -155,7 +177,7 @@ impl Llama {
     fn pacman(&self, args: &[&str]) -> (bool, String) {
         let done = Command::new(&self.around.pacman)
             .args(args)
-            .args(PACKAGES)
+            .args(&self.around.packages)
             .env("LC_ALL", "C")
             .output();
         match done {
@@ -171,7 +193,7 @@ impl Llama {
     fn packages(&self) -> Vec<String> {
         // One that isn't there makes it fail, and the others are named all the same.
         let (_, said) = self.pacman(&["-Qq"]);
-        let named = |line: &&str| PACKAGES.contains(line);
+        let named = |line: &&str| self.around.packages.iter().any(|name| name == line);
         said.lines().filter(named).map(str::to_owned).collect()
     }
 
@@ -195,6 +217,10 @@ impl Llama {
         })
     }
 
+    pub fn is_busy(&self) -> bool {
+        self.going().is_some()
+    }
+
     /// Installs it, or removes it, on a thread of its own, and `tell`s each change.
     pub fn begin(
         &self,
@@ -205,7 +231,10 @@ impl Llama {
         {
             let mut going = self.going();
             if going.is_some() {
-                return Err("llama.cpp is being installed or removed already".into());
+                return Err(format!(
+                    "{} is being installed or removed already",
+                    self.around.kit.name()
+                ));
             }
             self.stop.store(false, Ordering::Relaxed);
             *self.last() = None;
@@ -218,7 +247,7 @@ impl Llama {
         }
         let this = self.clone();
         let started = std::thread::Builder::new()
-            .name("llama.cpp".into())
+            .name("packages".into())
             .spawn(move || {
                 let ended = this.work(service, removes, &tell);
                 *this.last() = (!ended.why.is_empty()).then(|| (removes, ended.clone()));
@@ -245,10 +274,11 @@ impl Llama {
         removes: bool,
         tell: &(dyn Fn(&State) + Send + Sync),
     ) -> Ended {
+        let kit = self.around.kit;
         // The person may leave meanwhile.
         let keeps = KeepsGoing::start(match removes {
-            true => "llama.cpp is being removed",
-            false => "llama.cpp is being installed",
+            true => Wanted::NoKit(kit, Vec::new()).does(),
+            false => Wanted::Kit(kit, Vec::new()).does(),
         });
         let say = |busy: Busy| {
             tell(&State {
@@ -299,11 +329,11 @@ impl Llama {
             true => {
                 // What runs isn't removed.
                 if let Err(why) = (self.around.quiet)() {
-                    return not(false, format!("llama.cpp isn't removed: {why}"));
+                    return not(false, format!("{} isn't removed: {why}", kit.name()));
                 }
-                Wanted::NoKit(Kit::Llama, self.packages())
+                Wanted::NoKit(kit, self.packages())
             }
-            false => Wanted::Kit(Kit::Llama, PACKAGES.map(str::to_owned).to_vec()),
+            false => Wanted::Kit(kit, self.around.packages.clone()),
         };
         let offer = match packages::offer(&service, wanted, &says, &over) {
             Ok(Some(offer)) => offer,
@@ -405,6 +435,8 @@ mod tests {
 
         fn llama(&self, service: fn() -> Option<Arc<dyn Packages>>) -> Llama {
             Llama::with(Around {
+                kit: Kit::Llama,
+                packages: PACKAGES.map(str::to_owned).to_vec(),
                 server: self.0.join("llama-server"),
                 pacman: self.0.join("pacman"),
                 settings: self.0.join("pacman.conf"),

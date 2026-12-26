@@ -11,10 +11,12 @@ use std::path::{Path, PathBuf};
 
 use gtk::prelude::*;
 use gtk::{Application, ApplicationWindow, gio};
-use skyarch_setup::first::SetupPage;
+use skyarch_nvidia::Card;
+use skyarch_setup::first::{Driver, SetupPage};
 use skyarch_setup::flow::Page;
 use skyarch_setup::install::{Disk, InstallPage, Partition, Place, Room};
 use skyarch_setup::install1::{Confirm, State, Status};
+use skyarch_system::driver::{Busy, Program};
 use skyarch_ui::Theme;
 use skyarch_ui::picture::{draw, lay_out, settle};
 
@@ -189,6 +191,7 @@ fn setups() -> Vec<(String, SetupPage, Agent)> {
     };
     let mut setups: Vec<_> = SetupPage::ALL
         .iter()
+        .filter(|page| **page != SetupPage::Graphics)
         .map(|page| (page.id().to_owned(), *page, with(&|_| {})))
         .collect();
     let missing = with(&|claude| {
@@ -205,6 +208,32 @@ fn setups() -> Vec<(String, SetupPage, Agent)> {
     setups.push(("agents-missing".into(), SetupPage::Agents, missing));
     setups.push(("agents-signed-out".into(), SetupPage::Agents, signed_out));
     setups
+}
+
+/// The computers with an NVIDIA card.
+fn drivers() -> Vec<(&'static str, Driver, Program)> {
+    let offered = Program {
+        offered: true,
+        download: Some(371_000_000),
+        ..Program::default()
+    };
+    let installing = Program {
+        busy: Some(Busy {
+            words: "Downloading nvidia-utils".into(),
+            percent: Some(42),
+            about: "Downloads 371 MB.".into(),
+            stops: true,
+            ..Busy::default()
+        }),
+        ..offered.clone()
+    };
+    vec![
+        ("offered", Driver::Offered, offered),
+        ("installing", Driver::Offered, installing),
+        ("restart", Driver::Restart, Program::default()),
+        ("too-old", Driver::TooOld, Program::default()),
+        ("other-kernel", Driver::OtherKernel, Program::default()),
+    ]
 }
 
 fn picture(window: &ApplicationWindow, scheme: &str, folder: &Path, name: &str) {
@@ -227,7 +256,8 @@ fn draw_all(theme: &Theme, folder: &Path) {
         theme.scheme(scheme);
         for (shape, (width, height)) in SIZES {
             for (name, page, status, place) in installs() {
-                let install = Install::pictured(&app, page, &status, &disks(), place.as_ref());
+                let install =
+                    Install::pictured(&app, page, &status, &disks(), place.as_ref(), Card::None);
                 install.window().set_default_size(width, height);
                 install.present();
                 // All of these pages' choices and warnings at once, also below what a window shows.
@@ -239,8 +269,42 @@ fn draw_all(theme: &Theme, folder: &Path) {
                 let name = format!("install-{name}{shape}");
                 picture(install.window(), scheme, folder, &name);
             }
+            for (name, page, state, card) in [
+                (
+                    "review-nvidia",
+                    InstallPage::Review,
+                    State::Ready,
+                    Card::New,
+                ),
+                (
+                    "review-nvidia-old",
+                    InstallPage::Review,
+                    State::Ready,
+                    Card::Old,
+                ),
+                ("done-nvidia", InstallPage::Review, State::Done, Card::New),
+            ] {
+                let status = Status {
+                    state,
+                    ..Status::default()
+                };
+                let install = Install::pictured(&app, page, &status, &disks(), None, card);
+                install.window().set_default_size(width, height);
+                install.present();
+                let name = format!("install-{name}{shape}");
+                picture(install.window(), scheme, folder, &name);
+            }
+            for (name, driver, program) in drivers() {
+                let agent = agents();
+                let driver = (driver, program);
+                let setup = Setup::pictured(&app, SetupPage::Graphics, &agent, &driver);
+                setup.window().set_default_size(width, height);
+                let name = format!("setup-graphics-{name}{shape}");
+                picture(setup.window(), scheme, folder, &name);
+            }
             for (name, page, agent) in setups() {
-                let setup = Setup::pictured(&app, page, &agent);
+                let none = (Driver::Settled, Program::default());
+                let setup = Setup::pictured(&app, page, &agent, &none);
                 setup.window().set_default_size(width, height);
                 let name = format!("setup-{name}{shape}");
                 picture(setup.window(), scheme, folder, &name);

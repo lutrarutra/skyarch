@@ -14,6 +14,7 @@ use std::time::Duration;
 use gtk::prelude::*;
 use gtk::{Align, Application, ApplicationWindow, Label, Orientation, glib};
 use skyarch_hypr::{Instance, lua_string};
+use skyarch_nvidia::Card;
 use skyarch_settings::network::NetworkList;
 use skyarch_setup::install::{
     Answers, Disk, InstallPage, Place, STAGES, Way, host_problem, made, said, stage, suggested,
@@ -25,6 +26,7 @@ use skyarch_system::regions::{self, Keyboard, Language, Xkb, Zone};
 use skyarch_ui::{self as ui, Field, RadioCards, Ring, Row, Select, Tone, Variant};
 
 use super::frame::{Act, Frame, keys, page};
+use super::graphics::way_back;
 use super::notice;
 use super::passwords::Passwords;
 use crate::later::later;
@@ -89,6 +91,10 @@ pub struct Install {
     /// The page last drawn.
     drawn: Cell<Option<InstallPage>>,
     answers: RefCell<Answers>,
+    /// Of NVIDIA's, if there is one.
+    card: Cell<Card>,
+    /// On the last page, what to do when the screen stays black with its driver.
+    back_from_nvidia: gtk::Label,
     lists: RefCell<Lists>,
     status: RefCell<Status>,
     absent: gtk::Box,
@@ -281,8 +287,11 @@ impl Install {
         );
         let beside = ui::muted(BESIDE);
         done.append(&beside);
+        let back_from_nvidia = ui::muted(way_back(true));
+        done.append(&back_from_nvidia);
         frame.add(InstallPage::Done, &done);
 
+        let card = skyarch_nvidia::has_card();
         let held = ui::muted("");
         held.set_xalign(0.5);
         held.set_justify(gtk::Justification::Center);
@@ -300,6 +309,8 @@ impl Install {
             }),
             lists: RefCell::default(),
             status: RefCell::default(),
+            card: Cell::new(card),
+            back_from_nvidia,
             absent,
             agreed,
             language,
@@ -855,6 +866,8 @@ impl Install {
         if !has_back {
             self.frame.hide_back();
         }
+        self.back_from_nvidia
+            .set_visible(self.answers.borrow().nvidia);
         if page == InstallPage::Timezone {
             let missing = self.answers.borrow().problem(page);
             self.zone_field.set_help(&missing.unwrap_or_default());
@@ -966,6 +979,7 @@ impl Install {
             row.set_tooltip_text(Some("Change it"));
             list.append(&row);
         }
+        self.draw_nvidia(&list);
         self.review.append(&list);
 
         if !self.passwords.are_ready() {
@@ -1029,6 +1043,33 @@ impl Install {
             card.append(Field::new(&words, &self.erase).root());
             self.review.append(&card);
         }
+    }
+
+    /// Its driver, where there is a card for it, and why there is none for an old one.
+    fn draw_nvidia(self: &Rc<Self>, list: &gtk::Box) {
+        let row = match self.card.get() {
+            Card::None => return,
+            Card::Old => Row::new(
+                "NVIDIA card",
+                "Arch Linux has no NVIDIA driver for a card of this age any more. It works with the free one.",
+            ),
+            Card::New => {
+                let on = ui::switch();
+                on.set_active(self.answers.borrow().nvidia);
+                let this = Rc::downgrade(self);
+                on.connect_active_notify(move |on| {
+                    if let Some(this) = this.upgrade() {
+                        this.answers.borrow_mut().nvidia = on.is_active();
+                    }
+                });
+                Row::new(
+                    "NVIDIA's driver",
+                    "Makes your NVIDIA card fast. New in skyarch and little tested, so it is off here: the setup after the first start offers it again.",
+                )
+                .with(&on)
+            }
+        };
+        list.append(row.with_icon("lucide-monitor-symbolic").root());
     }
 
     fn languages_words(&self) -> String {
@@ -1348,10 +1389,13 @@ impl Install {
         status: &Status,
         disks: &[Disk],
         place: Option<&Place>,
+        card: Card,
     ) -> Rc<Install> {
         let service = Install1::new();
         service.count_ours("the window");
         let install = Install::with(app, &service);
+        install.card.set(card);
+        install.answers.borrow_mut().nvidia = card == Card::New && status.state == State::Done;
         install.show_here(true);
         // What comes after the first frame may not be drawn.
         install.online.set(true);

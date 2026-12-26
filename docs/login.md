@@ -35,6 +35,7 @@ Hyprland doesn't get greetd's socket. skyarchd isn't involved.
 
 The text login says why. The graphical one is tried again when the computer starts next. After two failures in a row it
 is tried again only after an update of Hyprland or skyarch, or with `sudo rm /var/cache/skyarch-login/tries`.
+A start without NVIDIA's driver ([nvidia.md](nvidia.md)) counts apart, in `tries-without-nvidia`.
 `journalctl -b -t skyarch-login` has the reasons, `/var/cache/skyarch-login/` the two programs' logs.
 
 ## What it knows about people

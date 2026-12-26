@@ -1688,7 +1688,7 @@ database), or unknown. Policy and privacy rules can match on the source later wi
 | x86_64 PCs (AMD, Intel GPUs) | **first target** | Arch Linux |
 | Apple Silicon Macs (Asahi Linux) | later | Arch Linux ARM with the community `asahi-alarm` packages, or official Arch aarch64 once it exists |
 | Other aarch64 machines | later, if there is demand | as above |
-| NVIDIA GPUs on x86_64 | later | Arch Linux |
+| NVIDIA GPUs on x86_64 | the driver is offered, not tried on a real card ([nvidia.md](nvidia.md)) | Arch Linux |
 
 ### Apple Silicon: state as of December 2026
 

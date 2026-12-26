@@ -17,6 +17,7 @@ pub fn ours(arch: &str) -> &'static [&'static str] {
             "skyarch-git",
             "skyarch-hw-vmware",
             "skyarch-keyring",
+            "skyarch-nvidia",
             "skyarch-plymouth",
         ],
         _ => &[
@@ -178,8 +179,8 @@ mod tests {
                 "ggml" | "llama-cpp" | "skyarch-hw-asahi" => false,
                 _ => true,
             };
-            // How a Mac starts is Asahi's: skyarch-plymouth isn't for them.
-            let on_macs = recipe != "skyarch-plymouth";
+            // How a Mac starts is Asahi's: skyarch-plymouth isn't for them. Nor has one a card of NVIDIA's.
+            let on_macs = !matches!(recipe.as_str(), "skyarch-plymouth" | "skyarch-nvidia");
             assert_eq!(ours("aarch64").contains(&recipe.as_str()), on_macs);
             assert_eq!(ours("x86_64").contains(&recipe.as_str()), on_both);
         }

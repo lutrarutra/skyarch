@@ -386,6 +386,8 @@ pub struct Answers {
     pub user: String,
     pub host: String,
     pub timezone: String,
+    /// NVIDIA's driver is installed too, where there is a card for it.
+    pub nvidia: bool,
 }
 
 impl Default for Answers {
@@ -399,6 +401,7 @@ impl Default for Answers {
             user: String::new(),
             host: "skyarch".into(),
             timezone: String::new(),
+            nvidia: false,
         }
     }
 }
@@ -475,6 +478,7 @@ impl Answers {
             "locale": self.locale,
             "keyboard": { "layout": keyboard.layout, "variant": keyboard.variant },
             "timezone": self.timezone,
+            "nvidia": self.nvidia,
         });
         Some(answers.to_string())
     }
@@ -820,6 +824,7 @@ mod tests {
             user: "ada".into(),
             host: "skyarch".into(),
             timezone: "Europe/London".into(),
+            nvidia: false,
         }
     }
 
@@ -1205,7 +1210,8 @@ mod tests {
         assert_eq!(read["disk_id"], "1");
         assert_eq!(read["keyboard"]["layout"], "gb");
         assert_eq!(read["place"], "disk");
-        assert_eq!(read.as_object().unwrap().len(), 11);
+        assert_eq!(read.as_object().unwrap().len(), 12);
+        assert_eq!(read["nvidia"], false);
         assert_eq!(Answers::default().json("sda"), None);
         assert_eq!((stage("desktop"), stage("unheard of")), (3, 0));
     }

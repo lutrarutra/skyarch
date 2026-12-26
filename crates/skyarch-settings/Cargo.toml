@@ -17,6 +17,7 @@ gtk = { package = "gtk4", version = "0.11", features = ["v4_14"] }
 skyarch-apps = { version = "0.0.1", path = "../skyarch-apps" }
 skyarch-draw = { version = "0.0.1", path = "../skyarch-draw" }
 skyarch-icons = { version = "0.0.1", path = "../skyarch-icons" }
+skyarch-nvidia = { version = "0.0.1", path = "../skyarch-nvidia" }
 skyarch-own = { version = "0.0.1", path = "../skyarch-own" }
 skyarch-setup = { version = "0.0.1", path = "../skyarch-setup" }
 skyarch-skills = { version = "0.0.1", path = "../skyarch-skills" }

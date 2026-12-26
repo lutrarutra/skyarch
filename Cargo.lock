@@ -3816,6 +3816,7 @@ dependencies = [
  "rustix",
  "serde",
  "serde_json",
+ "skyarch-nvidia",
  "skyarch-wayland",
  "zbus",
  "zeroize",
@@ -3871,6 +3872,10 @@ dependencies = [
  "ureq",
  "zbus",
 ]
+
+[[package]]
+name = "skyarch-nvidia"
+version = "0.0.1"
 
 [[package]]
 name = "skyarch-own"
@@ -3929,6 +3934,7 @@ dependencies = [
  "skyarch-apps",
  "skyarch-draw",
  "skyarch-icons",
+ "skyarch-nvidia",
  "skyarch-own",
  "skyarch-setup",
  "skyarch-skills",
@@ -3943,6 +3949,7 @@ dependencies = [
  "async-channel",
  "serde",
  "serde_json",
+ "skyarch-nvidia",
  "skyarch-system",
  "zbus",
  "zeroize",
@@ -3966,6 +3973,7 @@ dependencies = [
  "skyarch-hypr",
  "skyarch-icons",
  "skyarch-links",
+ "skyarch-nvidia",
  "skyarch-own",
  "skyarch-polkit",
  "skyarch-settings",
@@ -4114,6 +4122,7 @@ dependencies = [
  "skyarch-links",
  "skyarch-model",
  "skyarch-models",
+ "skyarch-nvidia",
  "skyarch-own",
  "skyarch-packages",
  "skyarch-skills",

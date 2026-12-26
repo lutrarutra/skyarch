@@ -248,7 +248,8 @@ What asks: paying, deleting, passwords, terminal commands, installing, system se
   patched Hyprland is rebuilt.
 - **It starts only after the disk's name was typed and Super+Y held for 2 s on a real keyboard,** so no ordinary program, remote desktop or on-screen keyboard can start it. A plugin in Hyprland, on the
   running medium, could.
-- **NVIDIA's own driver** has to be added by hand.
+- **NVIDIA's driver** is offered for cards from GeForce GTX 16 and RTX 20 on, but **hasn't been tried with a real card**. If the screen stays black, the
+  boot menu has a line that starts without it ([nvidia.md](nvidia.md)). Older cards run on nouveau.
 - **`/etc/os-release` says `ID=skyarch`, `ID_LIKE=arch`,** for Arch's trademark policy. Scripts that look only for `ID=arch` don't recognise it.
 - **The patched Hyprland reports the stock version;** `pacman -Q hyprland-skyarch` tells them apart.
 - **After `passwd` the keyring still has the old password** and asks for it.

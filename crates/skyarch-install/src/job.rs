@@ -14,7 +14,7 @@ use crate::disks::{self, Disk, Sources};
 use crate::medium::Medium;
 use crate::password::{self, Secrets};
 use crate::space::{self, Place};
-use crate::{Backend, archinstall, bus, device, finish, keys, pretend, shown};
+use crate::{Backend, archinstall, bus, device, finish, keys, nvidia, pretend, shown};
 
 /// `archinstall`'s own mount point.
 pub const TARGET: &str = "/mnt";
@@ -396,7 +396,10 @@ fn install(
             Some(made)
         };
         drop(passphrase);
-        let content = archinstall::config(answers, disk, made.as_ref(), &keymap, in_vmware());
+        let mut content = archinstall::config(answers, disk, made.as_ref(), &keymap, in_vmware());
+        if nvidia::wanted(answers) {
+            nvidia::add(&mut content);
+        }
         fs::write(&config, content.to_string())
             .map_err(|e| format!("{}: {e}", config.display()))?;
         let folder = shown::stand_in(&run).map_err(|e| format!("{}: {e}", run.display()))?;

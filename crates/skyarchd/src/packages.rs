@@ -41,13 +41,16 @@ pub enum Kit {
     /// llama.cpp, which runs models on this computer. It isn't asked for in a chat, but in the settings
     /// ([`crate::llama`]), so there is no card about it.
     Llama,
+    /// NVIDIA's driver, which the first setup offers ([`crate::nvidia`]).
+    Nvidia,
 }
 
 impl Kit {
-    fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             Kit::Tools => "the build tools for a skyarch of your own",
             Kit::Llama => "llama.cpp",
+            Kit::Nvidia => "NVIDIA's driver",
         }
     }
 
@@ -55,7 +58,7 @@ impl Kit {
     fn is(self, so: &str) -> String {
         let is = match self {
             Kit::Tools => "are",
-            Kit::Llama => "is",
+            Kit::Llama | Kit::Nvidia => "is",
         };
         format!("{} {is}{so}", self.name())
     }
@@ -68,7 +71,7 @@ impl Kit {
                  themselves, and stay for the next time",
                 listed(packages)
             )),
-            Kit::Llama => None,
+            Kit::Llama | Kit::Nvidia => None,
         }
     }
 }
@@ -157,6 +160,8 @@ impl Wanted {
             Wanted::NoKit(Kit::Tools, _) => "Build tools are being removed",
             Wanted::Kit(Kit::Llama, _) => "llama.cpp is being installed",
             Wanted::NoKit(Kit::Llama, _) => "llama.cpp is being removed",
+            Wanted::Kit(Kit::Nvidia, _) => "NVIDIA's driver is being installed",
+            Wanted::NoKit(Kit::Nvidia, _) => "NVIDIA's driver is being removed",
         }
     }
 

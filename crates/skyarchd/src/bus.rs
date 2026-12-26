@@ -102,6 +102,7 @@
 mod agents;
 pub mod coders;
 mod desktop;
+mod graphics;
 mod load;
 pub mod messages;
 mod models;
@@ -1093,6 +1094,7 @@ impl Status {
             .serve_at(skills::PATH, skills::Skills1::new(jobs))?
             .serve_at(voice::PATH, voice)?
             .serve_at(load::PATH, load::Load1::new(heard.clone()))?
+            .serve_at(graphics::PATH, graphics::Graphics1::default())?
             .serve_at(coders::PATH, coders::CodingAgents1::default())?
             .serve_at(
                 desktop::PATH,
@@ -1394,6 +1396,7 @@ mod tests {
                 let jobs = mpsc::channel().0;
                 bus.serve_at(skills::PATH, skills::Skills1::new(jobs))
             })
+            .and_then(|bus| bus.serve_at(graphics::PATH, graphics::Graphics1::default()))
             .unwrap()
             .build()
             .unwrap();
@@ -1446,6 +1449,8 @@ mod tests {
             (agents::PATH, agents::INTERFACE, "SignOut ss nobody x"),
             (agents::PATH, agents::INTERFACE, "AddProvider sss x x x"),
             (skills::PATH, skills::INTERFACE, "Turn sb nobody true"),
+            (graphics::PATH, graphics::INTERFACE, "InstallDriver"),
+            (graphics::PATH, graphics::INTERFACE, "StopDriver"),
         ] {
             let Ok(asked) = Command::new("busctl")
                 .arg(format!("--address={}", bus.1))

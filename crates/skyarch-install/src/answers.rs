@@ -58,6 +58,9 @@ pub struct Answers {
     pub locale: String,
     pub keyboard: Keyboard,
     pub timezone: String,
+    /// NVIDIA's driver too, if there is a card for it.
+    #[serde(default)]
+    pub nvidia: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]

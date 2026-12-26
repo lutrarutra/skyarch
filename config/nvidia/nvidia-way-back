@@ -1,0 +1,34 @@
+#!/bin/sh
+# Puts "without NVIDIA's driver" into the boot menu, for when the screen stays black with it: a copy of each entry that
+# doesn't load the driver and shows text while it starts. "remove" takes them out again. Only for systemd-boot's menu; elsewhere
+# the same is done by hand, with module_blacklist=nvidia on the kernel's line (docs/nvidia.md).
+#
+# SKYARCH_ROOT is another system, for the tests.
+
+set -e
+for entries in "${SKYARCH_ROOT:-}"/boot/loader/entries "${SKYARCH_ROOT:-}"/efi/loader/entries; do
+  [ -d "$entries" ] || continue
+  # With - in front, the menu has them last: the first would be started where no other is named.
+  rm -f "$entries"/-without-nvidia-*.conf
+  [ "$1" != remove ] || continue
+  for entry in "$entries"/*.conf; do
+    grep -qs '^options[[:space:]]' "$entry" && grep -qs '^linux[[:space:]]' "$entry" || continue
+    # Another system of this computer, which the installer's hook starts.
+    ! grep -qs '^options.*[[:space:]]skyarch\.start=' "$entry" || continue
+    new=$entries/-without-nvidia-${entry##*/}
+    awk '
+      $1 == "title" { print $0 ", without NVIDIA\047s driver"; next }
+      # Entries with one come before those without.
+      $1 == "sort-key" { next }
+      $1 == "options" && !done {
+        line = "options"
+        for (i = 2; i <= NF; i++) if ($i != "quiet" && $i != "splash") line = line " " $i
+        print line " module_blacklist=nvidia"
+        done = 1
+        next
+      }
+      { print }
+    ' "$entry" >"$new.new"
+    mv -f "$new.new" "$new"
+  done
+done

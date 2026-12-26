@@ -13,6 +13,9 @@ use std::path::{Path, PathBuf};
 /// After how many failures in a row it isn't tried again.
 const MOST: u32 = 2;
 const FILE: &str = "tries";
+/// The same for a computer started without NVIDIA's driver (docs/nvidia.md): a login screen that stayed black with it says
+/// nothing about the one without, which is how the person gets their desktop back.
+const WITHOUT_NVIDIA: &str = "tries-without-nvidia";
 
 /// This start of the computer, and which programs there are.
 #[derive(Debug, Clone)]
@@ -33,9 +36,12 @@ pub struct Kept {
 }
 
 impl Kept {
-    /// Fails where nothing can be written.
-    pub fn open(folder: &Path, now: Now) -> io::Result<Kept> {
-        let file = folder.join(FILE);
+    /// `kernel` is the kernel's command line. Fails where nothing can be written.
+    pub fn open(folder: &Path, kernel: &str, now: Now) -> io::Result<Kept> {
+        let without = kernel
+            .split_ascii_whitespace()
+            .any(|word| word == "module_blacklist=nvidia");
+        let file = folder.join(if without { WITHOUT_NVIDIA } else { FILE });
         let written = fs::read_to_string(&file).unwrap_or_default();
         let value = |name: &str| {
             let mut lines = written.lines().filter_map(|line| line.split_once(' '));
@@ -156,7 +162,7 @@ mod tests {
                 boot: boot.into(),
                 version: version.into(),
             };
-            Kept::open(&self.0, now).unwrap()
+            Kept::open(&self.0, "quiet splash", now).unwrap()
         }
     }
 
@@ -251,6 +257,25 @@ mod tests {
     }
 
     #[test]
+    fn a_black_screen_with_nvidias_driver_doesnt_count_without_it() {
+        let folder = Folder::new("nvidia");
+        folder.at("a", "1").begin().unwrap();
+        let without = |boot: &str| {
+            let now = Now {
+                boot: boot.into(),
+                version: "1".into(),
+            };
+            Kept::open(&folder.0, "root=x module_blacklist=nvidia\n", now).unwrap()
+        };
+        let mut kept = without("b");
+        kept.may_start().unwrap();
+        kept.begin().unwrap();
+        kept.worked().unwrap();
+        without("c").may_start().unwrap();
+        assert!(folder.at("d", "1").may_start().is_err(), "with it, it does");
+    }
+
+    #[test]
     fn a_broken_file_counts_for_nothing() {
         let folder = Folder::new("broken");
         fs::write(folder.0.join(FILE), b"\xff\xfe failures\nfailures many\n\n").unwrap();
@@ -263,7 +288,7 @@ mod tests {
             boot: "a".into(),
             version: "1".into(),
         };
-        assert!(Kept::open(Path::new("/nonexistent"), now).is_err());
+        assert!(Kept::open(Path::new("/nonexistent"), "", now).is_err());
     }
 
     #[test]

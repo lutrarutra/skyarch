@@ -21,6 +21,7 @@ hand is in a package, or in the installer. All PKGBUILDs are in `packaging/arch/
 | `skyarch-hw-vmware` | `skyarch-desktop/` | only for a VMware virtual machine |
 | `skyarch-hw-asahi` | `skyarch-hw-asahi/` | only for an Apple Silicon Mac ([reports/apple-silicon.md](reports/apple-silicon.md)). |
 | `skyarch-plymouth` | `skyarch-plymouth/` | the start-up picture ([start-picture.md](start-picture.md)). The installer adds it to new PCs; nothing depends on it, and there is none for Macs |
+| `skyarch-nvidia` | `skyarch-nvidia/` | the way back from NVIDIA's driver ([nvidia.md](nvidia.md)). Only on PCs with such a card; Arch's packages of the driver come with it |
 | `skyarch-keyring` | `skyarch-keyring/` | the key that published packages are signed with ([release.md](release.md)). |
 | `skyarch-installer` | `skyarch-installer/` | only for the live medium: `skyarch-installd`, which installs on a disk, erased or next to what is on it. A PKGBUILD of its own, so building the desktop never brings it along |
 
@@ -70,7 +71,7 @@ Files under `/etc` are in `backup`, so pacman never overwrites a change made to 
 
 The desktop's packages are for x86_64 and aarch64 alike. What is x86-only today, each in one place:
 
-- `skyarch-desktop`: `depends_x86_64` has the Vulkan drivers for AMD and Intel; `vulkan-asahi` is optional.
+- `skyarch-desktop`: `depends_x86_64` has the Vulkan drivers for AMD, Intel and nouveau; `vulkan-asahi` is optional.
 - `iso/packages.x86_64`: mkarchiso reads one list per architecture; microcode and PC firmware are in this one.
   `cargo xtask iso` stops at the start on any other machine.
 - `skyarch-installer` is packaged for x86_64 only, as it installs through UEFI and `archinstall`. Built by hand elsewhere,
@@ -178,7 +179,7 @@ The window, with the disclaimer that comes before the first question, and its an
    which would damage a system hibernated on another disk. Then the chosen disk's old signatures are cleared;
 4. has `archinstall` lay out the disk (1 GiB boot, the rest btrfs with `@`, `@home`, `@log`, `@pkg`, in LUKS
    if asked; next to another system the partitions are there already, below), install the base and `skyarch-desktop`, create the user, and set up systemd-boot, zram and the
-   language;
+   language. With an NVIDIA card and its switch on, the driver too ([nvidia.md](nvidia.md));
 5. checks that the new system is there: package, user and password, `fstab`, boot entry, initramfs;
 6. copies the networks and the keyboard layout, names the boot entry, and unmounts and closes the disk. The last also
    after a failure, once `archinstall` and everything it started has ended. When the service itself is stopped or crashes,

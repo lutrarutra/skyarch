@@ -1,0 +1,12 @@
+[package]
+name = "skyarch-nvidia"
+description = "Whether this computer has an NVIDIA card, and which driver is for it"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+homepage.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

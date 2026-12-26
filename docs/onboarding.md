@@ -60,7 +60,7 @@ confirmation the computer can be left alone.
 | Disk | `disk` | a disk that can be used, and where on it | `Install1.Disks()`. On a disk with partitions: the whole of it, the free space, or one partition. None is chosen at first where something could stay, and what can't be used says why. Encryption is asked here: on at first for a computer with a battery, off otherwise |
 | You | `user` | a valid user name, the password twice | With encryption the same password unlocks the disk, unless the person wants a passphrase of its own |
 | Time zone | `timezone` | a zone | `zone.tab` by city: `zone1970.tab` has no Stockholm, only Berlin. Suggested: the one this system is set to, if somebody has set one, or else the language's country's if it has only one. Not guessed from the network: that would tell a server where the person is |
-| Review | `review` | the name of what is erased, typed; nothing for the free space | `Install1.Start(…)`. Each line leads to its page, and *Done* there back here |
+| Review | `review` | the name of what is erased, typed; nothing for the free space | `Install1.Start(…)`. Each line leads to its page, and *Done* there back here. With an NVIDIA card also a switch for its driver ([nvidia.md](nvidia.md)) |
 | Installing | `progress` | | `Install1`'s `Stage`, `Progress`, `Finished` |
 | Done | `done` | | Restart: `org.freedesktop.login1.Manager.Reboot` |
 
@@ -150,7 +150,7 @@ when first called). It exists only on the medium: the package `skyarch-installer
   polkit says no). `answers` is JSON:
   `{"disk": "nvme0n1", "disk_id": "…", "erase": "nvme0n1", "encrypt": true, "user": "ada",
   "host": "skyarch", "locale": "en_US.UTF-8", "keyboard": {"layout": "gb", "variant": ""},
-  "timezone": "Europe/London"}`. That takes the whole disk. `"place": "free"` or `"place": {"partition": "nvme0n1p4"}` goes next to what is there, with `layout`
+  "timezone": "Europe/London", "nvidia": false}`. `nvidia` may be left out. That takes the whole disk. `"place": "free"` or `"place": {"partition": "nvme0n1p4"}` goes next to what is there, with `layout`
   as `Disks()` gave it; `erase` is then the partition's name, or left out for the free space. `secrets` is the reading end of a pipe, see below; it has to be written and closed within 5 seconds.
   `locale` is a name from the first column of `/usr/share/i18n/SUPPORTED` exactly as it is there, of any line whose
   second column is `UTF-8`: `en_GB.UTF-8`, but also `hi_IN` and `be_BY@latin`, whose names don't say it.
@@ -269,6 +269,7 @@ after a failure, so that it can be chosen again. In a VMware machine it adds `sk
 | Spoken answers | `voice` | the same: voices, a sample, on or off | on, or turned off by the person |
 | Approvals and the kill switch | `safety` | `Agent1`, systemd | tried once (`safety-learned`) |
 | Learn the shortcuts | `shortcuts` | the tour, below | taken to its end once (`shortcuts-toured`) |
+| Your NVIDIA card | `graphics` | `Graphics1`. Only there with such a card and without its driver ([nvidia.md](nvidia.md)) | the driver is installed |
 | Ready | `ready` | | |
 
 The pages for agents and models are those of the settings (Agents, Local model, API models) in another frame: the same

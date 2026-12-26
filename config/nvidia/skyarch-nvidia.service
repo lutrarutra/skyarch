@@ -1,0 +1,11 @@
+[Unit]
+Description=NVIDIA's driver, or nouveau where it doesn't start
+# The kernel loads the driver by itself too, but the login screen wouldn't wait for it.
+Before=greetd.service display-manager.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/skyarch/nvidia-start
+# A driver that hangs doesn't keep the login screen away.
+TimeoutStartSec=60
