@@ -1912,6 +1912,8 @@ fn watch_hyprland(updates: &Sender<Update>) {
                     | Event::WindowClosed { .. }
                     | Event::WindowFocused { .. }
                     | Event::WindowTitle { .. }
+                    | Event::WindowFloating { .. }
+                    | Event::Fullscreen { .. }
                     | Event::WindowMoved { .. } => (false, true),
                     Event::ConfigReloaded => (true, true),
                     Event::Urgent { address } => {

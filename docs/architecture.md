@@ -4209,23 +4209,37 @@ Hyprland doesn't list, have nothing said in a chat. `skyarch screenshot`
 run by the person shows everything; run by a harness, a skill's tool or a terminal the agent works
 in it is covered as well.
 
-**The agent's own pointer.** Where a request acts, a small arrow in the accent colour shows it to the person: it glides
-there from the request's last place (160 ms), a ring goes out from it for a press, it stays 1.4 s and fades. A right
-click's ring is half filled, a middle one's has a dot, and a drag keeps a disc under the tip from press to release. The
-daemon says where over the bus, in the signal `Pointed(id, place)`: the deed, the window's address and the places from
+**The agent's own pointer.** Where a request acts, a small arrow in the accent colour shows it to the person. It moves as a
+hand would: slowly at both ends, in a slight bow, and for 0.14 to 0.28 s by how far it is
+(`skyarch_hypr::glide` and `along`). A ring goes out from it for a press, once it is there. A right
+click's ring is half filled, a middle one's has a dot. For a drag it comes to where that begins (0.11 s), and then keeps a
+disc under its tip from press to release. After a deed it stays where it is for as long as the request goes on, fainter after
+1.4 s, so the next way begins there. It fades when the request ends or waits for the person (an approval or a question), at
+the earliest once the last deed could be seen. One that wasn't there, as for a request's first deed or after its window went
+to another workspace, fades in at most 160 px off, on the side of the window's middle. The next deed may come while it is on its way: it goes
+on from where it is, as fast as it is, through the place of the one before.
+
+The daemon says where over the bus, in the signal `Pointed(id, place)`: the deed, the window's address and the places from
 and to within it, and never what was typed or what a window shows. A thread of its own sends it, so the action
-waits for nothing. For a control used through its AT-SPI action the place is the control's middle, and nothing shows
+waits for nothing: a click is done before the pointer sets out. For a control used through its AT-SPI action the place is the control's middle, and nothing shows
 where that isn't known. The shell (crates/skyarch-shell/src/pointer.rs) draws it on a layer of 64 × 64, one for each
-request, only while the window is on a workspace that a monitor shows, and takes it away when the window moves, closes
-or goes out of sight. The layer has no input region, no exclusive zone and no keyboard, and the daemon's hit test passes through it as through the
-progress sheet. Nothing runs while no pointer shows. With less motion it doesn't glide. The key `agent-pointer`
+request, which it moves by its margins, in whole layout pixels: Hyprland shows the new place with the next frame, also with a fractional
+scale, and `no_anim` keeps its own animations off it. It is there only while the window is on a workspace that a monitor shows, and goes when the window closes
+or goes out of sight; with one that is moved it goes along. The layer has no input region, no exclusive zone and no keyboard, and the daemon's hit test passes through it as through the
+progress sheet. Nothing runs while no pointer shows, nor while one rests: where its window is, is looked at ten times a second for 2 s after a
+deed, and later only when Hyprland tells of something. It doesn't tell when a person moves a floating window, so then a resting pointer may
+stay behind until the next event or deed. With less motion it doesn't glide, and goes 1.4 s after the deed. The key `agent-pointer`
 (Settings, Appearance) turns it off.
 
-The agent never sees it. Both programs work out the same place from the same code (crates/skyarch-hypr/src/pointer.rs),
-so the daemon leaves the way it takes out of what has to be still, and draws the window's own capture over it in the
-picture (crates/skyarchd/src/pointed.rs). Where that capture isn't what is there (a window over it, a turned monitor, a
-window partly off the screen, a pointer still on its way), the daemon asks the shell to take it away and
-waits until it is gone, 0.35 s at most.
+The agent never sees it, nor waits for it. Both programs work out the same way from the same code (crates/skyarch-hypr/src/pointer.rs),
+so the daemon leaves that out of what has to be still while the pointer moves or fades; one that rests is a part of the screen like
+any other. In the picture it draws the window's own capture over the pointer, and over all of its way for 0.6 s after a deed,
+as the picture may be a little older than what Hyprland says of the layer
+(crates/skyarchd/src/pointed.rs). Where that capture isn't what is there (a window over it, a turned monitor, a
+window partly off the screen, a pointer between two windows), the daemon asks the shell to take it away and
+waits until it is gone, 0.35 s at most. The longest way is shorter than the 0.3 s of stillness that every picture waits for, so
+that is rarely needed. The person's own pointer isn't this one: where a drag or an X11 window needs it, it jumps
+there and back.
 
 #### The model and effort of a request
 

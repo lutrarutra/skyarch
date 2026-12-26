@@ -1137,13 +1137,16 @@ fn activate(app: &Application) {
                 }
                 Update::Practised(shortcut) => onboarding.practised(&shortcut),
                 Update::Room => {
+                    pointers.look();
                     screenshots.room_changed();
                     prompt.room_changed();
                     asker.look_again();
                 }
                 Update::Request(request) => {
-                    if matches!(request, Request::Gone(_)) {
-                        pointers.show(None);
+                    match &request {
+                        Request::Gone(_) => pointers.show(None),
+                        Request::Finished { id, .. } => pointers.over(*id),
+                        _ => {}
                     }
                     conversation.request(&request);
                     // What it does now is told there first.
@@ -1220,6 +1223,8 @@ fn activate(app: &Application) {
                 Update::Pictures(wanted) => pictures.show(wanted),
                 Update::Coders(coders) => tasks.show_coders(coders),
                 Update::Questions(asked) => {
+                    let waiting = asked.iter().filter_map(|asked| asked.request);
+                    waiting.for_each(|id| pointers.waits(id));
                     asker.show(&asked);
                     conversation.show_questions(&asked);
                 }
@@ -1231,6 +1236,8 @@ fn activate(app: &Application) {
                     for bar in bars.borrow().iter() {
                         bar.show_agent(&agent);
                     }
+                    let waiting = agent.approvals.iter().filter_map(|asked| asked.request);
+                    waiting.for_each(|id| pointers.waits(id));
                     prompt.show(&agent.approvals);
                     if agent.approvals.is_empty() {
                         sheet.comes_back();

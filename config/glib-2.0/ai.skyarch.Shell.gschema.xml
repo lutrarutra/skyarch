@@ -49,7 +49,7 @@
     <key name="agent-pointer" type="b">
       <default>true</default>
       <summary>The agent's pointer</summary>
-      <description>A pointer of the agent's own shows for a moment where it clicks, drags or uses a control. It takes no clicks, and yours stays where it is.</description>
+      <description>A pointer of the agent's own shows where it clicks, drags or uses a control, until its request is over. It takes no clicks, and yours stays where it is.</description>
     </key>
     <key name="hand-everywhere" type="b">
       <default>true</default>

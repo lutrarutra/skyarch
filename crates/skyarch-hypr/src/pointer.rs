@@ -13,9 +13,15 @@ use crate::{Address, Layer, Monitor, Under, Window, under};
 pub const AGENT_POINTER: &str = "skyarch-pointer";
 /// The width and height of its layer, in layout pixels. Where it points is in the middle.
 pub const POINTER_SIZE: i32 = 64;
-/// How long it takes from one place to the next.
-pub const POINTER_GLIDES: Duration = Duration::from_millis(160);
-/// How long it stays at a place where nothing more is done, and how long it then takes to fade.
+/// The longest it takes from one place to the next. The daemon looks at the screen once that has been still for
+/// 300 ms, so the pointer is there by then.
+pub const POINTER_GLIDES: Duration = Duration::from_millis(280);
+/// The longest it takes to where a drag begins, which doesn't wait for it, and how long a drag takes: as long as the
+/// daemon's.
+pub const POINTER_TAKES_HOLD: Duration = Duration::from_millis(110);
+pub const POINTER_DRAGS: Duration = Duration::from_millis(190);
+/// How long it is seen in full at a place where nothing more is done, and how long it then takes to fade: to a
+/// fainter one while its request goes on, and away once that is over.
 pub const POINTER_STAYS: Duration = Duration::from_millis(1400);
 pub const POINTER_FADES: Duration = Duration::from_millis(200);
 
@@ -39,6 +45,9 @@ pub struct Pointed {
     pub deed: Deed,
     /// Where its pointer was, or where a drag begins; none where it only appears.
     pub from: Option<[i32; 2]>,
+    /// Where its pointer was before a drag, if that is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub was: Option<[i32; 2]>,
     pub to: [i32; 2],
     /// The window acted in, and where that was.
     pub window: Address,
@@ -120,22 +129,76 @@ impl Pointed {
         })
     }
 
-    /// The places its layer has on its way, each as x, y, width and height: straight from one place to the other.
-    pub fn way(&self) -> Vec<[i32; 4]> {
-        const STEP: i32 = POINTER_SIZE / 4;
-        let from = self.from.unwrap_or(self.to);
-        let [x, y] = [self.to[0] - from[0], self.to[1] - from[1]];
-        let steps = (x.abs().max(y.abs()) / STEP).max(1);
-        let at = |i: i32| pointer_box([from[0] + x * i / steps, from[1] + y * i / steps]);
-        // Each with what is between it and the next.
-        (0..steps)
-            .map(|i| {
-                let ([ax, ay, w, h], [bx, by, ..]) = (at(i), at(i + 1));
-                let size = [w + (ax - bx).abs(), h + (ay - by).abs()];
-                [ax.min(bx), ay.min(by), size[0], size[1]]
-            })
-            .collect()
+    /// The parts of its way, one after the other, each from one place to another: to where a drag begins, and
+    /// to where the deed is.
+    pub fn legs(&self) -> Vec<[[i32; 2]; 2]> {
+        let first = self.was.zip(self.from).map(|(was, from)| [was, from]);
+        let last = self.from.map(|from| [from, self.to]);
+        let legs = first.into_iter().chain(last);
+        legs.filter(|[from, to]| from != to).collect()
     }
+
+    /// The places its layer has on its way, each as x, y, width and height.
+    pub fn way(&self) -> Vec<[i32; 4]> {
+        let legs = self.legs();
+        if legs.is_empty() {
+            return vec![pointer_box(self.to)];
+        }
+        let straight = |i: usize| self.deed == Deed::Drag && i + 1 == legs.len();
+        let boxes = |(i, leg): (usize, &[[i32; 2]; 2])| boxes(*leg, straight(i));
+        legs.iter().enumerate().flat_map(boxes).collect()
+    }
+}
+
+/// How long the pointer takes for a way of so many layout pixels: longer for a longer one, though not as much
+/// longer, as for a hand.
+pub fn glide(length: f64) -> Duration {
+    const SHORTEST: f64 = 0.14;
+    /// From this length on it is the longest.
+    const FAR: f64 = 1000.0;
+    if length < 1.0 {
+        return Duration::ZERO;
+    }
+    let part = (length / FAR).min(1.0).sqrt();
+    let longest = POINTER_GLIDES.as_secs_f64();
+    Duration::from_secs_f64(SHORTEST + (longest - SHORTEST) * part)
+}
+
+/// Where the pointer is after `part` (0 to 1) of its way from one place to another: a slight bow, upwards or, for one
+/// that goes up or down, to the side. A drag goes straight.
+pub fn along([from, to]: [[i32; 2]; 2], part: f64, straight: bool) -> [i32; 2] {
+    /// How far the bow goes from the straight way, of its length and at most.
+    const BOW: (f64, f64) = (0.06, 36.0);
+    let part = part.clamp(0.0, 1.0);
+    let [x, y] = [0, 1].map(|i| f64::from(to[i] - from[i]));
+    let length = x.hypot(y);
+    if length < 1.0 {
+        return to;
+    }
+    let bow = match straight {
+        true => 0.0,
+        false => (length * BOW.0).min(BOW.1) * 4.0 * part * (1.0 - part),
+    };
+    // Square to the way, on its upper side.
+    let side = if x < 0.0 { -1.0 } else { 1.0 };
+    let off = [y / length * side * bow, -x / length * side * bow];
+    [0, 1].map(|i| (f64::from(from[i]) + [x, y][i] * part + off[i]).round() as i32)
+}
+
+/// The layer's places along one leg.
+fn boxes(leg: [[i32; 2]; 2], straight: bool) -> Vec<[i32; 4]> {
+    const STEP: i32 = POINTER_SIZE / 4;
+    let [from, to] = leg;
+    let steps = ((to[0] - from[0]).abs().max((to[1] - from[1]).abs()) / STEP).max(1);
+    let at = |i: i32| pointer_box(along(leg, f64::from(i) / f64::from(steps), straight));
+    // Each with what is between it and the next, and a pixel for the bow between them.
+    (0..steps)
+        .map(|i| {
+            let ([ax, ay, w, h], [bx, by, ..]) = (at(i), at(i + 1));
+            let size = [w + (ax - bx).abs() + 2, h + (ay - by).abs() + 2];
+            [ax.min(bx) - 1, ay.min(by) - 1, size[0], size[1]]
+        })
+        .collect()
 }
 
 /// Where the pointer's layer is when it points to `place`: x, y, width and height.
@@ -187,6 +250,7 @@ mod tests {
         Pointed {
             deed: Deed::Left,
             from: None,
+            was: None,
             to,
             window: window.address,
             at: window.at,
@@ -273,7 +337,7 @@ mod tests {
         let way = pointed.way();
         for i in 0..=800 {
             // Wherever it is between the two.
-            let place = [100 + i, 700 - 360 * i / 800];
+            let place = along([[100, 700], [900, 340]], f64::from(i) / 800.0, false);
             let layer = pointer_box(place);
             assert!(
                 way.iter().any(|part| cut(layer, *part) == Some(layer)),
@@ -283,6 +347,47 @@ mod tests {
         // A narrow band, and not all between the two.
         let area: i32 = way.iter().map(|part| part[2] * part[3]).sum();
         assert!(area < 800 * 360 * 2 && way.iter().all(|p| p[2] <= 90 && p[3] <= 90));
+    }
+
+    #[test]
+    fn a_drags_way_begins_where_the_pointer_was() {
+        let one = window("0x1", 0, "1", [0, 0], [1900, 1100]);
+        let mut drag = click(&one, [900, 340]);
+        drag.deed = Deed::Drag;
+        (drag.was, drag.from) = (Some([50, 50]), Some([300, 340]));
+        assert_eq!(
+            drag.legs(),
+            [[[50, 50], [300, 340]], [[300, 340], [900, 340]]]
+        );
+        let way = drag.way();
+        let has = |place| {
+            way.iter()
+                .any(|w| cut(pointer_box(place), *w) == Some(pointer_box(place)))
+        };
+        assert!(has([50, 50]) && has([300, 340]) && has([600, 340]) && has([900, 340]));
+        assert!(!has([600, 320]), "the drag itself is straight");
+        drag.was = drag.from;
+        assert_eq!(drag.legs().len(), 1);
+    }
+
+    #[test]
+    fn a_longer_way_takes_longer_and_no_way_too_long() {
+        assert_eq!(glide(0.0), Duration::ZERO);
+        let times = [40.0, 200.0, 600.0, 1000.0, 3000.0].map(glide);
+        assert!(times.is_sorted() && times[0] > Duration::from_millis(140));
+        assert_eq!(times[4], POINTER_GLIDES);
+    }
+
+    #[test]
+    fn it_goes_in_a_slight_bow_from_one_place_to_the_other() {
+        let across = [[100, 500], [900, 500]];
+        assert_eq!(along(across, 0.0, false), across[0]);
+        assert_eq!(along(across, 1.0, false), across[1]);
+        assert_eq!(along(across, 0.5, false), [500, 464]);
+        assert_eq!(along(across, 0.5, true), [500, 500]);
+        // The same side on the way back.
+        assert_eq!(along([across[1], across[0]], 0.5, false), [500, 464]);
+        assert_eq!(along([[5, 5], [5, 5]], 0.5, false), [5, 5]);
     }
 
     #[test]

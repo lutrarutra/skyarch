@@ -31,8 +31,8 @@ pub use event::{Event, EventStream, UnderPointer};
 pub use instance::Instance;
 pub use opening::{Opening, next_free, present};
 pub use pointer::{
-    AGENT_POINTER, Deed, POINTER_FADES, POINTER_GLIDES, POINTER_SIZE, POINTER_STAYS, Pointed, Spot,
-    pointer_box,
+    AGENT_POINTER, Deed, POINTER_DRAGS, POINTER_FADES, POINTER_GLIDES, POINTER_SIZE, POINTER_STAYS,
+    POINTER_TAKES_HOLD, Pointed, Spot, along, glide, pointer_box,
 };
 pub use request::wait_at_most;
 pub use types::{

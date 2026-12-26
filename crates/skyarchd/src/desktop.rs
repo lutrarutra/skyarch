@@ -2396,6 +2396,7 @@ impl Desktop {
         let pointed = Pointed {
             deed,
             from: from.map(|at| [at.x, at.y]),
+            was: None,
             to: [to.x, to.y],
             window: window.address,
             at: window.at,
@@ -3535,7 +3536,7 @@ impl Desktop {
                 self.keep_up(output, until)?;
                 continue;
             }
-            let pointers = match self.pointed.patches(&layout, &monitor) {
+            let pointers = match self.pointed.patches(&layout, &monitor, Instant::now()) {
                 Ok(pointers) => pointers,
                 Err(InTheWay) if !asked => {
                     asked = true;
@@ -3568,16 +3569,24 @@ impl Desktop {
             pointers,
             ..
         } = clear;
+        // Those of one window follow each other: its picture is taken once.
+        let mut picture: Option<(Address, Option<Frame>)> = None;
         for (window, area) in pointers {
+            if picture.as_ref().is_none_or(|(of, _)| *of != window.address) {
+                let taken = self.picture_of(window).inspect_err(|e| {
+                    eprintln!("skyarchd: the agent's pointer stays in its picture: {e}");
+                });
+                picture = Some((window.address, taken.ok()));
+            }
+            let Some((_, Some(picture))) = &picture else {
+                continue;
+            };
             let place = Area::new(window.at, window.size).exact(monitor, frame.width, frame.height);
             let area = area.pixels(monitor, frame.width, frame.height);
             let Some((place, area)) = place.zip(area) else {
                 continue;
             };
-            match self.picture_of(window) {
-                Ok(picture) => frame.draw(&picture, place, area),
-                Err(e) => eprintln!("skyarchd: the agent's pointer stays in its picture: {e}"),
-            }
+            frame.draw(picture, place, area);
         }
         let window = window
             .as_ref()
