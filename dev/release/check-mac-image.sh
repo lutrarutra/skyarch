@@ -114,11 +114,13 @@ check_system() {
   try "/etc/skyarch/first-start is there and empty" test -f "$root/etc/skyarch/first-start" -a ! -s "$root/etc/skyarch/first-start"
   try "pacman's keys are made then" test -L "$root/etc/systemd/system/multi-user.target.wants/skyarch-pacman-keys.service"
   try "Asahi's first-boot changes the UUIDs then" test -L "$root/usr/lib/systemd/system/multi-user.target.wants/first-boot.service"
-  if [[ -e $root/usr/lib/systemd/system/skyarch-first-start.service ]]; then
-    try "the window for the account opens then" test -n "$(find "$root/etc/systemd/system" -name skyarch-first-start.service)"
-  else
-    echo "::warning::Mac image: it has no window for the account (skyarch-first-start.service)"
-  fi
+  for file in lib/systemd/system/skyarch-first-start.service lib/skyarch/skyarch-first-startd lib/skyarch/skyarch-first-start; do
+    try "/usr/$file is there, for the account" test -s "$root/usr/$file"
+  done
+  try "it asks for the account then" test -L "$root/etc/systemd/system/multi-user.target.wants/skyarch-first-start.service"
+  try "the clock is at UTC until then" test "$(readlink "$root/etc/localtime")" == ../usr/share/zoneinfo/UTC
+  try "the swap file is made then" test -L "$root/etc/systemd/system/multi-user.target.wants/skyarch-swapfile.service" \
+    -a -L "$root/etc/systemd/system/swap.target.wants/swapfile.swap" -a ! -e "$root/swapfile"
   try "the login screen is on" test -L "$root/etc/systemd/system/display-manager.service"
   none "SSH switched on" "$(find "$root/etc/systemd/system" -name 'sshd*')"
 

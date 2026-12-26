@@ -62,22 +62,20 @@ if ((start == 1)); then
   try "a package of ours can be fetched, and its signature is right" pacman -Sw --noconfirm --cachedir /tmp skyarch-keyring
 fi
 
-if systemctl cat skyarch-first-start.service >/dev/null 2>&1; then
-  try "the first start's service runs" systemctl is-active skyarch-first-start.service
-else
-  tell "info: this image has no window for the account"
-fi
+try "the first start's service runs" systemctl is-active skyarch-first-start.service
+# Nobody makes an account here, so both starts ask for one. By its path: the service's name begins the same.
+window='^/usr/lib/skyarch/skyarch-first-start( |$)'
 graphical=no
-if within $((60 * patience)) pgrep -x skyarch-greeter; then graphical=yes; fi
+if within $((60 * patience)) pgrep -f "$window"; then graphical=yes; fi
 sleep $((10 * patience))
-pgrep -x skyarch-greeter >/dev/null || graphical=no
+pgrep -f "$window" >/dev/null || graphical=no
 if [[ $graphical == yes ]]; then
-  tell "ok: start $start: the graphical screen is up"
-elif ((patience > 1)) && pgrep tuigreet >/dev/null; then
+  tell "ok: start $start: the window for the account is up"
+elif ((patience > 1)) && pgrep -f '^/usr/lib/skyarch/skyarch-first-startd text' >/dev/null; then
   # It gives the graphical one ten seconds, which isn't enough without KVM.
-  tell "info: start $start: the text login is up, not the graphical one: this computer is too slow to tell"
+  tell "info: start $start: it asks for the account in text, not in the window: this computer is too slow to tell"
 else
-  tell "bad: start $start: the graphical screen isn't up"
+  tell "bad: start $start: the window for the account isn't up"
 fi
 [[ $graphical == yes ]] || journalctl -b -t skyarch-login --no-pager -o cat | tail -20 | lines skyarch-login
 photo screen

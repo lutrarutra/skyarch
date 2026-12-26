@@ -172,7 +172,7 @@ settle() {
     file /etc/pacman.d/mirrorlist.asahi-alarm
 
   inside usermod --password '!*' root
-  echo '%wheel ALL=(ALL:ALL) ALL' | file /etc/sudoers.d/wheel 440
+  echo '%wheel ALL=(ALL:ALL) ALL' | file /etc/sudoers.d/10-wheel 440
   echo skyarch | file /etc/hostname
   sed -i 's/^#en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' "$root/etc/locale.gen"
   inside locale-gen
@@ -196,7 +196,7 @@ FSTAB
   if [[ -e $root/usr/lib/systemd/system/skyarch-first-start.service ]]; then
     inside systemctl enable skyarch-first-start.service
   else
-    echo "::warning::Mac image: the published skyarch has no skyarch-first-start.service: nobody can make an account on this image"
+    stop "the published skyarch has no skyarch-first-start.service: nobody could make an account on this image. Make a release first"
   fi
 
   # pacman's own key and whom it trusts. asahi-scripts' first-boot does it once, without skyarch's keys; this is after it,
@@ -221,10 +221,12 @@ UNIT
   # A new computer's clock may be behind. systemd sets it to this file's time at least; the keys would be "from the future".
   file /usr/lib/clock-epoch </dev/null
 
-  # Swap, as dev/mac/setup.sh makes it: a file of 8 GB, where 33 GB are free. For taking it out: docs/mac.md.
+  # Swap, as dev/mac/setup.sh makes it: a file of 8 GB, where 33 GB are free. Made at the first start: here it would make
+  # what the installer writes 8 GB larger. For taking it out: docs/mac.md.
   file /etc/systemd/system/swapfile.swap <<'UNIT'
 [Unit]
 Description=Swap file, for when the memory is full
+ConditionPathExists=/swapfile
 
 [Swap]
 What=/swapfile
@@ -243,13 +245,13 @@ After=systemd-growfs-root.service
 Type=oneshot
 RemainAfterExit=yes
 ExecCondition=/bin/sh -c '[ "$(df --output=avail -BG / | tail -1 | tr -dc 0-9)" -ge 33 ]'
-ExecStart=/bin/sh -ec 'umask 077; rm -f /swapfile.new; fallocate -l 8G /swapfile.new; mkswap --quiet /swapfile.new; mv /swapfile.new /swapfile'
-ExecStart=/usr/bin/systemctl enable --now swapfile.swap
+ExecStart=/bin/sh -ec 'umask 077; rm -f /swapfile.new; fallocate -l 8G /swapfile.new; mkswap --quiet /swapfile.new; sync /swapfile.new; mv /swapfile.new /swapfile'
+ExecStart=/usr/bin/systemctl start swapfile.swap
 
 [Install]
 WantedBy=multi-user.target
 UNIT
-  inside systemctl enable skyarch-pacman-keys.service skyarch-swapfile.service
+  inside systemctl enable skyarch-pacman-keys.service skyarch-swapfile.service swapfile.swap
 
   say "Boot files"
   rm "${root:?}/etc/mkinitcpio.conf.d/build.conf"

@@ -50,9 +50,10 @@ asahi-alarm's, so both can be on one Mac.
 3. Asahi's `first-boot` gives both file systems new UUIDs, writes them into `/etc/fstab` and has GRUB's files made anew. If the Mac is switched off
    between the first and the last of that, a few seconds, GRUB finds the disk by the file `/etc/skyarch/first-start`.
 4. `skyarch-pacman-keys.service`: pacman's own key, and trust in Arch Linux ARM's, asahi-alarm's and skyarch's. Again at the next start if it was cut off.
-5. `skyarch-swapfile.service`: a swap file of 8 GB, if 33 GB are free.
-6. `skyarch-first-start.service`, once it is in the published packages: the window for language, Wi-Fi and account. It goes by the empty file
-   `/etc/skyarch/first-start`. An image from packages without it can be made and tried, but nobody can log in on it: the log warns.
+5. `skyarch-swapfile.service`: a swap file of 8 GB, if 33 GB are free. Not in the image, as `root.img` would be 8 GB larger, to write as well. Again at the
+   next start if it was cut off; the account doesn't wait for it. To take it out: [mac.md](mac.md).
+6. `skyarch-first-start.service`: [the window](first-start.md) for language, Wi-Fi, time zone and account. It goes by the empty file
+   `/etc/skyarch/first-start`. **The published r1506 doesn't have it yet:** until the next release no image can be made, and the script and the check say so.
 
 The image has no user, root is locked, SSH is off, and systemd's own questions on a text console are too.
 
@@ -84,7 +85,7 @@ sudo pacman -U https://geo.mirror.pkgbuild.com/extra/os/x86_64/edk2-aarch64-2026
 ```
 
 It looks at the first start, restarts, and looks at the second, which is the first with the new UUIDs: no failed units, the UUIDs, the size of the
-file system, swap, machine id, pacman's keys, that updates can be looked up, and that the first-start window or the login screen is up. It takes photos of
+file system, swap, machine id, pacman's keys, that updates can be looked up, and that the first-start window is up. It takes photos of
 both; **look at them**, as it can't tell whether a picture is right.
 
 **The image's own kernel starts there.** Asahi's has pages of 16 KB, no ACPI, no driver for PCI of a virtual computer and
@@ -92,8 +93,8 @@ none for its serial port, but it has virtio. So QEMU describes the computer with
 module that is needed to find the disk, `virtio_mmio`, is in the image's first initramfs. The next kernel update makes one without.
 To the copy, the trial adds its own script and unit and, for the first start, the kernel's messages on a console. All else is as in the zip.
 
-**On GitHub** its ARM computers are believed to have no KVM, so all is computed there, and slow. The login screen gives itself ten seconds before it turns to
-text, so there the trial accepts the text login and says so.
+**On GitHub** its ARM computers are believed to have no KVM, so all is computed there, and slow. The window gives itself ten seconds before it turns to
+text, so there the trial accepts the questions as text and says so.
 
 **What such a trial can't show:** anything of a Mac. Asahi's installer, m1n1 and U-Boot, the firmware from macOS, the disk's sectors of 4096 bytes,
 the GPU's driver (here the processor draws), the screen with its notch, keyboard, trackpad, Wi-Fi, Bluetooth, sound, sleep, battery, and a second system beside
@@ -104,7 +105,7 @@ it. That takes a real installation.
 On an M1 Pro, 2026-12-26, without root, QEMU or containers:
 
 - `mac-image.sh`, all but the step `tools`, in a user namespace, with the published r1506: 618 packages, 3.9 GB. Its check of the system in full:
-  all as it has to be, but for the missing window. In what was built: pacman's keys as at the first start, `pacman -Sy`, and a package of
+  all as it has to be, but for the missing window, which that release doesn't have. In what was built: pacman's keys as at the first start, `pacman -Sy`, and a package of
   ours fetched with its signature.
 - Packing, once with some 1 GB of fonts and programs taken out, and the check of the zip with a much smaller system. So the size of the zip above is an estimate.
 - `try-mac-image.sh` with a stand-in for QEMU: the disk it makes, the files it adds, photos, typing, and that it fails when the trial says so.
