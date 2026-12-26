@@ -18,6 +18,8 @@ use crate::controls;
 /// for it, so that no field is left half done.
 const LIMIT: Duration = Duration::from_secs(4);
 const LOOK_AGAIN: Duration = Duration::from_millis(20);
+/// How long a step is still waited for once it is to stop: half a text isn't left in the field.
+const STOPPED_WITHIN: Duration = Duration::from_millis(100);
 /// How long Firefox's fields have to stay the same to be read: it tells of changes a little later.
 const STEADY: Duration = Duration::from_millis(60);
 /// How deep the paragraph with the caret is looked for in a page's editor.
@@ -418,12 +420,14 @@ impl<F: Field> Work<'_, F> {
     /// Looks until `look` finds what it wants, for half the time there is, and not after `until`.
     /// Always once.
     fn wait(&self, until: Instant, mut look: impl FnMut() -> bool) -> bool {
-        let deadline = until.min(Instant::now() + self.traits.limit / 2);
+        let began = Instant::now();
+        let deadline = until.min(began + self.traits.limit / 2);
         loop {
             if look() {
                 return true;
             }
-            if Instant::now() >= deadline {
+            let stopped = began.elapsed() >= STOPPED_WITHIN && (self.stop)();
+            if Instant::now() >= deadline || stopped {
                 return false;
             }
             std::thread::sleep(LOOK_AGAIN);

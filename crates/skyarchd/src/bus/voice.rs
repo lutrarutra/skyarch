@@ -66,8 +66,8 @@
 //!   locked.
 //! - `AskIn(utterance, chat, agent, model, effort, attached)` → `(number, waits)`: sends what was heard, once, as
 //!   `Messages1.Send` sends what was typed: where the chat's agent works, it is a message for that; its `Started` names `voice` as the actor. The shell does this
-//!   at `Heard`, and within five seconds, and nobody else can: without a shell nothing is asked. "Stop" while something runs stops that instead, and
-//!   is not told as `Heard`.
+//!   at `Heard`, and within five seconds, and nobody else can: without a shell nothing is asked. "Stop" stops what runs instead, and
+//!   is not told as `Heard`; where nothing runs, `Missed` says `nothing-runs`.
 //! - `ChatClosed(chat)`: the person closed that chat of the shell's; what it asked goes on, but "stop"
 //!   is no longer listened for because of it.
 //! - `Test()` → number: listens to one sentence and asks nothing. `Level(level)`, from 0 to 1, tells

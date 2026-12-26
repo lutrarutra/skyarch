@@ -249,13 +249,15 @@
       "tier": "physical",
       "why": "changing system settings",
       "actions": ["click", "drag", "activate", "type", "key", "close"],
-      "categories": ["Settings"]
+      "categories": ["Settings"],
+      "looks_around": false
     },
     {
       "tier": "physical",
       "why": "changing system settings",
       "actions": ["click", "drag", "activate", "type", "key", "close"],
-      "apps": ["ai.skyarch.Settings", "skyarch-settings"]
+      "apps": ["ai.skyarch.Settings", "skyarch-settings"],
+      "looks_around": false
     },
     {
       "tier": "physical",

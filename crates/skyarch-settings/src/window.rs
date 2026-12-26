@@ -377,6 +377,15 @@ mod tests {
             .collect();
         let known = ["icons", "agents", "api", "local", "skills", "features"];
         assert_eq!(theirs, known);
+        // skyarchd's `own::PERSONS_PAGES` has the same titles.
+        let own = include_str!("../../skyarchd/src/own.rs");
+        for page in PAGES.iter().filter(|page| known.contains(&page.name)) {
+            assert!(
+                own.contains(&format!("\n    {:?},\n", page.title)),
+                "{}",
+                page.title
+            );
+        }
     }
 
     /// Quick search and the agent find a page by its entry.

@@ -834,13 +834,14 @@ pub fn tools() -> Vec<Value> {
         tool(
             "launch",
             "Start an installed application by name or kind (firefox, terminal, files) and wait \
-             until its window is open and focused.",
+             until its window is open and focused. One that runs already and opens no other window \
+             gives the one it has; the result then says so.",
             acting(json!({ "app": { "type": "string", "minLength": 1, "maxLength": 60 } })),
             &["app"],
         ),
         tool(
             "switch",
-            "Go to another window by its number in the latest observe, as it is (launch would \
+            "Go to another window by its number in the latest observe, as it is (launch may \
              open a new one), on this workspace or another. Keys, text and controls go to it from \
              then on; the user's own focus and workspace stay where they are. Observe again before \
              using its controls or a position, and before keys and text when it is on another \
@@ -1880,6 +1881,9 @@ fn observation_text(o: &Value) -> String {
             at_place(w)
         );
     }
+    if let Some(settings) = o["settings"].as_str() {
+        text += &format!("{settings}.\n");
+    }
     if let Some(window) = o["opened_apart"].as_str() {
         text += &format!("{}\n", apart_text(window));
     }
@@ -2304,6 +2308,7 @@ pub fn observe(desktop: &mut Desktop, agent: &Agent) -> Result<Value, String> {
         "clicks": o.clicks,
         "windows": windows,
         "elsewhere": elsewhere,
+        "settings": o.settings,
         "window": focused.as_ref().map(|w| w.address.to_string()),
         "controls": controls,
         "to_type": read.as_ref().and_then(|read| read.to_type.as_deref()),

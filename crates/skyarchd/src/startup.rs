@@ -1356,9 +1356,25 @@ fn is_stuck(change: &Change) -> bool {
         .is_some_and(|w| w.stuck.contains_key(&change.path))
 }
 
+/// [`ask_left`] at the end of a request. One that was `stopped` ended without waiting for what its last action has an
+/// app save: that is looked at once it is there.
+pub fn ask_left_after(stopped: bool, approvals: Option<Approvals>, hyprland: &Instance) {
+    if !stopped {
+        return ask_left(approvals, hyprland);
+    }
+    let hyprland = hyprland.clone();
+    let asks = thread::Builder::new().name("left".into()).spawn(move || {
+        wait_for_saves();
+        ask_left(approvals, &hyprland);
+    });
+    if let Err(e) = asks {
+        eprintln!("skyarchd: what the agent left can't be asked about: {e}");
+    }
+}
+
 /// Asks about what the last request left, once none runs any more: nothing the agent does would bring it up. Then Hyprland
 /// reads its configuration by itself again.
-pub fn ask_left(approvals: Option<Approvals>, hyprland: &Instance) {
+fn ask_left(approvals: Option<Approvals>, hyprland: &Instance) {
     let idle = || watch().as_ref().is_none_or(|w| w.running.is_empty());
     if !idle() {
         return;

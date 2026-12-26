@@ -8,3 +8,4 @@ Categories=Settings;
 Keywords=sound;audio;volume;speakers;headphones;microphone;output;input;
 NoDisplay=true
 StartupWMClass=ai.skyarch.Settings
+SingleMainWindow=true

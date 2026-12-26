@@ -52,6 +52,7 @@ use crate::policy::{is_sessions_shell, is_shell};
 use crate::processes;
 use crate::qt;
 use crate::startup;
+use crate::stops;
 
 /// The layout the session types for, from Hyprland's keyboard options.
 pub fn compile(keyboard: &KeyboardLayout) -> Result<Layout, Error> {
@@ -83,6 +84,12 @@ const SETTLE_TIMEOUT: Duration = Duration::from_secs(10);
 const LOOK_TIMEOUT: Duration = Duration::from_secs(1);
 /// The longest a launch waits for the window.
 const LAUNCH_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long one that has a window already may take to open another, and how long after it answered with that one:
+/// it asked for the focus, or has it.
+const ANOTHER_WITHIN: Duration = Duration::from_secs(5);
+const ANSWERED: Duration = Duration::from_millis(1500);
+/// How long one that has a single window may take to show in it what it was started for.
+const COMES_UP: Duration = Duration::from_secs(1);
 /// How long after its splash screen has closed an application may take to open its window.
 const AFTER_SPLASH: Duration = Duration::from_secs(3);
 /// How long a screenshot waits for a frame of a screen that changed since the last one.
@@ -136,6 +143,8 @@ pub struct Observation {
     /// Those on other workspaces, the numbered ones first. Of them the agent is told what they are, and
     /// can go there; it sees no more of one until it does.
     pub elsewhere: Vec<Window>,
+    /// What it is told of a page of skyarch's settings that is open and that only the user uses ([`settings_told`]).
+    pub settings: Option<String>,
     /// The window the agent works in, which may be on another workspace.
     pub agent: Option<Address>,
     /// When the picture is of the agent's window alone, as it is while its workspace isn't
@@ -1037,6 +1046,28 @@ fn listed(
     (here, elsewhere)
 }
 
+/// What a model is told where one of `windows` is skyarch's settings at a page that only the user sees and uses: it is
+/// in no list, and one that isn't told of it takes the settings for shut and launches them again. `here` is the
+/// workspace it looks at. Of the page only a name that is known to be one is said.
+fn settings_told(windows: &[Window], here: Option<&WorkspaceRef>) -> Option<String> {
+    let mut open = windows.iter().filter(|w| w.mapped);
+    let (window, page) = open.find_map(|w| Some((w, own::persons_page(w)?)))?;
+    let place = match here.is_some_and(|here| same_workspace(here, &window.workspace)) {
+        true => "this workspace".to_owned(),
+        false => workspace_said(&window.workspace),
+    };
+    let page = page.map_or_else(
+        || "at a page".to_owned(),
+        |page| format!("at its page {page},"),
+    );
+    Some(format!(
+        "skyarch's Settings is open already, on {place}, {page} which only the user sees and uses, so it is in no \
+         list of windows. Launching it again changes nothing. What is to be changed on that page you do another way \
+         if you have one, else the user does it there: say so. A page that you can use is launched by its name, such \
+         as Display"
+    ))
+}
+
 /// Hyprland may leave out the ID of a named or special workspace: those are told by their names.
 fn same_workspace(a: &WorkspaceRef, b: &WorkspaceRef) -> bool {
     match a.id > 0 || b.id > 0 {
@@ -1313,6 +1344,9 @@ const LEFT_ALONE: Duration = Duration::from_secs(10);
 /// Set in the result of going to a workspace that the agent went to without the user: what they see and where
 /// they type is as before.
 pub const VIEW_STAYS: &str = "view_stays";
+/// Set in the result of a launch that ended in a window which was there before: what is to be known of that before
+/// anything else is done.
+pub const THERE_NOTE: &str = "there_note";
 /// Set in the result of a drag after which a menu was shut that had the user's keyboard.
 pub const MENU_SHUT: &str = "menu_shut";
 /// What Hyprland answers to a click while the user holds a button, drags something or has a menu open, or
@@ -2386,7 +2420,9 @@ impl Desktop {
             if monitor.is_none_or(|m| pointed::listed(&layers, m).next().is_none()) {
                 break;
             }
-            std::thread::sleep(Duration::from_millis(5));
+            if !stops::pause(Duration::from_millis(5)) {
+                break;
+            }
         }
         // The next picture is drawn without it.
         self.keep_up(output, Instant::now() + POINTER_LEFT)
@@ -2462,10 +2498,14 @@ impl Desktop {
             return Err(not_dragged());
         }
         let pause = self.session.watch_unused(PAUSE)?;
-        match self.session.wait_unused(&pause, 3 * PAUSE)? {
-            true => Ok(()),
-            false => Err(not_dragged()),
+        let until = Instant::now() + 3 * PAUSE;
+        while !self.session.wait_unused(&pause, 2 * stops::LOOK)? {
+            self.go_on(false)?;
+            if Instant::now() >= until {
+                return Err(not_dragged());
+            }
         }
+        Ok(())
     }
 
     /// Waits until the user has left keyboard and pointer alone for [`LEFT_ALONE`], as they may have nearly, or
@@ -2488,7 +2528,7 @@ impl Desktop {
         let pause = self.session.watch_unused(PAUSE)?;
         loop {
             self.go_on(false)?;
-            let is_alone = self.session.wait_unused(alone, PAUSE)?;
+            let is_alone = self.session.wait_unused(alone, 2 * stops::LOOK)?;
             if let Some(done) = waiting.over(Instant::now(), is_alone, pause.is_unused()) {
                 return Ok(done);
             }
@@ -2599,7 +2639,7 @@ impl Desktop {
             self.go_on(false)?;
             let left = until.saturating_duration_since(Instant::now());
             // Not too long at once, as the person may stop the request.
-            let step = left.min(2 * PAUSE);
+            let step = left.min(2 * stops::LOOK);
             let unused = match &watch {
                 Some(watch) => self.session.wait_unused(watch, step)?,
                 None => true,
@@ -2733,29 +2773,29 @@ impl Desktop {
         self.announce(app, &place, &placement);
         let classes = app.own_classes();
         let has = |w: &&Window| w.mapped && classes.contains(&w.class.to_lowercase());
-        let there = windows.iter().find(has);
-        let command = match there {
-            Some(_) => app.another_window(),
-            None => app.exec.clone(),
+        let command = match windows.iter().any(|w| has(&w)) {
+            true => app.another_window(),
+            false => app.exec.clone(),
         };
         let started = Instant::now();
-        let mut window = start(
+        let there = There {
+            windows: windows.iter().filter(has).map(|w| w.address).collect(),
+            one: app.one_window,
+        };
+        let arrived = start(
             &self.hyprland,
             app,
             &command,
-            Vec::new(),
+            &there,
             &placement,
             LAUNCH_TIMEOUT,
-        )
-        .map_err(|e| match there {
-            // The user's: it isn't taken to the agent's workspace.
-            Some(there) => format!(
-                "{e}. It runs already, with a window on workspace {}: it may have only one",
-                there.workspace.rule().unwrap_or_default()
-            )
-            .into(),
-            None => e,
-        })?;
+        )?;
+        let mut window = match arrived {
+            Arrived::Opened(window) => *window,
+            Arrived::Answered(answered) => {
+                return self.launched_there(app, &there, answered, &place, started, settle);
+            }
+        };
         self.belongs_on(&mut window, &place)?;
         let ready = started.elapsed();
         self.work_in(&window);
@@ -2794,6 +2834,94 @@ impl Desktop {
             let still = started.elapsed().saturating_sub(QUIET);
             result["settled"] = json!(settled);
             result["still_ms"] = json!(still.as_millis() as u64);
+        }
+        Ok(result)
+    }
+
+    /// `app` was launched and opened no other window: it goes on in one that was `there`, the one that `answered`, else
+    /// one of the request's own, else one on `place`, else the one used last. It stays where it is. During a request
+    /// that is as if the agent switched to it; a page of the settings that only the user uses isn't gone to.
+    fn launched_there(
+        &mut self,
+        app: &App,
+        there: &There,
+        answered: Option<Address>,
+        place: &str,
+        started: Instant,
+        settle: bool,
+    ) -> Result<Value, Error> {
+        let mut windows = self.hyprland.windows()?;
+        windows.retain(|w| w.mapped && there.windows.contains(&w.address));
+        let claimed = |w: &Window| {
+            let work = self.work();
+            work.is_some_and(|work| work.claimed.iter().any(|c| c.0 == w.address))
+        };
+        windows.sort_by_key(|w| {
+            (
+                answered != Some(w.address),
+                !claimed(w),
+                w.workspace.rule().as_deref() != Some(place),
+                w.focus_history_id < 0,
+                w.focus_history_id,
+            )
+        });
+        let Some(window) = windows.into_iter().next() else {
+            return Err(Stopped::changed(
+                NOT_OPENED,
+                format!(
+                    "not done: {} ran already, and its window has closed: look again",
+                    app.name
+                ),
+            )
+            .into());
+        };
+        let its = claimed(&window);
+        let works = self.work().is_some();
+        let settings = settings_told(std::slice::from_ref(&window), None);
+        if !works {
+            self.hyprland.dispatch(&format!(
+                "hl.dsp.focus({{ window = \"address:{}\" }})",
+                window.address
+            ))?;
+        } else if settings.is_none() {
+            self.not_held(&window)?;
+            self.work_in(&window);
+            if let Some(work) = self.work_mut() {
+                work.looked.chose(&window);
+                work.starting = None;
+                work.goes_to(&window);
+            }
+        }
+        self.forget_action();
+        let ready = started.elapsed();
+        let settled = match settle && settings.is_none() {
+            true => Some(self.settle_started(&window)?),
+            false => None,
+        };
+        let mut result = json!({
+            "app": app.id,
+            "name": app.name,
+            "window": window.address,
+            "title": self.own.title(&window),
+            "workspace": window.workspace.name,
+            "ready_ms": ready.as_millis() as u64,
+            "there": true,
+        });
+        if let Some(settled) = settled {
+            result["settled"] = json!(settled);
+            result["still_ms"] = json!(started.elapsed().as_millis() as u64);
+        }
+        if settings.is_some() {
+            // Whoever looks next is told the rest ([`settings_told`]).
+            result[THERE_NOTE] =
+                json!("it is open already, at a page that only the user sees and uses");
+        } else if works && !its {
+            result[THERE_NOTE] = json!(format!(
+                "{} runs already and opened no other window. You are in the one that was there, on {}: the user may \
+                 be using it, so look at it first",
+                app.name,
+                workspace_said(&window.workspace)
+            ));
         }
         Ok(result)
     }
@@ -3023,11 +3151,11 @@ impl Desktop {
         let started = Instant::now();
         let before: Vec<Address> = self.hyprland.windows()?.iter().map(|w| w.address).collect();
         let (command, reused) = self.leads_to_browser(app, url, &place, &placement)?;
-        let mut window = start(
+        let mut window = open_in(
             &self.hyprland,
             app,
             &command,
-            reused,
+            &reused,
             &placement,
             LAUNCH_TIMEOUT,
         )?;
@@ -3352,6 +3480,7 @@ impl Desktop {
             .map(|area| scaled(area, size, (width, height)))
             .collect();
         let own = |window: &Window| self.own.holds(window);
+        let settings = self.settings_open(&layout.windows, &monitor.active_workspace);
         let (windows, elsewhere) = listed(layout.windows, &monitor.active_workspace, own);
         Ok(Observation {
             png,
@@ -3360,6 +3489,7 @@ impl Desktop {
             monitor,
             windows,
             elsewhere,
+            settings,
             agent: agent.map(|w| w.address),
             view: None,
             clicks: true,
@@ -3380,6 +3510,7 @@ impl Desktop {
         let end = Instant::now() + CLEAR_TIMEOUT;
         let mut asked = false;
         loop {
+            self.goes_on(true)?;
             let taken = Instant::now();
             let layout = self.own.look(&self.hyprland)?;
             let monitor = layout
@@ -3671,6 +3802,7 @@ impl Desktop {
             .ok_or("Hyprland has no monitors")?;
         // The windows of its workspace, as the model would see them there.
         let is_own = |window: &Window| self.own.holds(window);
+        let settings = self.settings_open(&layout.windows, &window.workspace);
         let (windows, elsewhere) = listed(layout.windows, &window.workspace, is_own);
         let whole = Rect {
             x: 0,
@@ -3685,6 +3817,7 @@ impl Desktop {
             monitor,
             windows,
             elsewhere,
+            settings,
             agent: agent.map(|w| w.address),
             view: Some([window.at[0], window.at[1], window.size[0], window.size[1]]),
             clicks: gives_clicks(self.clicks_in_windows, window),
@@ -3730,14 +3863,20 @@ impl Desktop {
             .expect("inserted above");
         let held = screen.latest.clone();
         let held_at = held.as_ref().map(|f| f.captured);
-        let settled =
-            self.session
-                .settle(&mut screen.capture, quiet, timeout, held, &mut Vec::new)?;
+        let settled = self.session.settle(
+            &mut screen.capture,
+            quiet,
+            timeout,
+            held,
+            &mut Vec::new,
+            &|| !stops::stopped(),
+        )?;
         self.acted.remove(&self.serving);
         if held_at != Some(settled.frame.captured) {
             screen.latest_at = Some(SystemTime::now());
         }
         screen.latest = Some(settled.frame.clone());
+        self.goes_on(true)?;
         Ok(settled)
     }
 
@@ -3936,6 +4075,12 @@ impl Desktop {
     pub fn may_know(&self, window: &Window) -> bool {
         let within = self.work().and_then(|w| w.within.as_ref());
         within.is_none_or(|within| within.elsewhere(window).is_none())
+    }
+
+    /// [`settings_told`] of those `windows` that the request may know of.
+    fn settings_open(&self, windows: &[Window], here: &WorkspaceRef) -> Option<String> {
+        let known: Vec<Window> = (windows.iter().filter(|w| self.may_know(w)).cloned()).collect();
+        settings_told(&known, Some(here))
     }
 
     /// The request, which the desktop serves now, is over: the windows it held are free again.
@@ -4143,11 +4288,13 @@ impl Desktop {
     pub fn serve(&mut self, request: Option<u32>) {
         self.serving = request;
         self.gave_up = None;
+        stops::serves(request.and_then(|asked| Some((self.chats.clone()?, asked))));
     }
 
     /// The actions from here on are for a harness that says with `gave_up` when it no longer waits.
     pub fn carries_out(&mut self, gave_up: &Arc<AtomicBool>) {
         self.gave_up = Some(gave_up.clone());
+        stops::carries_out(gave_up);
     }
 
     /// Refuses to go on once the person stopped the request served, or its harness gave up, or the
@@ -4630,13 +4777,13 @@ impl Desktop {
             self.hyprland.dispatch(&shows)?;
             let until = Instant::now() + SHOWN_WITHIN;
             while !shown(&self.hyprland)? {
-                if Instant::now() >= until {
+                if !stops::pause_before(until, Duration::from_millis(20)) {
+                    self.go_on(true)?;
                     return Err(format!(
                         "Hyprland was told to show workspace {number}, but doesn't show it"
                     )
                     .into());
                 }
-                std::thread::sleep(Duration::from_millis(20));
             }
         }
         let windows = self.hyprland.windows()?;
@@ -5402,9 +5549,11 @@ impl Desktop {
             .windows
             .get_mut(&window.address)
             .ok_or("the window's capture is gone")?;
-        let new = self
-            .session
-            .next_change(&mut screen.capture, held, deadline)?;
+        let mut new = None;
+        while new.is_none() && Instant::now() < deadline && !stops::stopped() {
+            let look = deadline.min(Instant::now() + 2 * stops::LOOK);
+            new = self.session.next_change(&mut screen.capture, held, look)?;
+        }
         if let Some(new) = new {
             screen.latest = Some(new);
             return self
@@ -5503,17 +5652,21 @@ impl Desktop {
         let own = covered.then_some(&*self.own);
         // Asked again when something changes: a surface of skyarch's may come up, or grow, while
         // the screen settles (the progress card, as the agent takes a step).
-        let settled =
-            self.session
-                .settle(&mut screen.capture, quiet, timeout, held, &mut || {
-                    not_waited_for(hyprland, output, window, own, pointed)
-                })?;
+        let settled = self.session.settle(
+            &mut screen.capture,
+            quiet,
+            timeout,
+            held,
+            &mut || not_waited_for(hyprland, output, window, own, pointed),
+            &|| !stops::stopped(),
+        )?;
         self.acted.remove(&self.serving);
         // A still screen gives back the held frame, which arrived when it did.
         if held_at != Some(settled.frame.captured) {
             screen.latest_at = Some(SystemTime::now());
         }
         screen.latest = Some(settled.frame.clone());
+        self.goes_on(true)?;
         Ok(settled)
     }
 
@@ -5526,7 +5679,14 @@ impl Desktop {
         } else {
             SETTLE_TIMEOUT
         };
-        self.take_frame(output, Instant::now() + wait)
+        let until = Instant::now() + wait;
+        while Instant::now() < until {
+            if self.take_frame(output, until.min(Instant::now() + 2 * stops::LOOK))? {
+                return Ok(true);
+            }
+            self.goes_on(true)?;
+        }
+        Ok(false)
     }
 
     /// Takes `output`'s frames until `until`, so that the held one is what is on screen then.
@@ -5722,12 +5882,100 @@ fn not_started(app: &str, arrived: bool, reused: bool, timeout: Duration) -> Str
     } else {
         "its window didn't open"
     };
-    format!("launched {app}, but {what} within {timeout:?}")
+    format!("not done: {app} was started, but {what} within {timeout:?}")
 }
 
-/// Runs `command` (`app`'s, through Hyprland) and waits until a window of the app has opened.
-/// A window the app already has counts once its title changes, if it is one of `existing`: a browser
-/// shows a link it is given in a new tab of a window it has.
+/// What the audit log says where nothing opened.
+pub const NOT_OPENED: &str = "it opened no window";
+
+/// The windows an app has as it is launched.
+#[derive(Debug, Default)]
+struct There {
+    windows: Vec<Address>,
+    /// It says that it has one and no more.
+    one: bool,
+}
+
+/// Where a launched app came up.
+#[derive(Debug)]
+enum Arrived {
+    /// In a new window.
+    Opened(Box<Window>),
+    /// In none: it had one before, and which of them `answered` if that is known.
+    Answered(Option<Address>),
+}
+
+/// How the wait for another window of an app that has some goes on.
+#[derive(Debug)]
+struct Another<'a> {
+    there: &'a There,
+    until: Instant,
+    answered: Option<Address>,
+}
+
+impl<'a> Another<'a> {
+    fn new(there: &'a There, now: Instant) -> Another<'a> {
+        let within = match there.one {
+            true => COMES_UP,
+            false => ANOTHER_WITHIN,
+        };
+        Another {
+            there,
+            until: now + within,
+            answered: None,
+        }
+    }
+
+    /// Takes in `event`. One of the windows that asks for the focus, or gets it, is the app's answer; where it has only
+    /// one, so is another title. A window may still come after it where there may be several.
+    fn takes(&mut self, event: &Event, now: Instant) {
+        let address = match event {
+            Event::Urgent { address } => Some(*address),
+            Event::WindowFocused { address } => *address,
+            Event::WindowTitle { address, .. } if self.there.one => Some(*address),
+            _ => None,
+        };
+        if let Some(address) = address.filter(|a| self.there.windows.contains(a)) {
+            self.answered = Some(address);
+            self.until = match self.there.one {
+                true => now,
+                false => self.until.min(now + ANSWERED),
+            };
+        }
+    }
+}
+
+/// Runs `command` (`app`'s, through Hyprland) and waits until a window of the app has opened, or, where it has some
+/// `there`, until it shows that it opens no other ([`Another`]).
+fn start(
+    hyprland: &Instance,
+    app: &App,
+    command: &str,
+    there: &There,
+    placement: &Placement,
+    timeout: Duration,
+) -> Result<Arrived, Error> {
+    let another = (!there.windows.is_empty()).then_some(there);
+    opens(hyprland, app, command, &[], another, placement, timeout)
+}
+
+/// The same for a window that opens, or one of `existing` whose title changes: a browser shows a link it is given in
+/// a new tab of a window it has.
+fn open_in(
+    hyprland: &Instance,
+    app: &App,
+    command: &str,
+    existing: &[Address],
+    placement: &Placement,
+    timeout: Duration,
+) -> Result<Window, Error> {
+    match opens(hyprland, app, command, existing, None, placement, timeout)? {
+        Arrived::Opened(window) => Ok(*window),
+        Arrived::Answered(_) => unreachable!("only where it has windows"),
+    }
+}
+
+/// [`start`] and [`open_in`].
 ///
 /// `placement` says whether the window takes the user's focus. Unfocused, a new window opens
 /// with a rule that keeps the focus where it is, and a reused one is left as it is. Focused (a
@@ -5735,15 +5983,17 @@ fn not_started(app: &str, arrived: bool, reused: bool, timeout: Duration) -> Str
 /// app doesn't take it.
 ///
 /// The event stream is connected before the command runs, so the window's events can't be missed.
-/// The window is recognized by its class (see [`App::window_classes`]).
-fn start(
+/// The window is recognized by its class (see [`App::window_classes`]). A stop ends the wait at once: what opens after
+/// it stays as it is.
+fn opens(
     hyprland: &Instance,
     app: &App,
     command: &str,
-    existing: Vec<Address>,
+    existing: &[Address],
+    there: Option<&There>,
     placement: &Placement,
     timeout: Duration,
-) -> Result<Window, Error> {
+) -> Result<Arrived, Error> {
     if app.terminal {
         return Err(format!("{} runs inside a terminal; not supported yet", app.id).into());
     }
@@ -5753,10 +6003,24 @@ fn start(
     let deadline = Instant::now() + timeout;
     hyprland.dispatch(&exec_expression(command, placement))?;
     let mut window = None;
+    let mut another = there.map(|there| Another::new(there, Instant::now()));
     loop {
-        let Some(event) = events.next_before(deadline)? else {
-            let reused = !existing.is_empty();
-            return Err(not_started(&app.id, window.is_some(), reused, timeout).into());
+        stops::over()?;
+        let now = Instant::now();
+        if window.is_none()
+            && let Some(another) = another.as_ref().filter(|a| now >= a.until)
+        {
+            return Ok(Arrived::Answered(another.answered));
+        }
+        if now >= deadline {
+            let why = not_started(&app.id, window.is_some(), !existing.is_empty(), timeout);
+            return Err(Stopped::changed(NOT_OPENED, why).into());
+        }
+        // In short waits, for the stop.
+        let look = another.as_ref().map_or(deadline, |a| a.until.max(now));
+        let look = look.min(deadline).min(now + stops::LOOK);
+        let Some(event) = events.next_before(look)? else {
+            continue;
         };
         if window.is_some() {
             if matches!(event, Event::WindowFocused { address: Some(a) } if Some(a) == window) {
@@ -5764,7 +6028,10 @@ fn start(
             }
             continue;
         }
-        let Some(address) = arrival(&event, &classes, &existing) else {
+        let Some(address) = arrival(&event, &classes, existing) else {
+            if let Some(another) = &mut another {
+                another.takes(&event, Instant::now());
+            }
             continue;
         };
         window = Some(address);
@@ -5789,7 +6056,14 @@ fn start(
         .windows()?
         .into_iter()
         .find(|w| Some(w.address) == window)
-        .ok_or_else(|| "the window closed right after opening".into())
+        .map(|window| Arrived::Opened(Box::new(window)))
+        .ok_or_else(|| {
+            let why = format!(
+                "not done: the window of {} closed right after opening",
+                app.id
+            );
+            Stopped::changed(NOT_OPENED, why).into()
+        })
 }
 
 /// The rectangle spanning all enabled monitors, in layout coordinates (pixels divided by scale).
@@ -7882,6 +8156,172 @@ mod tests {
         );
     }
 
+    /// A Hyprland with the `windows`, that tells the `events` once it was told to start something: each after so many
+    /// milliseconds.
+    fn starting(windows: &[Window], events: &[(u64, &str)]) -> (tempfile::TempDir, Instance) {
+        use std::io::{Read, Write};
+        use std::os::unix::net::UnixListener;
+        let dir = tempfile::tempdir().unwrap();
+        let hyprland = Instance::at(dir.path().to_owned());
+        let asked = UnixListener::bind(hyprland.request_socket()).unwrap();
+        let follows = UnixListener::bind(hyprland.event_socket()).unwrap();
+        // As Hyprland tells of them: what one doesn't have is left out.
+        let mut windows = json!(windows);
+        for window in windows.as_array_mut().unwrap() {
+            window.as_object_mut().unwrap().retain(|_, v| !v.is_null());
+        }
+        let windows = windows.to_string();
+        let events: Vec<(u64, String)> = events
+            .iter()
+            .map(|(after, event)| (*after, format!("{event}\n")))
+            .collect();
+        std::thread::spawn(move || {
+            let (mut follower, _) = follows.accept().unwrap();
+            for stream in asked.incoming() {
+                let mut stream = stream.unwrap();
+                let mut request = [0; 4096];
+                let length = stream.read(&mut request).unwrap();
+                let request = String::from_utf8_lossy(&request[..length]).into_owned();
+                let reply = if request.contains("clients") {
+                    windows.as_str()
+                } else {
+                    "ok"
+                };
+                stream.write_all(reply.as_bytes()).unwrap();
+                drop(stream);
+                if request.contains("exec_cmd") {
+                    for (after, event) in &events {
+                        std::thread::sleep(Duration::from_millis(*after));
+                        // Nobody may listen any more.
+                        let _ = follower.write_all(event.as_bytes());
+                    }
+                }
+            }
+        });
+        (dir, hyprland)
+    }
+
+    fn settings_app() -> App {
+        let entry = include_str!("../../../config/applications/ai.skyarch.Settings.desktop");
+        let path = Path::new("ai.skyarch.Settings.desktop");
+        skyarch_apps::parse("ai.skyarch.Settings.desktop", path, entry).unwrap()
+    }
+
+    fn started(
+        app: &App,
+        hyprland: &Instance,
+        had: &[&str],
+        timeout: Duration,
+    ) -> Result<Arrived, Error> {
+        let there = There {
+            windows: had.iter().map(|a| a.parse().unwrap()).collect(),
+            one: app.one_window,
+        };
+        let placement = Placement::Unfocused { workspace: None };
+        start(hyprland, app, &app.exec, &there, &placement, timeout)
+    }
+
+    #[test]
+    fn an_app_that_runs_already_is_not_waited_for() {
+        let settings = settings_app();
+        assert!(settings.one_window);
+        let many = App {
+            one_window: false,
+            ..settings.clone()
+        };
+        let had = [window("0x10", own::SETTINGS_CLASS, 5, 0)];
+        let long = Duration::from_secs(30);
+        let answered = |app: &App, events: &[(u64, &str)]| {
+            let (_dir, hyprland) = starting(&had, events);
+            let began = Instant::now();
+            let arrived = started(app, &hyprland, &["0x10"], long).unwrap();
+            let Arrived::Answered(by) = arrived else {
+                panic!("a new window: {arrived:?}")
+            };
+            (by.map(|a| a.to_string()), began.elapsed())
+        };
+        // It says that it has one window: that comes up, shows another page, or says nothing as it is in front.
+        let its = Some("0x10".to_owned());
+        for event in ["urgent>>10", "windowtitlev2>>10,Settings: Agents"] {
+            let (by, took) = answered(&settings, &[(30, event)]);
+            assert!(by == its && took < COMES_UP, "{event}: {took:?}");
+        }
+        let (by, took) = answered(&settings, &[(30, "urgent>>20")]);
+        assert!(by.is_none() && took < 2 * COMES_UP, "{took:?}");
+        // It doesn't, and asks for the focus. A title alone may change at any time.
+        let (by, took) = answered(&many, &[(30, "windowtitlev2>>10,x"), (30, "urgent>>10")]);
+        assert!(by == its && took < 2 * ANSWERED, "{took:?}");
+
+        // Another window comes all the same.
+        let two = [had[0].clone(), window("0x20", own::SETTINGS_CLASS, 5, 1)];
+        let opens = "openwindow>>20,1,ai.skyarch.Settings,Settings";
+        let (_dir, hyprland) = starting(&two, &[(30, "urgent>>10"), (100, opens)]);
+        let arrived = started(&many, &hyprland, &["0x10"], long).unwrap();
+        assert!(matches!(arrived, Arrived::Opened(w) if w.address == Address(0x20)));
+    }
+
+    /// The person stops the request, whichever way: all of them set the same mark. Or the coding agent whose call it is
+    /// gives it up.
+    #[test]
+    fn a_stop_ends_the_wait_for_a_window_that_never_comes() {
+        let settings = settings_app();
+        for (had, by_harness) in [(&[][..], false), (&["0x10"][..], false), (&[][..], true)] {
+            let chats = Arc::new(Chats::default());
+            chats.begin(7, None, (1, "1"), "open the settings");
+            let gave_up = Arc::new(AtomicBool::new(false));
+            let (_dir, hyprland) = starting(&[], &[]);
+            stops::serves(Some((chats.clone(), 7)));
+            stops::carries_out(&gave_up);
+            let (failed, after) = std::thread::scope(|scope| {
+                let stopping = scope.spawn(|| {
+                    std::thread::sleep(Duration::from_millis(200));
+                    let at = Instant::now();
+                    match by_harness {
+                        true => gave_up.store(true, Ordering::SeqCst),
+                        // Four times, as one does who sees nothing happen.
+                        false => (0..4).for_each(|_| assert!(chats.stop(7))),
+                    }
+                    at
+                });
+                let failed = started(&settings, &hyprland, had, LAUNCH_TIMEOUT).unwrap_err();
+                let ended = Instant::now();
+                (Stopped::from(failed), ended - stopping.join().unwrap())
+            });
+            stops::serves(None);
+            assert!(after < Duration::from_millis(300), "{after:?}");
+            assert_eq!(
+                failed.state == crate::chats::State::Stopped,
+                !by_harness,
+                "{failed:?}"
+            );
+            assert!(!failed.changed, "the model isn't to go on: {failed:?}");
+        }
+    }
+
+    #[test]
+    fn the_settings_at_a_page_of_the_persons_are_told_of() {
+        let mut settings = window("0x10", own::SETTINGS_CLASS, 5, 0);
+        settings.title = "Settings".into();
+        let here = settings.workspace.clone();
+        let told = |w: &Window| settings_told(std::slice::from_ref(w), Some(&here));
+        assert_eq!(told(&settings), None);
+        settings.title = "Settings: Agents".into();
+        let said = told(&settings).unwrap();
+        assert!(
+            said.contains("open already, on this workspace, at its page Agents"),
+            "{said}"
+        );
+        // What a dialog of it is called isn't told.
+        settings.title = "Settings: A key for somebody".into();
+        settings.workspace.id = 4;
+        settings.workspace.name = "4".into();
+        let said = told(&settings).unwrap();
+        assert!(
+            said.contains("on workspace 4, at a page") && !said.contains("somebody"),
+            "{said}"
+        );
+    }
+
     #[test]
     fn a_started_app_arrives_in_a_new_window_or_one_it_had() {
         let address = |s: &str| s.parse::<Address>().unwrap();
@@ -7920,15 +8360,15 @@ mod tests {
         let timeout = Duration::from_secs(30);
         assert_eq!(
             not_started("kitty", false, false, timeout),
-            "launched kitty, but its window didn't open within 30s"
+            "not done: kitty was started, but its window didn't open within 30s"
         );
         assert_eq!(
             not_started("firefox", false, true, timeout),
-            "launched firefox, but no window of it opened or changed its title within 30s"
+            "not done: firefox was started, but no window of it opened or changed its title within 30s"
         );
         assert_eq!(
             not_started("kitty", true, false, timeout),
-            "launched kitty, but its window opened but didn't get focus within 30s"
+            "not done: kitty was started, but its window opened but didn't get focus within 30s"
         );
     }
 }

@@ -1558,7 +1558,12 @@ impl Voice {
         let language = self.language(&self.inner());
         // "Stop" that ended what was being said by the key alone is no request either.
         let over_speech = self.inner().over_speech == Some(utterance);
-        if words::is_stop(&text, &language) && (self.stop(|_, _| true) || over_speech) {
+        if words::is_stop(&text, &language) {
+            // Where nothing runs, or no longer: a request it is never.
+            if !self.stop(|_, _| true) && !over_speech {
+                let nothing = "Nothing is running that could be stopped";
+                (self.tell)(Event::Missed(Problem::new("nothing-runs", nothing)));
+            }
             return;
         }
         let waits = |(_, approvals): &(_, Approvals)| approvals.any_waits();
@@ -2327,17 +2332,29 @@ mod tests {
             let _ = tell.send(event);
         });
         voice.inner().locked = Some(false);
-        // Nothing runs: a request like any other.
+        // Nothing runs: no request all the same, and the person is told.
+        let nothing_runs = || {
+            let told: Vec<Event> = told.try_iter().collect();
+            matches!(&told[..], [Event::Missed(why)] if why.code == "nothing-runs")
+        };
         voice.said(1, "Stop.".into());
-        assert!(matches!(
-            told.try_recv(),
-            Ok(Event::Heard { utterance: 1, .. })
-        ));
-        voice.heard(Effect::Transcript("Stop.".into()));
-        assert_eq!(voice.take_heard(1).unwrap().0, "Stop.");
+        assert!(nothing_runs() && voice.take_heard(1).is_none());
+        voice.said(1, "Open Firefox.".into());
+        voice.heard(Effect::Transcript("Open Firefox.".into()));
+        assert_eq!(voice.take_heard(1).unwrap().0, "Open Firefox.");
         assert!(voice.shown().transcript.is_empty());
         assert!(voice.take_heard(1).is_none());
         let _ = told.try_iter().count();
+        // Said four times while a request takes its time to end, and once more just after it has.
+        chats.begin(6, Some("a"), (1, "1"), "open the settings");
+        for utterance in 20..24 {
+            voice.said(utterance, "Stop.".into());
+            assert!(chats.stopping(6) && voice.take_heard(utterance).is_none());
+        }
+        assert!(told.try_iter().next().is_none());
+        chats.finish(6, &Err(crate::chats::Stopped::by_person()));
+        voice.said(24, "Stop!".into());
+        assert!(nothing_runs() && voice.take_heard(24).is_none());
 
         chats.begin(7, Some("a"), (1, "1"), "tidy up");
         chats.begin(8, Some("b"), (2, "2"), "write a letter");

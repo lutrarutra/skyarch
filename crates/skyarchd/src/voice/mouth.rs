@@ -919,12 +919,12 @@ mod tests {
         room.voice.heard(Effect::Began(5));
         room.voice.said(5, "Stop.".into());
         assert!(room.voice.take_heard(5).is_none());
-        // Nothing was said over: it is one.
+        // Nor where nothing was said over.
         room.words();
         room.voice.talk(Input::Down(Duration::ZERO));
         room.voice.heard(Effect::Began(6));
         room.voice.said(6, "Stop.".into());
-        assert!(room.voice.take_heard(6).is_some());
+        assert!(room.voice.take_heard(6).is_none());
     }
 
     /// With a voice and a speech model in the folder `SKYARCH_SPEECH_TEST/speech`, a microphone that hears

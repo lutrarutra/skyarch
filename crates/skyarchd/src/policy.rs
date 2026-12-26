@@ -23,7 +23,7 @@ use std::time::Duration;
 
 use serde::Deserialize;
 use serde_json::{Value, json};
-use skyarch_a11y::{A11y, Info, PASSWORD, States};
+use skyarch_a11y::{A11y, Info, Node, PASSWORD, States};
 use skyarch_apps::Apps;
 use skyarch_hypr::{Layer, Under, Window};
 use skyarch_tools::{Action, MouseButton, Point};
@@ -37,6 +37,7 @@ use crate::controls::{
 };
 use crate::desktop::{Desktop, is_card};
 use crate::kitty::{Asks, Ends, Kitty, closing_ends};
+use crate::own::SETTINGS_CLASS;
 use crate::settled::has_invisible;
 
 /// The floor, built in.
@@ -203,6 +204,9 @@ pub struct Facts {
     /// Whether the request opened the window by launching its application, and has done nothing in it
     /// or since that may have changed it.
     pub fresh: bool,
+    /// Whether it only looks around in skyarch's settings: goes to a page, unfolds a row, opens a menu without choosing
+    /// in it, searches or scrolls ([`leads_on`]).
+    pub looks_around: bool,
     /// Whether a skill's tool may change things: one not declared `read_only`.
     pub changes: bool,
     /// Whether a command, or an app's, uses skyarch's own controls.
@@ -367,6 +371,9 @@ struct RuleData {
     /// Only in a window the request has just launched ([`Facts::fresh`]), or not there.
     #[serde(default)]
     fresh: Option<bool>,
+    /// Only for what looks around in skyarch's settings ([`Facts::looks_around`]), or for all else.
+    #[serde(default)]
+    looks_around: Option<bool>,
     #[serde(default)]
     target: Option<TargetKind>,
     #[serde(default)]
@@ -431,6 +438,7 @@ struct Rule {
     invisible_characters: Option<bool>,
     after_escape: Option<bool>,
     fresh: Option<bool>,
+    looks_around: Option<bool>,
     target: Option<TargetKind>,
     settings: Vec<String>,
     changes: Option<bool>,
@@ -621,6 +629,7 @@ impl Rule {
             && self.quiet.is_none_or(|q| q == facts.quiet)
             && self.after_escape.is_none_or(|e| e == facts.after_escape)
             && self.fresh.is_none_or(|f| f == facts.fresh)
+            && (self.looks_around).is_none_or(|l| l == facts.looks_around)
             && match self.target {
                 None => true,
                 Some(TargetKind::Shell) => facts.shell,
@@ -838,6 +847,7 @@ impl Policy {
                     invisible_characters: r.invisible_characters,
                     after_escape: r.after_escape,
                     fresh: r.fresh,
+                    looks_around: r.looks_around,
                     quiet: r.quiet,
                     target: r.target,
                     settings: r.settings,
@@ -1032,7 +1042,8 @@ fn facts_of(sources: &Sources<'_>, action: &Action, control: Option<&Control>) -
                         ..Facts::default()
                     };
                     app_facts(sources, window, &mut facts);
-                    in_window(&mut facts, window, false, *at, Some(control), || None);
+                    let no = |_: &Control| false;
+                    in_window(&mut facts, window, false, *at, Some(control), no, || None);
                     facts
                 }
                 None => pointed(sources, name, Some(*at), control),
@@ -1050,6 +1061,8 @@ fn facts_of(sources: &Sources<'_>, action: &Action, control: Option<&Control>) -
         Action::Type { text } => {
             let mut facts = focused(sources, name);
             facts.uses_control();
+            facts.looks_around &=
+                facts.role.as_deref() == Some(SEARCH) && !text.contains(|c: char| c.is_control());
             facts.typed = Some(text.clone());
             // A newline in a field of one line is Enter there, and is judged as that too.
             let enter = (text.contains('\n') && facts.takes == Takes::OneLine).then(|| Facts {
@@ -1067,6 +1080,9 @@ fn facts_of(sources: &Sources<'_>, action: &Action, control: Option<&Control>) -
                 None => focused(sources, name),
             };
             facts.keys = combos.iter().filter_map(|c| c.parse().ok()).collect();
+            facts.looks_around = facts.class.as_deref() == Some(SETTINGS_CLASS)
+                && facts.keys.len() == combos.len()
+                && keys_lead_on(facts.role.as_deref(), facts.looks_around, &facts.keys);
             // A control's name is what a key does only when the key activates it.
             let activates = ["enter", "space"]
                 .map(|k| k.parse::<KeyCombo>().expect("named keys"))
@@ -1316,7 +1332,8 @@ fn pointed(
         Under::Window(window) => {
             app_facts(sources, window, &mut facts);
             let own = sources.desktop.own().holds(window);
-            in_window(&mut facts, window, own, at, control, || {
+            let leads = |c: &Control| sources.bus.is_some_and(|bus| leads_on(bus, &c.node));
+            in_window(&mut facts, window, own, at, control, leads, || {
                 sources
                     .bus
                     .and_then(|bus| controls::read(bus, hyprland, window))
@@ -1335,6 +1352,7 @@ fn in_window(
     own: bool,
     at: Point,
     control: Option<&Control>,
+    leads_on: impl Fn(&Control) -> bool,
     read: impl FnOnce() -> Option<Controls>,
 ) {
     if own {
@@ -1345,13 +1363,20 @@ fn in_window(
     let read = if control.is_some() { None } else { read() };
     let list = read.as_ref().map_or(&[][..], |c| c.list.as_slice());
     let control = control.or_else(|| control_at(list, at, 0));
-    facts.nearby = list
+    let near: Vec<&Control> = list
         .iter()
         .filter(|c| match c.has_place() {
             true => within(c, at, NEAR),
             false => c.has_rough_place() && within(c, at, NEAR + ROUGHLY),
         })
         .filter(|c| control.is_none_or(|picked| picked.node != c.node))
+        .collect();
+    // Also whatever the pointer may meet there instead.
+    facts.looks_around = window.class == SETTINGS_CLASS
+        && matches!(facts.action, "click" | "activate")
+        && control.is_some_and(|c| leads_on(c) && near.iter().all(|c| leads_on(c)));
+    facts.nearby = near
+        .into_iter()
         .map(|c| c.name.clone())
         .filter(|name| !name.trim().is_empty())
         .collect();
@@ -1499,6 +1524,7 @@ fn focused(sources: &Sources<'_>, action: &'static str) -> Facts {
     facts.field = Field::Known;
     facts.takes = Takes::of(&info);
     facts.role = Some(info.role.clone());
+    facts.looks_around = window.class == SETTINGS_CLASS && leads_on(bus, &info.node);
     facts.name = Some(info.name.clone());
     let editable = info.states.has(States::EDITABLE);
     facts.nameless = nameless(&info.role, &info.name, editable, &facts.target);
@@ -1510,6 +1536,58 @@ fn focused(sources: &Sources<'_>, action: &'static str) -> Facts {
         facts.nameless = facts.nameless.map(|target| unconfirmed(&target));
     }
     facts
+}
+
+/// The role of a search, whose text only says what is shown.
+const SEARCH: &str = "search box";
+
+/// Whether using the control `node` of skyarch's settings only shows something else there: a page's entry in the
+/// sidebar or a tab, a list to choose from as it opens, a row that unfolds, the search. By its role and what it says of
+/// itself, never by its name. What is chosen in a list or a menu is another control, and changes something.
+fn leads_on(bus: &A11y, node: &Node) -> bool {
+    let Ok(info) = bus.info(node, 0) else {
+        return false;
+    };
+    // GTK's own drop-down has the button that opens it in it.
+    let in_choice = || {
+        let above = bus.parent(node).ok().flatten();
+        above.is_some_and(|above| bus.info(&above, 0).is_ok_and(|info| info.role == CHOICE))
+    };
+    leads(&info.role, info.states, in_choice)
+}
+
+/// The role of a list to choose from.
+const CHOICE: &str = "combo box";
+
+fn leads(role: &str, states: States, in_choice: impl FnOnce() -> bool) -> bool {
+    match role {
+        "tab" | "page tab" | SEARCH | CHOICE => true,
+        "button" | "push button" | "toggle button" => {
+            states.has(States::EXPANDABLE) || states.has(States::HAS_POPUP) || in_choice()
+        }
+        _ => false,
+    }
+}
+
+/// Whether `keys` only look around there, pressed in a control of this `role` that [`leads_on`] or doesn't. After
+/// one that moves the focus the next may do anything, and in a slider or a list the arrows choose.
+fn keys_lead_on(role: Option<&str>, leads_on: bool, keys: &[KeyCombo]) -> bool {
+    let all = |names: &[&str]| {
+        let listed: Vec<KeyCombo> = names.iter().filter_map(|n| n.parse().ok()).collect();
+        !keys.is_empty() && keys.iter().all(|key| listed.contains(key))
+    };
+    if all(&["tab", "shift+tab", "escape"]) {
+        return true;
+    }
+    match role {
+        Some("tab" | "page tab") if keys.len() == 1 => all(&[
+            "enter", "space", "up", "down", "left", "right", "home", "end", "pageup", "pagedown",
+        ]),
+        Some("tab" | "page tab" | "generic" | "panel") => all(&["pageup", "pagedown"]),
+        Some(SEARCH) => all(&["pageup", "pagedown", "backspace", "delete"]),
+        Some(_) if leads_on && keys.len() == 1 => all(&["enter", "space"]),
+        _ => false,
+    }
 }
 
 fn described(info: &Info, class: &str) -> String {
@@ -1763,9 +1841,15 @@ mod tests {
         };
         for control in [None, Some(&answer)] {
             let mut facts = unread();
-            in_window(&mut facts, &window, true, at, control, || {
-                panic!("a chat is read")
-            });
+            in_window(
+                &mut facts,
+                &window,
+                true,
+                at,
+                control,
+                |_| false,
+                || panic!("a chat is read"),
+            );
             assert!(!format!("{facts:?}").contains("test"));
             let verdict = Policy::floor().judge(&[facts]);
             assert_eq!(verdict.tier, Tier::Refuse);
@@ -1773,7 +1857,15 @@ mod tests {
         }
         // Any other window is read.
         let mut facts = unread();
-        in_window(&mut facts, &window, false, at, Some(&answer), || None);
+        in_window(
+            &mut facts,
+            &window,
+            false,
+            at,
+            Some(&answer),
+            |_| false,
+            || None,
+        );
         assert!(facts.target.contains("came back positive"));
     }
 
@@ -1903,18 +1995,26 @@ mod tests {
                 unknown: true,
                 ..Facts::default()
             };
-            in_window(&mut facts, &window, false, at, None, || {
-                Some(Controls {
-                    list,
-                    text: Vec::new(),
-                    more_text: false,
-                    nodes: 4,
-                    took: std::time::Duration::ZERO,
-                    to_type: None,
-                    truncated: false,
-                    walked: Vec::new(),
-                })
-            });
+            in_window(
+                &mut facts,
+                &window,
+                false,
+                at,
+                None,
+                |_| false,
+                || {
+                    Some(Controls {
+                        list,
+                        text: Vec::new(),
+                        more_text: false,
+                        nodes: 4,
+                        took: std::time::Duration::ZERO,
+                        to_type: None,
+                        truncated: false,
+                        walked: Vec::new(),
+                    })
+                },
+            );
             facts
         };
         let rough = judged(true, "Wallpaper");
@@ -2206,6 +2306,101 @@ mod tests {
             "Close",
         );
         assert_eq!(tier(facts), Tier::Physical);
+    }
+
+    #[test]
+    fn looking_around_in_skyarchs_settings_asks_for_nothing() {
+        let bits = |bits: &[u32]| States(bits.iter().map(|bit| 1 << bit).sum());
+        let (plain, opens) = (bits(&[]), bits(&[States::EXPANDABLE]));
+        let menu = bits(&[States::HAS_POPUP]);
+        for (role, states, looks) in [
+            ("tab", plain, true),
+            ("page tab", plain, true),
+            (SEARCH, plain, true),
+            (CHOICE, opens, true),
+            ("button", opens, true),
+            ("toggle button", menu, true),
+            // What changes something, whatever it is called; and a field that only has a menu of its own.
+            ("button", plain, false),
+            ("toggle button", plain, false),
+            ("switch", plain, false),
+            ("radio", plain, false),
+            ("slider", plain, false),
+            ("list item", plain, false),
+            ("menu item", menu, false),
+            ("text box", menu, false),
+        ] {
+            assert_eq!(leads(role, states, || false), looks, "{role}");
+        }
+        assert!(leads("toggle button", plain, || true));
+
+        let keys =
+            |keys: &[&str]| -> Vec<KeyCombo> { keys.iter().map(|k| k.parse().unwrap()).collect() };
+        for (role, leads_on, pressed, looks) in [
+            (None, false, &["tab"][..], true),
+            (Some("switch"), false, &["tab", "shift+tab"], true),
+            (Some("tab"), true, &["down"], true),
+            (Some("tab"), true, &["enter"], true),
+            // It is another control by then.
+            (Some("tab"), true, &["tab", "enter"], false),
+            (Some("button"), true, &["enter"], true),
+            (Some("button"), false, &["enter"], false),
+            (Some("button"), false, &["space"], false),
+            (Some("slider"), false, &["pagedown"], false),
+            (Some("list item"), false, &["down"], false),
+            (Some(CHOICE), true, &["down"], false),
+            (Some("generic"), false, &["pagedown", "pagedown"], true),
+            (Some(SEARCH), true, &["enter"], false),
+            (None, false, &["enter"], false),
+        ] {
+            let does = keys_lead_on(role, leads_on, &keys(pressed));
+            assert_eq!(does, looks, "{pressed:?} in {role:?}");
+        }
+
+        // Only in skyarch's own, and nothing else is let through by it.
+        let facts = |class: &str, looks_around| Facts {
+            looks_around,
+            action: "activate",
+            ..click(class, &["Settings"], "tab", "Agents")
+        };
+        assert_eq!(tier(facts(SETTINGS_CLASS, true)), Tier::None);
+        assert_eq!(tier(facts(SETTINGS_CLASS, false)), Tier::Physical);
+        let at = |class: &str, looks: bool| {
+            let mut facts = Facts {
+                action: "click",
+                ..Facts::default()
+            };
+            let window: Window = serde_json::from_value(json!({
+                "address": "0x1", "mapped": true, "hidden": false, "at": [0, 0],
+                "size": [900, 600], "workspace": { "id": 1, "name": "1" }, "floating": false,
+                "monitor": 0, "class": class, "title": "Settings",
+                "initialClass": "", "initialTitle": "", "pid": 5, "xwayland": false,
+                "fullscreen": 0, "focusHistoryID": 0,
+            }))
+            .unwrap();
+            let info = Info {
+                node: skyarch_a11y::Node::new(":1.7", "/org/a11y/atspi/accessible/1").unwrap(),
+                role: "tab".into(),
+                name: "Agents".into(),
+                states: States(0),
+                extents: None,
+                depth: 1,
+            };
+            let tab = Control::of(&info, [0, 0, 100, 30]);
+            let place = Point { x: 10, y: 10 };
+            in_window(
+                &mut facts,
+                &window,
+                false,
+                place,
+                Some(&tab),
+                |_| looks,
+                || None,
+            );
+            facts.looks_around
+        };
+        assert!(at(SETTINGS_CLASS, true) && !at(SETTINGS_CLASS, false));
+        assert!(!at("org.gnome.Settings", true));
     }
 
     /// By its class alone: the category comes from a desktop entry, which may not be found.

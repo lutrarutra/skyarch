@@ -763,7 +763,8 @@ its actor. From there on nothing knows it was spoken: the same policy, approvals
 **In a chat whose agent works** it is a message for that agent, as typed text is ("Messages while an agent works"): `AskIn` hands it
 to the same `Messages1`, with the same limits, Edit and Remove, and "Not sent" after a stop. Only the session's own shell steers so; from
 one started by hand it is the next request. Once the agent has read it, the request counts as spoken (`Voice::goes_on`): "stop" is
-listened for, for ten minutes from then, and the answer is read aloud if answers to spoken requests are. "Stop" and its like, said with the key, are never sent, and
+listened for, for ten minutes from then, and the answer is read aloud if answers to spoken requests are. "Stop" and its like, said with the key, are never sent, also
+where nothing runs any more (the shell then says that nothing is running), and
 what waits in the chats they stop is "Not sent".
 
 **What is attached to the field** goes with what is said, if the person sees that field then: the card or a pinned
@@ -1983,6 +1984,20 @@ again: it may be right where it is.
 A click with the pointer after which an item of a list, tree or table is selected says so: in a file dialog that this
 only selects a folder or file and Enter opens it, elsewhere to press Enter if it didn't open. A file dialog is one that
 says so, or a dialog that lists one of the user's own folders.
+**An application that runs already** may open no second window when it is launched. One whose desktop entry has
+`SingleMainWindow=true` says so (skyarch's Settings does), and comes up within a second. Of another the daemon
+notices that a window it had asks for the focus or takes it, and waits 1.5 s more for a new one; if nothing
+at all is seen of it, 5 s. Then the launch has succeeded with the window that is there: the one that answered, else the
+request's own, else one on its workspace, else the one used last. It is gone to as `switch` does, with the same
+refusals, and the result says that it was open already, and where. The rest of the reply is only carried out if the
+request had that window before; otherwise the model looks first. Only an application that has no window is waited for
+as long as 30 s.
+A `launch`, `open`, `switch`, `close`, `workspace` or `arrange` that couldn't be done goes back to the model with the reason, and counts as a
+repeat if it is sent again unchanged.
+The settings at a page that only the person changes ("Agents" and others) aren't in the list of windows,
+but the model is told that they are open there, and that it can't use that page: it took them for closed
+before, and launched them again.
+
 An application the agent launches or opens during a request starts without taking focus
 (`no_initial_focus`, on the workspace of the agent's window), and becomes the agent's window when it
 maps; outside a request a launch focuses its window as usual. What a reply does after `launch` or `switch` is for that
@@ -2549,7 +2564,12 @@ conversation goes on from there, for Antigravity in a new process; only when the
 (Antigravity hasn't).
 
 An action already begun ends too. A stop is looked for right before every action, also one that
-needed no card, and again between the characters of a text and the keys of a list; a skill's tool is
+needed no card, and again between the characters of a text and the keys of a list, and at least every
+50 ms while a step waits: for a window, a menu, a page, the clipboard, a picture that stands still (`stops.rs` knows whose
+wait it is). Nothing more is done on the screen then, and the request ends as stopped, whatever the step came to. A window that opens
+after that stays, untouched. Not cut short are one question to an application (half a second at most)
+and to the settings (2 s), and the end of a harness's turn. Until the request has ended its chat says
+"Stopping…", whichever way it was stopped. A skill's tool is
 killed with its process group (a program that left the group isn't). What was typed until then stays,
 and the audit log says "partway". A call that its harness gave up waiting for ends the same way.
 
@@ -4094,7 +4114,7 @@ are taken from two programs only, as the answers to cards are: the shell that th
 settings beside the daemon, known by their program (person.rs says what that doesn't stop). And no agent sees or operates the pages: while one of them or a
 dialog of theirs is in front, the settings window's title begins with "Settings: ", and the daemon
 treats such a window as the shell's own (crates/skyarchd/src/own.rs). The other pages of Settings an agent can
-operate, with approval, as before.
+operate: it looks around there freely, and changes something with approval.
 
 The list itself, `models.json`, is a file that an editor can write. So it is one of the files that are looked at while
 an agent works (crates/skyarchd/src/startup.rs), and Codex's `config.toml` is another. The daemon knows its own saves
@@ -4695,7 +4715,7 @@ The floor, in short:
 - **Tier 2:** typing into a password field; text and keys whose field can't be told, when the window
   has a password field or couldn't be read completely; in a terminal emulator, a typed newline and
   every key but those that only edit the line or move in it, since it can run a command (a terminal
-  counts as known, whatever its tree tells); any input to an application in the Settings category;
+  counts as known, whatever its tree tells); any input to an application in the Settings category, except what only looks around in skyarch's own;
   controls named for deleting, buying or paying, and granting permissions; Delete in a file manager;
   installing, removing and upgrading software; saving a skill.
 - **Tier 1:** controls named for sending, submitting, uploading, signing in, agreeing, confirming and
@@ -4729,6 +4749,7 @@ What became of each rule of the floor on 24 December 2026:
 | Typing into a password field, or one that may be | 2 | kept |
 | A terminal: Enter, keys that may run something, a middle click, closing it, a prompt that may be a password's | 2 or refused | kept |
 | Settings apps; what skyarch records | 2 | kept |
+| Looking around in skyarch's own settings: going to a page, unfolding a row, opening a list or menu without choosing, searching, scrolling | 2 | none. By the control's role and what it says of itself (that it unfolds or opens something), never by its name; a click by position only where nothing else is near |
 | Wi-Fi and Bluetooth | 1 | kept |
 | Deleting, and Delete in a file manager; buying and paying; granting a permission | 2 | kept, and they count in the words about an "OK" too |
 | Sending, submitting, posting, sharing, commenting, uploading, attaching | 1 | kept, the same |

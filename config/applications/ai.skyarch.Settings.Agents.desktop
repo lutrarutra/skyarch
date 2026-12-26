@@ -8,3 +8,4 @@ Categories=Settings;
 Keywords=agents;models;agent;model;sign in;usage;effort;claude;codex;pi;opencode;antigravity;google;
 NoDisplay=true
 StartupWMClass=ai.skyarch.Settings
+SingleMainWindow=true

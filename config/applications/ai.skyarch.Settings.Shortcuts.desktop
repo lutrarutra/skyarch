@@ -8,3 +8,4 @@ Categories=Settings;
 Keywords=shortcuts;shortcut;hotkey;keybinding;keys;keyboard;combination;super;screenshot;
 NoDisplay=true
 StartupWMClass=ai.skyarch.Settings
+SingleMainWindow=true

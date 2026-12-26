@@ -8,3 +8,4 @@ Categories=Settings;
 Keywords=date;time;clock;time zone;timezone;language;locale;region;formats;
 NoDisplay=true
 StartupWMClass=ai.skyarch.Settings
+SingleMainWindow=true

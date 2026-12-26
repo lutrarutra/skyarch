@@ -8,3 +8,4 @@ Categories=Settings;
 Keywords=icons;icon;icon set;icon theme;app icons;glass;logo;symbols;dark;light;
 NoDisplay=true
 StartupWMClass=ai.skyarch.Settings
+SingleMainWindow=true

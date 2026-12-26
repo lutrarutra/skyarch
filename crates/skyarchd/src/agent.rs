@@ -45,8 +45,8 @@ use crate::context::apps::DEFAULT_KINDS;
 use crate::context::{self, Context, Line, Prepared, World};
 use crate::controls::{self, Choice, Control, Controls, Goes, KeyFocus, Landed, NotUsed, Watch};
 use crate::desktop::{
-    self, Busy, Desktop, Front, Judged, MENU_SHUT, NO_WINDOW, Observation, OtherWindow, Prompts,
-    VIEW_STAYS, workspace_said,
+    self, Busy, Desktop, Front, Judged, MENU_SHUT, NO_WINDOW, NOT_OPENED, Observation, OtherWindow,
+    Prompts, THERE_NOTE, VIEW_STAYS, workspace_said,
 };
 use crate::develop;
 use crate::insert::{self, Failed, Over};
@@ -70,6 +70,7 @@ use crate::settings::Settings;
 use crate::settled;
 use crate::software::{self, Can, Store};
 use crate::startup;
+use crate::stops;
 use crate::vendor;
 use skyarch_model::{File, PDF};
 
@@ -134,8 +135,8 @@ already know what follows (click a text field, type, press enter). type writes t
 (into a field of one line, in place of what it holds); \
 its text has no tab, so for the next field, press tab with key and type again, as steps of \
 their own; key presses one key or combination, such as enter or ctrl+l; open opens a web address in the default browser, \
-quicker than typing it into one; launch starts an app; switch goes to another window of the list, \
-by its number, as it is (launch would open a new one). Set finishes_goal \
+quicker than typing it into one; launch starts an app, or goes to the window of one that has only one; switch goes to another window of the list, \
+by its number, as it is (launch may open a new one). Set finishes_goal \
 to true when the steps reach the goal on their own. Reply with the single step done if the goal is \
 already reached. Each action says its effect, what it itself causes: send (sends, posts, submits \
 or shares), move (saves, moves or renames files), delete (removes anything), pay (buys, orders or \
@@ -745,8 +746,9 @@ fn carry(
     }
     // A window that is still open, or a key that did nothing of what it does on the keyboard, isn't
     // what was asked for, also as the last thing.
-    let typed = matches!(action, Action::Type { .. });
-    if let Some((note, true)) = noted(&result).filter(|_| cant.is_none() && (more || !typed)) {
+    // An app that was open already is what was asked for.
+    let enough = matches!(action, Action::Type { .. } | Action::Launch { .. });
+    if let Some((note, true)) = noted(&result).filter(|_| cant.is_none() && (more || !enough)) {
         cant = Some(note.to_owned());
     }
     // A key or click may move focus, which applications do in their own time: keys sent before it
@@ -1025,7 +1027,13 @@ fn said(action: &Action, result: &Value) -> String {
             format!("Dragged from {}, {} to {}, {}", from.x, from.y, to.x, to.y)
         }
         Action::Activate { control, .. } => used_said(control),
-        Action::Launch { query, .. } => format!("Started {}", name.unwrap_or(query)),
+        Action::Launch { query, .. } => {
+            let name = name.unwrap_or(query);
+            match result["there"] == true {
+                true => format!("Went to {name}, which was open already"),
+                false => format!("Started {name}"),
+            }
+        }
         Action::Focus { window } => match (result["class"].as_str(), title) {
             (Some(class), Some(title)) => format!("Went to {class} “{title}”"),
             _ => format!("Went to the window {window}"),
@@ -2932,11 +2940,10 @@ fn not_there(goal: &Goal<'_>, steps: &[Value], room: bool, told: &mut bool) -> O
         if path.parent().is_some_and(downloads) {
             return None;
         }
-        if Instant::now() >= until {
+        if !stops::pause_before(until, Duration::from_millis(50)) {
             *told = true;
             return Some(missing(&path));
         }
-        thread::sleep(Duration::from_millis(50));
     }
     None
 }
@@ -3234,11 +3241,10 @@ fn typed(agent: &Agent, desktop: &Desktop, text: &str) -> Check {
             Ok(_) => {}
             Err(_) => return Check::Unchecked("the text field doesn't give its text"),
         }
-        if Instant::now() >= deadline {
+        if !stops::pause_before(deadline, Duration::from_millis(20)) {
             // Not the field's text: it may be something the user wrote.
             return Check::Failed(format!("the typed text is not in {what}"));
         }
-        std::thread::sleep(Duration::from_millis(20));
     }
 }
 
@@ -3433,7 +3439,7 @@ fn picked_none(
         && let Some(left) = controls::CLICK_WAIT.checked_sub(ago)
     {
         desktop.go_on(false)?;
-        thread::sleep(left);
+        stops::pause(left);
         access.focus.read_again();
         match unpicked() {
             Some((still, _)) => field = still,
@@ -5371,6 +5377,9 @@ fn windows_told(observation: &Observation) -> String {
             w.class, w.title
         );
     }
+    if let Some(settings) = &observation.settings {
+        text += &format!("{settings}.\n");
+    }
     text
 }
 
@@ -5392,7 +5401,20 @@ pub(crate) fn changes_agreed(
     );
     let wait = startup::acts(&hyprland, starts);
     if !wait.is_zero() {
-        held.away(|| thread::sleep(wait));
+        let asked = held.desktop.serving();
+        let chats = held.agent.running().clone();
+        let over = || {
+            let stopping = asked.is_some_and(|asked| chats.stopping(asked));
+            Stopped::over(stopping, gave_up.load(Ordering::SeqCst), false)
+        };
+        let until = Instant::now() + wait;
+        // Away from the seat, nothing says whose wait it is.
+        held.away(|| {
+            while Instant::now() < until && over().is_ok() {
+                thread::sleep(stops::LOOK.min(until.saturating_duration_since(Instant::now())));
+            }
+        });
+        over()?;
     }
     loop {
         let (changes, entries) = (startup::came(hyprland.pid()), held.desktop.new_entries());
@@ -6103,6 +6125,11 @@ pub(crate) fn act(
                     Stopped::changed("the window worked in changed", e.to_string())
                 } else if let Some(e) = e.downcast_ref::<qt::Elsewhere>() {
                     elsewhere(e)
+                } else if goes_somewhere(action) && !e.is::<Stopped>() {
+                    // The model may take another way.
+                    let why = e.to_string();
+                    let why = why.strip_prefix("not done: ").unwrap_or(&why);
+                    Stopped::changed(NOT_THERE, format!("not done: {why}"))
                 } else {
                     e.into()
                 }
@@ -6533,7 +6560,9 @@ fn stayed_shut(
             }
             true => _ = since.get_or_insert_with(Instant::now),
         }
-        thread::sleep(Duration::from_millis(25));
+        if !stops::pause(Duration::from_millis(25)) {
+            return None;
+        }
     }
     let windows = desktop.hyprland().windows().ok()?;
     let window = windows.iter().find(|w| w.address == address)?;
@@ -7221,10 +7250,9 @@ fn look_for_loose(desktop: &Desktop, agent: &mut Agent, address: Address) -> boo
             agent.menus.seen(desktop.serving(), address);
             return true;
         }
-        if Instant::now() >= until {
+        if !stops::pause_before(until, Duration::from_millis(25)) {
             break;
         }
-        thread::sleep(Duration::from_millis(25));
     }
     false
 }
@@ -7575,7 +7603,7 @@ impl InQt {
             return Ok(None);
         }
         if now == Stands::Beside && !self.plain {
-            thread::sleep(QT_ACTIVATES);
+            stops::pause(QT_ACTIVATES);
             now = stands();
         }
         let taker = match now {
@@ -7595,7 +7623,7 @@ impl InQt {
             let menu = self.menu(access);
             let another = menu.map(|menu| menu.map(|menu| self.of_another(&menu, stands)));
             let (by, may_pass) = in_the_way(another, stands)?;
-            if !may_pass || Instant::now() >= until {
+            if !may_pass || Instant::now() >= until || stops::stopped() {
                 return Some(by);
             }
             thread::sleep(Duration::from_millis(50));
@@ -7840,12 +7868,42 @@ fn takes_no_keys(why: &Stopped) -> bool {
     matches!(why.logged, Some(ANOTHER_IN_FRONT | MENU_OPEN))
 }
 
+/// Whether `action` only goes to a window, brings one up or puts it in its place: where that can't be done nothing is
+/// lost, and the model is told why.
+fn goes_somewhere(action: &Action) -> bool {
+    matches!(
+        action,
+        Action::Launch { .. }
+            | Action::Open { .. }
+            | Action::Focus { .. }
+            | Action::Close { .. }
+            | Action::Workspace { .. }
+            | Action::Arrange(_)
+    )
+}
+
+/// Whether `action` is done on the desktop alone, where all that it waits for ends with a stop.
+pub(crate) fn waits_for_desktop(action: &Action) -> bool {
+    on_screen(action) && !matches!(action, Action::Run { .. } | Action::Develop { .. })
+}
+
+/// What the audit log says where one of those failed.
+const NOT_THERE: &str = "it couldn't be done";
+
 /// Whether looking again wouldn't change what stopped an action, or hasn't: the same reply again is a repeat.
 fn stays_so(why: &Stopped) -> bool {
     takes_no_keys(why)
         || matches!(
             why.logged,
-            Some(BESIDE_AGAIN | FOCUS_MOVED | NO_FIELD | NOT_CHOSEN | NOT_SHOWN)
+            Some(
+                BESIDE_AGAIN
+                    | FOCUS_MOVED
+                    | NO_FIELD
+                    | NOT_CHOSEN
+                    | NOT_SHOWN
+                    | NOT_THERE
+                    | NOT_OPENED
+            )
         )
 }
 
@@ -8440,6 +8498,9 @@ fn opened_apart(window: &str) -> String {
 /// that did something else than it does on the keyboard, before it says the goal is reached.
 fn noted(result: &Value) -> Option<(&str, bool)> {
     if let Some(note) = result["arranged_note"].as_str() {
+        return Some((note, true));
+    }
+    if let Some(note) = result[THERE_NOTE].as_str() {
         return Some((note, true));
     }
     if result[MENU_READ] == true {
@@ -9090,6 +9151,12 @@ fn tried(step: &Planned) -> String {
         Action::InstallScript { name, .. } => format!("tried to install {name} with a script"),
         Action::Remove { app, .. } => format!("tried to remove {app}"),
         Action::Upgrade => "tried to upgrade the system".into(),
+        Action::Launch { query, .. } => format!("tried to open {query}"),
+        Action::Open { url } => format!("tried to open {url}"),
+        Action::Focus { .. } => "tried to go to a window".into(),
+        Action::Close { .. } => "tried to close a window".into(),
+        Action::Workspace { number } => format!("tried to go to workspace {number}"),
+        Action::Arrange(_) => "tried to arrange the windows".into(),
         _ => step.said.clone(),
     }
 }
@@ -9632,6 +9699,7 @@ mod tests {
             monitor,
             windows: Vec::new(),
             elsewhere: Vec::new(),
+            settings: None,
             agent: None,
             view: None,
             clicks: true,
@@ -11322,6 +11390,39 @@ mod tests {
         };
         assert_eq!(said(&launch), "Open “files”, which no app here matches");
         assert!(said(&Action::Revert).ends_with("back to light"));
+    }
+
+    #[test]
+    fn a_launch_that_failed_goes_back_to_the_model() {
+        let launch = Action::Launch {
+            query: "Settings".into(),
+            settle: false,
+        };
+        assert!(goes_somewhere(&launch) && waits_for_desktop(&launch));
+        // What changes something may be done in part: that is for the person to see.
+        let set = Action::Set {
+            setting: "volume".into(),
+            value: "20".into(),
+        };
+        assert!(!goes_somewhere(&set));
+        let failed = Stopped::changed(NOT_THERE, "not done: no app is called that".into());
+        assert!(
+            failed.changed && stays_so(&failed),
+            "the same again is a repeat"
+        );
+        assert!(stays_so(&Stopped::changed(
+            NOT_OPENED,
+            "not done: no window".into()
+        )));
+
+        let app = json!({ "id": "ai.skyarch.Settings.desktop", "name": "Settings" });
+        let said = |there: bool| said(&launch, &json!({ "app": app, "there": there }));
+        assert_eq!(said(true), "Went to Settings, which was open already");
+        assert_eq!(said(false), "Started Settings");
+        // The rest of the reply was for a window as it opens.
+        let note = json!({ "there": true, THERE_NOTE: "It was open already" });
+        assert_eq!(noted(&note), Some(("It was open already", true)));
+        assert_eq!(noted(&json!({ "there": true })), None);
     }
 
     #[test]

@@ -10,3 +10,4 @@ Exec=skyarch-settings
 Categories=Settings;System;
 Keywords=settings;preferences;options;control panel;configuration;
 StartupWMClass=ai.skyarch.Settings
+SingleMainWindow=true

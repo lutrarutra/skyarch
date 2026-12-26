@@ -8,3 +8,4 @@ Categories=Settings;
 Keywords=appearance;theme;dark;light;accent;colour;color;text size;font;animations;bar;dock;wallpaper;background;
 NoDisplay=true
 StartupWMClass=ai.skyarch.Settings
+SingleMainWindow=true

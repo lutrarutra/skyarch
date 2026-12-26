@@ -82,6 +82,7 @@ mod software;
 mod spend;
 mod start;
 mod startup;
+mod stops;
 mod talk_key;
 mod theirs;
 mod todo;
@@ -631,7 +632,12 @@ fn answer(
     let _ending = seat.at_end(asked, |held, asked| {
         agent::close_menus(held, asked);
         held.desktop.end_request(asked);
-        startup::ask_left(held.agent.approvals().cloned(), held.desktop.hyprland());
+        let stopped = held.agent.running().stopping(asked);
+        startup::ask_left_after(
+            stopped,
+            held.agent.approvals().cloned(),
+            held.desktop.hyprland(),
+        );
     });
     let mut outcome = carry_out(
         seat, harnesses, chats, route, asked, id, peer, chat, text, attached, watch,
@@ -639,7 +645,11 @@ fn answer(
     if outcome.is_ok() {
         agent::went_through(&mut seat.take(Some(asked)), asked, text);
     }
-    startup::wait_for_saves();
+    // One that is stopped ends at once, and what it left is looked at after it.
+    match chats.stopping(asked) {
+        true => outcome = outcome.map_err(|e| e.or_by_person(true)),
+        false => startup::wait_for_saves(),
+    }
     let left = agent::left_on_lines(&seat.take(Some(asked)).desktop, chats);
     if let Some(left) = left {
         let step = serde_json::json!({ "stopped": left });
@@ -788,7 +798,15 @@ pub(crate) fn audited<'a>(
         Ok(id) => id,
         Err(e) => fatal(&format!("cannot write the audit log: {e}").into()),
     };
-    let outcome = f(held, &id);
+    let outcome = f(held, &id).map_err(|e| {
+        // What installs or runs something says itself how far it came.
+        let waits = match call {
+            Call::Act { action } => agent::waits_for_desktop(action),
+            call => matches!(call, Call::Observe),
+        };
+        let stopping = (held.desktop.serving()).filter(|_| waits);
+        e.or_by_person(stopping.is_some_and(|asked| held.agent.running().stopping(asked)))
+    });
     let ended = outcome.as_ref().map(|_| ()).map_err(Stopped::clone);
     if let Err(e) = held.audit.end(&id, ended, started.elapsed()) {
         fatal(&format!("cannot write the audit log: {e}").into());

@@ -525,7 +525,12 @@ fn request(
         let _ending = seat.at_end(asked, |held, asked| {
             agent::close_menus(held, asked);
             held.desktop.end_request(asked);
-            startup::ask_left(held.agent.approvals().cloned(), held.desktop.hyprland());
+            let stopped = held.agent.running().stopping(asked);
+            startup::ask_left_after(
+                stopped,
+                held.agent.approvals().cloned(),
+                held.desktop.hyprland(),
+            );
         });
         let mut next = Some(first);
         let mut since = Instant::now();
@@ -546,7 +551,9 @@ fn request(
         if let Some(job) = next {
             refuse(&job, STOPPED);
         }
-        startup::wait_for_saves();
+        if !chats.stopping(asked) {
+            startup::wait_for_saves();
+        }
     }
     let outcome = match chats.stopping(asked) && one.stopped() {
         true => Err(Stopped::by_person()),

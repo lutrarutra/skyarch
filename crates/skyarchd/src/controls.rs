@@ -25,6 +25,7 @@ use skyarch_wayland::KeyCombo;
 
 use crate::compared::{amounts, title, without_times};
 use crate::menus;
+use crate::stops;
 
 /// Roles that take a click even when they can't take keyboard focus (Firefox's toolbar buttons).
 const CLICKABLE: [&str; 11] = [
@@ -1023,7 +1024,7 @@ impl KeyFocus {
         }
         let pressed = *lock(&self.pressed);
         if let Some(left) = pressed.and_then(|at| KEY_LANDS.checked_sub(at.elapsed())) {
-            std::thread::sleep(left);
+            stops::pause(left);
             count = self.watch.count();
         }
         let shown = |node: &Node| {
@@ -1188,7 +1189,7 @@ impl KeyFocus {
         // What it says before the last key has done its work is of no use.
         let pressed = *lock(&self.pressed);
         if let Some(left) = pressed.and_then(|at| KEY_LANDS.checked_sub(at.elapsed())) {
-            std::thread::sleep(left);
+            stops::pause(left);
         }
         let at = Instant::now();
         let focus = self.question(window, &frame, questions, || bus.info(&frame, 0).is_ok())?;
@@ -1241,9 +1242,10 @@ impl KeyFocus {
                 break None;
             }
             asked += 1;
-            while told() == had && at.elapsed() < CLICK_WAIT {
-                std::thread::sleep(Duration::from_millis(5));
-            }
+            while told() == had
+                && at.elapsed() < CLICK_WAIT
+                && stops::pause(Duration::from_millis(5))
+            {}
             let (now, focus) = self.watch.told_by(frame);
             if now == had {
                 break None;
@@ -1389,7 +1391,7 @@ impl KeyFocus {
         let frame = frame(bus, hyprland, window)?;
         let pressed = *lock(&self.pressed);
         if let Some(left) = pressed.and_then(|at| KEY_LANDS.checked_sub(at.elapsed())) {
-            std::thread::sleep(left);
+            stops::pause(left);
         }
         self.watch.latest_in(&frame).map(|focus| focus.node)
     }
@@ -1818,7 +1820,7 @@ impl KeyFocus {
         let pressed = *lock(&self.pressed);
         let left = pressed.and_then(|at| KEY_LANDS.checked_sub(at.elapsed()));
         if let Some(left) = left.filter(|_| landed) {
-            std::thread::sleep(left);
+            stops::pause(left);
         }
         let pid = u32::try_from(window.pid).ok()?;
         let focus = self.watch.latest_for(bus, pid)?;
@@ -2063,10 +2065,9 @@ impl KeyFocus {
             if let Some(focus) = latest.filter(|f| f.at.is_some_and(|at| at >= since)) {
                 return bus.info(&focus.node, 0).ok();
             }
-            if Instant::now() >= until {
+            if !stops::pause_before(until, Duration::from_millis(20)) {
                 return None;
             }
-            std::thread::sleep(Duration::from_millis(20));
         }
     }
 
@@ -2353,7 +2354,7 @@ impl Reads for Screen<'_> {
     }
 
     fn wait(&self, time: Duration) {
-        std::thread::sleep(time);
+        stops::pause(time);
     }
 
     fn told(&self) -> Option<Instant> {
@@ -3414,7 +3415,7 @@ pub fn selects(bus: &A11y, control: &Control) -> bool {
     loop {
         match bus.info(&control.node, 0) {
             Ok(info) if info.states.has(States::SELECTED) => return true,
-            Ok(_) if Instant::now() < until => std::thread::sleep(Duration::from_millis(20)),
+            Ok(_) if stops::pause_before(until, Duration::from_millis(20)) => {}
             _ => return false,
         }
     }
@@ -3580,8 +3581,7 @@ pub fn at_point(
         (found, filling)
     };
     look_until_filled(look, || {
-        std::thread::sleep(Duration::from_millis(50));
-        Instant::now() < deadline
+        stops::pause(Duration::from_millis(50)) && Instant::now() < deadline
     })
     .map_err(|miss| miss.why)
 }
@@ -4000,7 +4000,7 @@ fn focus(bus: &A11y, node: &Node, has_keyboard: bool) -> Result<Activated, Strin
     give_focus(bus, node)?;
     let deadline = Instant::now() + FOCUS_WAIT;
     loop {
-        let late = Instant::now() >= deadline;
+        let late = Instant::now() >= deadline || stops::stopped();
         if let Ok(info) = bus.info(node, 0)
             && let has = info.states.has(States::FOCUSED)
             && (untold || has || (late && !has_keyboard && takes_focus(&info)))
@@ -4226,8 +4226,9 @@ impl<'a> Arriving<'a> {
             // Firefox tells of a selection a little after it was made. That it is gone is the only
             // sign of a text typed over the same one.
             let deadline = Instant::now() + SELECTS;
-            while held.selection.is_none() && Instant::now() < deadline {
-                std::thread::sleep(Duration::from_millis(20));
+            while held.selection.is_none()
+                && stops::pause_before(deadline, Duration::from_millis(20))
+            {
                 // One that can't be read any more shows with the first character.
                 let Some(now) = field.filled() else { break };
                 *held = now;
@@ -4310,7 +4311,7 @@ impl<'a> Arriving<'a> {
             if more && self.is_lost(expected, there) {
                 return false;
             }
-            if Instant::now() >= deadline {
+            if Instant::now() >= deadline || stops::stopped() {
                 self.short = Some(Short {
                     typed: expected,
                     there: match self.put_back {

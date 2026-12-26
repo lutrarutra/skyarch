@@ -63,7 +63,7 @@ What asks: paying, deleting, passwords, terminal commands, installing, system se
 - **Chromium's own menus** are seen about 43 pixels off, so clicks by position are refused there.
 - **What the agent opens stays behind,** with exceptions: a second window of the app that the user types in, and a question that comes more than 30 s after the
   agent's last action. A second window that the user opens by a command in a terminal can open behind.
-- **An opened link can land in a window that another chat holds,** if the browser chooses the window. The request then ends with an error.
+- **An opened link can land in a window that another chat holds,** if the browser chooses the window. The agent is told, and has to go another way.
 - **"Done" isn't checked** against what was done, except for a dialog that is still open and for installing, removing or upgrading where nothing happened.
 - **The agent's pointer** shows where it clicks, not what it types. All chats have the same arrow. The user's own screenshots show it.
 - **Workspaces:** the view follows the agent only if the request asks for that, in English. In another language "workspace 4" leaves the view where it is.

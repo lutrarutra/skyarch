@@ -8,3 +8,4 @@ Categories=Settings;
 Keywords=skill;agent;instructions;routine;commands;slash;workflow;remember;
 NoDisplay=true
 StartupWMClass=ai.skyarch.Settings
+SingleMainWindow=true

@@ -181,6 +181,8 @@ impl States {
     pub const ACTIVE: u32 = 1;
     /// A check box, toggle or menu item is checked (on).
     pub const CHECKED: u32 = 4;
+    /// It can be expanded, whether it is or not.
+    pub const EXPANDABLE: u32 = 9;
     /// A tree item, combo box or menu is expanded (open).
     pub const EXPANDED: u32 = 10;
     /// A toggle button is pressed (on).

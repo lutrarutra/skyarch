@@ -14,7 +14,6 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::thread;
 use std::time::{Duration, Instant};
 
 use skyarch_a11y::{A11y, Info, Node, PASSWORD, States};
@@ -42,6 +41,7 @@ use crate::seat::Taken;
 use crate::secrets::Secrets;
 use crate::settled::{self, Doubt};
 use crate::software::fact;
+use crate::stops;
 
 /// How long the approval's own card may take to leave the place a click goes to.
 pub(crate) const UNCOVER: Duration = Duration::from_millis(1500);
@@ -735,7 +735,7 @@ pub fn approve(
     let settle = settling(held, apps, action);
     let checked = look_after(
         held,
-        || thread::sleep(settle),
+        || _ = stops::pause(settle),
         ended,
         |held| {
             held.agent.read_focus_again();
@@ -936,7 +936,7 @@ fn look_after<S, T>(
     ended()?;
     let checked = look_twice(on, forgotten, look, || {
         ended().map_err(|e| e.why)?;
-        thread::sleep(MOMENT);
+        stops::pause(MOMENT);
         Ok(())
     });
     // Or while that was read.
@@ -992,10 +992,9 @@ pub(crate) fn uncovered(held: &mut Taken<'_>, action: &Action) -> Result<(), Str
     let points = pointed(action);
     let until = Instant::now() + UNCOVER;
     while held.desktop.on_shell(&points).map_err(|e| e.to_string())? {
-        if Instant::now() >= until {
+        if !stops::pause_before(until, Duration::from_millis(50)) {
             return Err("skyarch's own window is in front of it".into());
         }
-        thread::sleep(Duration::from_millis(50));
     }
     Ok(())
 }
@@ -1139,7 +1138,7 @@ fn read(
     });
     if !keys && let Some(typed) = windows.first().and_then(|w| held.desktop.typed_in(w)) {
         // What was typed before a click on Send is part of what is sent.
-        thread::sleep(PRESSED.saturating_sub(typed.at.elapsed()));
+        stops::pause(PRESSED.saturating_sub(typed.at.elapsed()));
     }
     // In a password field the text is for that alone.
     let running = held.agent.running().clone();
@@ -1320,7 +1319,7 @@ struct Aimed {
 fn aimed_at(held: &Taken<'_>, apps: &Apps, action: &Action, window: &Window) -> Aimed {
     let last = held.desktop.typed_in(window);
     if let Some(last) = last.filter(|t| t.text.is_none()) {
-        thread::sleep(PRESSED.saturating_sub(last.at.elapsed()));
+        stops::pause(PRESSED.saturating_sub(last.at.elapsed()));
     }
     let key = matches!(action, Action::Key { .. });
     let kitty = Kitty::for_window(window);
@@ -1395,7 +1394,7 @@ fn aimed_at(held: &Taken<'_>, apps: &Apps, action: &Action, window: &Window) -> 
         && let Some(last) = last.as_ref().filter(|t| t.text.is_some())
     {
         // It went into another field, which may have changed this one.
-        thread::sleep(PRESSED.saturating_sub(last.at.elapsed()));
+        stops::pause(PRESSED.saturating_sub(last.at.elapsed()));
     }
     // A password's text is read by nobody.
     let field = info.states.has(States::EDITABLE) && info.role != PASSWORD;
@@ -1623,6 +1622,7 @@ fn ending(screen: &str) -> String {
 mod tests {
     use super::*;
     use crate::kitty::Reader;
+    use std::thread;
 
     fn card() -> Card {
         Card {

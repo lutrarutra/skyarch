@@ -8,3 +8,4 @@ Categories=Settings;
 Keywords=models;model;local;download;hugging face;gguf;llama;qwen;offline;private;
 NoDisplay=true
 StartupWMClass=ai.skyarch.Settings
+SingleMainWindow=true

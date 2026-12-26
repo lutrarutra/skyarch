@@ -535,6 +535,25 @@ fn is_persons(window: &Window) -> bool {
     window.class == SETTINGS_CLASS && window.title.starts_with(PERSONS)
 }
 
+/// The pages that only the person uses, by their titles (skyarch-settings' `window::PAGES`).
+const PERSONS_PAGES: [&str; 6] = [
+    "Agents",
+    "API models",
+    "Local model",
+    "Skills",
+    "Custom features",
+    "Icons",
+];
+
+/// Which page of theirs `window` shows, if it is of the settings and only the person uses it now. A dialog's title may
+/// say more than a model is to know: of that, none.
+pub fn persons_page(window: &Window) -> Option<Option<&'static str>> {
+    is_persons(window).then(|| {
+        let title = window.title.strip_prefix(PERSONS)?;
+        PERSONS_PAGES.into_iter().find(|page| *page == title)
+    })
+}
+
 fn holds(shell: &HashSet<i64>, window: &Window) -> bool {
     shell.contains(&window.pid) || is_shells(window)
 }
@@ -835,6 +854,11 @@ mod tests {
         ] {
             settings.title = title.into();
             assert_eq!(is_shells(&settings), theirs, "{title}");
+            // Of these an agent is told the name, but not what a dialog is called.
+            let page = title
+                .strip_prefix(PERSONS)
+                .filter(|p| *p != "Add a service");
+            assert_eq!(persons_page(&settings), theirs.then_some(page), "{title}");
         }
         // A web page can call itself what it likes.
         settings.class = "brave-browser".into();

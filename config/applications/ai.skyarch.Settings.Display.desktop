@@ -8,3 +8,4 @@ Categories=Settings;
 Keywords=display;monitor;screen;resolution;scale;refresh;brightness;night light;arrangement;mirror;
 NoDisplay=true
 StartupWMClass=ai.skyarch.Settings
+SingleMainWindow=true

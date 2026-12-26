@@ -573,6 +573,9 @@ pub(crate) struct Globals {
     manager: ExtImageCopyCaptureManagerV1,
 }
 
+/// How often [`Session::settle`] asks whether to go on.
+const GOES_ON: Duration = Duration::from_millis(50);
+
 impl Session {
     /// The names of the outputs (`DP-1`, `Virtual-1`, ...), as the compositor names them.
     pub fn outputs(&mut self) -> Result<Vec<String>> {
@@ -878,6 +881,8 @@ impl Session {
     /// `held` is the last frame this capture delivered, if the caller kept it. Frames come only
     /// when the screen changes, so on a still screen none may come at all: then `held` is what
     /// is on screen. Without it, settling waits for a first frame.
+    ///
+    /// `go_on` is asked again and again: without it, it ends as after `timeout`.
     pub fn settle(
         &mut self,
         capture: &mut Capture,
@@ -885,14 +890,15 @@ impl Session {
         timeout: Duration,
         held: Option<Frame>,
         ignore: &mut dyn FnMut() -> Vec<Rect>,
+        go_on: &dyn Fn() -> bool,
     ) -> Result<Settled> {
         let started = Instant::now();
         let ignored = ignore();
         let end = started + timeout;
-        let held = match held {
-            Some(frame) => Some(frame),
-            None => self.next_frame(capture, Some(end))?,
-        };
+        let mut held = held;
+        while held.is_none() && Instant::now() < end && go_on() {
+            held = self.next_frame(capture, Some(end.min(Instant::now() + GOES_ON)))?;
+        }
         let Some(mut latest) = held else {
             return Err(Error::CaptureFailed(format!(
                 "{}: no frame",
@@ -912,7 +918,7 @@ impl Session {
             let now = Instant::now();
             let still_at = settling.since + quiet;
             let still = still_at <= now && !settling.uncovered(ignore, now);
-            if still || now >= end {
+            if still || now >= end || !go_on() {
                 return Ok(Settled {
                     frame: latest,
                     still,
@@ -922,7 +928,8 @@ impl Session {
             let still_at = settling.since + quiet;
             // A frame with the same pixels (the compositor rendered for another reason), or
             // none by the time the screen would count as still: either way, look again.
-            if let Some(frame) = self.next_frame(capture, Some(still_at.min(end)))?
+            let look = still_at.min(end).min(now + GOES_ON);
+            if let Some(frame) = self.next_frame(capture, Some(look))?
                 && settling.took(&frame, &latest, ignore)
             {
                 latest = frame;

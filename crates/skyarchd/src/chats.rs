@@ -120,6 +120,14 @@ impl Stopped {
         })
     }
 
+    /// What ended it, where the person is `stopping` the request: a wait that they cut short says that nothing came.
+    pub fn or_by_person(self, stopping: bool) -> Stopped {
+        match stopping && self.state == State::Failed {
+            true => Stopped::by_person().logged(Some("the person stopped it partway")),
+            false => self,
+        }
+    }
+
     /// Not done, as `why` changed, `logged` for the audit log: the model may look again.
     pub fn changed(logged: &'static str, why: String) -> Stopped {
         Stopped {
@@ -236,6 +244,9 @@ impl Chat {
     }
 }
 
+/// How far a request is that was asked to stop and hasn't ended yet, for the person.
+const STOPPING: &str = "Stopping…";
+
 /// Something to tell of each change: the list as JSON.
 pub type Tell = Box<dyn Fn(&str) + Send>;
 
@@ -318,19 +329,29 @@ impl Chats {
     }
 
     /// Has request `request` stop; false when it isn't running, nor about to. It ends once it notices
-    /// ([`Chats::stopping`]), and only then does its state change.
+    /// ([`Chats::stopping`]), and only then does its state change; until then it says that it was heard.
     pub fn stop(&self, request: u32) -> bool {
-        let mut list = self.list.lock().unwrap_or_else(|e| e.into_inner());
-        let chat = list
-            .iter_mut()
-            .find(|c| c.request == request && c.state.running());
-        match chat {
-            Some(chat) => chat.stop = true,
-            None => match self.queued().get_mut(&request) {
-                Some(stop) => *stop = true,
-                None => return false,
-            },
+        {
+            // Before anything else: whoever is told may take a moment.
+            let mut list = self.list.lock().unwrap_or_else(|e| e.into_inner());
+            let chat = list
+                .iter_mut()
+                .find(|c| c.request == request && c.state.running());
+            match chat {
+                Some(chat) => chat.stop = true,
+                None => match self.queued().get_mut(&request) {
+                    Some(stop) => *stop = true,
+                    None => return false,
+                },
+            }
         }
+        self.update(request, |chat| {
+            let runs = chat.state.running();
+            if runs {
+                chat.progress = Some(STOPPING.into());
+            }
+            runs
+        });
         true
     }
 
@@ -415,7 +436,7 @@ impl Chats {
     /// How far what request `request` waits for is; `None` once that is over.
     pub fn progress(&self, request: u32, progress: Option<String>) {
         self.update(request, |chat| {
-            if chat.progress == progress {
+            if chat.progress == progress || chat.stop {
                 return false;
             }
             chat.progress = progress;
@@ -907,6 +928,21 @@ mod tests {
         assert!(!chats.stop(3), "never asked");
         chats.finish(2, &Ok(json!({})));
         assert!(!chats.stop(2), "over");
+    }
+
+    #[test]
+    fn a_stop_shows_at_once_until_the_request_ends() {
+        let chats = Chats::default();
+        chats.begin(1, None, (1, "1"), "open the settings");
+        chats.progress(1, Some("Starting Settings".into()));
+        assert!(chats.stop(1));
+        assert_eq!(chats.snapshot()[0].progress.as_deref(), Some(STOPPING));
+        // A step that was under way ends, and says so.
+        chats.progress(1, Some("Started Settings".into()));
+        assert_eq!(chats.snapshot()[0].progress.as_deref(), Some(STOPPING));
+        // Whatever that step came to, the person stopped it.
+        let failed = Stopped::from("no window opened".to_owned());
+        assert_eq!(failed.or_by_person(chats.stopping(1)).state, State::Stopped);
     }
 
     #[test]

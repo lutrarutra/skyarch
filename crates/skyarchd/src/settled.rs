@@ -4,10 +4,11 @@
 //! typed and stays the same ([`settled`]), for a short while; when that doesn't come, the card
 //! says that it couldn't be read in full ([`told`]) rather than show a part as if it were all.
 
-use std::thread;
 use std::time::{Duration, Instant};
 
 use unicode_segmentation::UnicodeSegmentation;
+
+use crate::stops;
 
 /// How the text is read until it has settled.
 #[derive(Debug, Clone, Copy)]
@@ -75,7 +76,7 @@ pub fn settled<T>(
             Some(text) if still && holds(text) => return (now, None),
             _ => {}
         }
-        if started.elapsed() >= pace.limit {
+        if started.elapsed() >= pace.limit || !stops::pause(pace.every) {
             let doubt = match now {
                 None => Doubt::Unread,
                 Some(_) if still => Doubt::Typed,
@@ -84,7 +85,6 @@ pub fn settled<T>(
             return (now, Some(doubt));
         }
         last = now;
-        thread::sleep(pace.every);
     }
 }
 
