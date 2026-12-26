@@ -194,6 +194,8 @@ pub struct Facts {
     pub nowhere: bool,
     /// The setting a `set` changes, by its key.
     pub setting: Option<String>,
+    /// The person didn't ask for that change: the agent may have it from what it read.
+    pub unasked: bool,
     /// Whether the focus may have moved on from that control ([`KeyFocus::moved_on`]).
     pub moved_on: bool,
     /// Whether it is a window of Firefox's that isn't the active one: it never says what has the
@@ -378,6 +380,9 @@ struct RuleData {
     target: Option<TargetKind>,
     #[serde(default)]
     settings: Vec<String>,
+    /// Only for a change of a setting that the person didn't ask for ([`Facts::unasked`]), or one they did.
+    #[serde(default)]
+    unasked: Option<bool>,
     /// Only for a tool that may change things (`true`) or one that doesn't (`false`).
     #[serde(default)]
     changes: Option<bool>,
@@ -441,6 +446,7 @@ struct Rule {
     looks_around: Option<bool>,
     target: Option<TargetKind>,
     settings: Vec<String>,
+    unasked: Option<bool>,
     changes: Option<bool>,
     own: Option<bool>,
     new_app: Option<bool>,
@@ -620,6 +626,7 @@ impl Rule {
                     .setting
                     .as_deref()
                     .is_some_and(|s| any(&self.settings, s)))
+            && self.unasked.is_none_or(|u| u == facts.unasked)
             && self.changes.is_none_or(|c| c == facts.changes)
             && self.own.is_none_or(|o| o == facts.own)
             && self.new_app.is_none_or(|n| n == facts.new_app)
@@ -851,6 +858,7 @@ impl Policy {
                     quiet: r.quiet,
                     target: r.target,
                     settings: r.settings,
+                    unasked: r.unasked,
                     changes: r.changes,
                     own: r.own,
                     new_app: r.new_app,
@@ -1095,7 +1103,18 @@ fn facts_of(sources: &Sources<'_>, action: &Action, control: Option<&Control>) -
             }
             vec![facts]
         }
-        Action::Set { setting, .. } => vec![setting_facts(setting)],
+        Action::Set { setting, value } => {
+            let desktop = sources.desktop;
+            let guards = match setting.as_str() {
+                "feature" => desktop.settings().guards_changed_by(value),
+                _ => Vec::new(),
+            };
+            vec![Facts {
+                unasked: !desktop.asked_for_setting(setting, value),
+                changes: !guards.is_empty(),
+                ..setting_facts(setting)
+            }]
+        }
         // Putting a setting back is changing it: the same rules apply.
         Action::Revert if sources.desktop.arranged_last() => vec![Facts {
             action: "arrange",
@@ -1748,6 +1767,35 @@ mod tests {
 
     fn tier(facts: Facts) -> Tier {
         Policy::floor().judge(&[facts]).tier
+    }
+
+    #[test]
+    fn a_change_of_a_setting_asks_only_where_the_person_did_not() {
+        let change = |setting: &str, unasked| Facts {
+            unasked,
+            ..setting_facts(setting)
+        };
+        for key in [
+            "accent",
+            "model",
+            "shortcut",
+            "icons",
+            "skill",
+            "updates",
+            "time-zone",
+        ] {
+            assert_eq!(tier(change(key, false)), Tier::None, "{key}");
+            assert_eq!(tier(change(key, true)), Tier::Confirm, "{key}");
+        }
+        // As for the switches of Wi-Fi and Bluetooth.
+        assert_eq!(tier(change("wifi-network", false)), Tier::Confirm);
+        assert_eq!(tier(change("bluetooth-device", false)), Tier::Confirm);
+        let guards = Facts {
+            changes: true,
+            ..change("feature", false)
+        };
+        assert_eq!(tier(change("feature", false)), Tier::None);
+        assert_eq!(tier(guards), Tier::Confirm);
     }
 
     /// A bus of the test's own, where `systemd` answers what is asked, or nobody does.

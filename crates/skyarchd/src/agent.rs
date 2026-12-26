@@ -146,7 +146,7 @@ unclear: what it refers to can't be told from the screen, the facts given or the
 several things fit and acting on the wrong one would be hard to undo. Never ask \
 the user to confirm what the goal plainly asks for, even when it costs money or can't be undone: \
 act, with its effect, and the user approves it then, seeing what it does. What no step does directly, \
-such as an unlisted setting, do by hand in its app or Settings. Unless told to do it on screen, first \
+such as a setting that a lookup doesn't find, do by hand in its app or Settings. Unless told to do it on screen, first \
 reply done with a question as answer, such as \"There's no direct way for that. Shall I open Settings and do it by \
 hand?\"; on a yes, do what was asked. Ordinary work in an app needs no question. Reply with \
 the single step impossible (with the reason) when the goal can't be reached on this computer: an app \
@@ -1051,7 +1051,16 @@ fn said(action: &Action, result: &Value) -> String {
             (Some(title), Some(name)) => format!("Opened “{title}” in {name}"),
             _ => format!("Opened {url}"),
         },
-        Action::Set { setting, value } => set_said(setting, value, result["was"].as_str()),
+        Action::Set { setting, value } => {
+            let value = result["value"].as_str().unwrap_or(value);
+            let more = result["note"].as_str().map(|note| format!(": {note}"));
+            match result["did"].as_str() {
+                Some(did) => format!("Asked for {setting} ({value}): {did}"),
+                None => {
+                    set_said(setting, value, result["was"].as_str()) + &more.unwrap_or_default()
+                }
+            }
+        }
         Action::Revert if result["arranged_back"] == true => {
             "Put the windows back as they were".into()
         }
@@ -1225,7 +1234,8 @@ fn resolve(
 /// to put back. Otherwise neither is offered, so they can't be chosen by mistake.
 #[derive(Debug, Clone, Default)]
 struct Settable {
-    set: bool,
+    /// The settings it may change: those the goal names, and those that were looked up.
+    set: Vec<&'static str>,
     revert: bool,
     /// Saving a skill: when the goal is about remembering or teaching something.
     save_skill: bool,
@@ -1246,8 +1256,15 @@ impl Settable {
     /// `arranged`: windows can be put back where they were.
     fn for_goal(goal: &str, looked: &[Looked], settings: &Settings, arranged: bool) -> Settable {
         let words = context::words(goal);
+        let mut set = context::settings_named(settings, &words);
+        let lines = looked.iter().filter(|l| l.what == "settings");
+        for setting in lines.flat_map(|l| context::settings_told(&l.lines)) {
+            if !set.contains(&setting) {
+                set.push(setting);
+            }
+        }
         Settable {
-            set: context::names_a_setting(&words) || looked.iter().any(|l| l.what == "settings"),
+            set,
             revert: (arranged || settings.last_change().is_some()) && context::asks_back(&words),
             save_skill: teaches(&words),
             workspace: false,
@@ -4914,16 +4931,12 @@ fn schema(
     if asks {
         steps.push(action("screenshot", json!({}), &[]));
     }
-    if settings.set {
-        let keys: Vec<&str> = skyarch_tools::settings::SETTINGS
-            .iter()
-            .map(|s| s.key)
-            .collect();
+    if !settings.set.is_empty() {
         steps.push(action(
             "set",
             json!({
-                "setting": { "type": "string", "enum": keys },
-                "value": { "type": "string", "minLength": 1, "maxLength": 30 },
+                "setting": { "type": "string", "enum": settings.set },
+                "value": { "type": "string", "minLength": 1, "maxLength": 100 },
             }),
             &["setting", "value"],
         ));
@@ -5113,7 +5126,7 @@ fn instructions(
     if settings.card {
         reply += CARD;
     }
-    if settings.set {
+    if !settings.set.is_empty() {
         reply += " Change a listed setting with the step set, with its name and value as they are \
                    listed, never through a settings app.";
     }
@@ -5600,6 +5613,13 @@ pub(crate) fn act(
             held.desktop.in_sight()?;
         }
         changes_agreed(held, apps, id, action, effect, gave_up)?;
+        if let Action::Set { setting, value } = action
+            && setting == "skill"
+            && let Some(skill) = held.desktop.settings().skill_to_show(value)
+        {
+            crate::skills::turn(held, id, &skill, true, gave_up)?;
+            return Ok(held.desktop.settings_mut().skill_shown(&skill));
+        }
         let Held {
             desktop,
             agent,
@@ -6135,7 +6155,7 @@ pub(crate) fn act(
                     Stopped::changed("the window worked in changed", e.to_string())
                 } else if let Some(e) = e.downcast_ref::<qt::Elsewhere>() {
                     elsewhere(e)
-                } else if goes_somewhere(action) && !e.is::<Stopped>() {
+                } else if can_be_tried_again(action) && !e.is::<Stopped>() {
                     // The model may take another way.
                     let why = e.to_string();
                     let why = why.strip_prefix("not done: ").unwrap_or(&why);
@@ -7878,9 +7898,9 @@ fn takes_no_keys(why: &Stopped) -> bool {
     matches!(why.logged, Some(ANOTHER_IN_FRONT | MENU_OPEN))
 }
 
-/// Whether `action` only goes to a window, brings one up or puts it in its place: where that can't be done nothing is
-/// lost, and the model is told why.
-fn goes_somewhere(action: &Action) -> bool {
+/// Whether `action` only goes to a window, brings one up or puts it in its place, or changes a setting: where that can't
+/// be done nothing is lost, and the model is told why: which models there are, or what keys are taken by.
+fn can_be_tried_again(action: &Action) -> bool {
     matches!(
         action,
         Action::Launch { .. }
@@ -7889,6 +7909,8 @@ fn goes_somewhere(action: &Action) -> bool {
             | Action::Close { .. }
             | Action::Workspace { .. }
             | Action::Arrange(_)
+            | Action::Set { .. }
+            | Action::Revert
     )
 }
 
@@ -9169,6 +9191,8 @@ fn tried(step: &Planned) -> String {
         Action::Close { .. } => "tried to close a window".into(),
         Action::Workspace { number } => format!("tried to go to workspace {number}"),
         Action::Arrange(_) => "tried to arrange the windows".into(),
+        Action::Set { setting, value } => format!("tried to set {setting} to {value}"),
+        Action::Revert => "tried to put back what was changed last".into(),
         _ => step.said.clone(),
     }
 }
@@ -10856,7 +10880,7 @@ mod tests {
                     MAX_STEPS,
                     &lookups,
                     &Settable {
-                        set: true,
+                        set: vec!["theme"],
                         revert: true,
                         save_skill: true,
                         workspace: true,
@@ -11176,18 +11200,23 @@ mod tests {
     fn settings_are_offered_when_the_goal_names_one() {
         let settings = Settings::default();
         let offered = |goal: &str| Settable::for_goal(goal, &[], &settings, false).set;
-        assert!(offered("make the screen brightness lower"));
-        assert!(offered("switch to dark mode"));
-        assert!(!offered("open firefox and search for cats"));
+        assert_eq!(offered("make the screen brightness lower"), ["brightness"]);
+        assert_eq!(offered("switch to dark mode"), ["theme"]);
+        assert!(offered("open firefox and search for cats").is_empty());
         // Nothing was changed, so there is nothing to put back.
         assert!(!Settable::for_goal("change it back", &[], &settings, false).revert);
         let looked = [Looked {
             what: "settings".into(),
             query: String::new(),
-            lines: Vec::new(),
+            lines: vec![Line::new(
+                "settings",
+                "Setting theme (dark or light mode): dark; takes dark, light",
+            )],
             note: None,
         }];
-        assert!(Settable::for_goal("make it darker", &looked, &settings, false).set);
+        // Those that were looked up, too, and no others.
+        let offered = Settable::for_goal("make it darker", &looked, &settings, false);
+        assert_eq!(offered.set, ["theme"]);
     }
 
     #[test]
@@ -11418,13 +11447,15 @@ mod tests {
             query: "Settings".into(),
             settle: false,
         };
-        assert!(goes_somewhere(&launch) && waits_for_desktop(&launch));
-        // What changes something may be done in part: that is for the person to see.
+        assert!(can_be_tried_again(&launch) && waits_for_desktop(&launch));
+        // Several models fit, or keys are taken: the model asks which.
         let set = Action::Set {
-            setting: "volume".into(),
-            value: "20".into(),
+            setting: "model".into(),
+            value: "Claude 5.6".into(),
         };
-        assert!(!goes_somewhere(&set));
+        assert!(can_be_tried_again(&set));
+        // What was typed may be there in part: that is for the person to see.
+        assert!(!can_be_tried_again(&Action::Type { text: "a".into() }));
         let failed = Stopped::changed(NOT_THERE, "not done: no app is called that".into());
         assert!(
             failed.changed && stays_so(&failed),

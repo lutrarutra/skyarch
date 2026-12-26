@@ -325,7 +325,20 @@
       "tier": "confirm",
       "why": "it can cut off the network, the model or a device",
       "actions": ["set"],
-      "settings": ["wifi", "bluetooth"]
+      "settings": ["wifi", "bluetooth", "wifi-network", "wired", "bluetooth-device"]
+    },
+    {
+      "tier": "confirm",
+      "why": "you didn't ask for this change yourself",
+      "actions": ["set"],
+      "unasked": true
+    },
+    {
+      "tier": "confirm",
+      "why": "this feature changes what keeps you safe",
+      "actions": ["set"],
+      "settings": ["feature"],
+      "changes": true
     },
     {
       "tier": "physical",

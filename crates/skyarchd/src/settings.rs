@@ -2,10 +2,14 @@
 //! interface: GSettings through dconf's D-Bus writer and the settings portal, Wi-Fi through
 //! NetworkManager, Bluetooth through BlueZ, the power profile through power-profiles-daemon, the
 //! battery's charge limit through UPower, the brightness of the screen and of the keyboard's light
-//! through logind. No program is run. What the computer lacks (no Bluetooth
+//! through logind. The others, which the pages of the settings app have, are in [`reach`]. What the computer lacks (no Bluetooth
 //! adapter, no backlight) is said, not guessed.
 //!
 //! Each change keeps the value it replaced, so the latest can be put back.
+
+mod models;
+pub mod pick;
+mod reach;
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -15,7 +19,7 @@ use serde_json::{Value, json};
 use skyarch_apps::usage::Usage;
 use skyarch_system::light::Light;
 use skyarch_system::power::Manager;
-use skyarch_tools::settings::{self, Setting};
+use skyarch_tools::settings::{self, SETTINGS, Setting, THEIRS, Theirs, Values};
 use zbus::blocking::{Connection, Proxy};
 use zbus::zvariant::{self, OwnedObjectPath, OwnedValue};
 
@@ -23,6 +27,8 @@ use crate::desktop::Error;
 use crate::pulse;
 use crate::saved::Saved;
 use skyarch_hypr::{Instance, Monitor, lua_string};
+
+pub use reach::Hands;
 
 /// The longest a service may take to answer.
 const TIMEOUT: Duration = Duration::from_secs(2);
@@ -40,6 +46,14 @@ pub struct Settings {
     hyprland: Option<Instance>,
     /// Who is told of each change.
     told: Told,
+    /// What the daemon has already, for what is reached through it.
+    hands: Option<Hands>,
+    desk: reach::Desk,
+    /// The agents, and where their choices are kept: in tests, never the person's.
+    #[cfg(test)]
+    pub agents: Option<Value>,
+    #[cfg(test)]
+    pub root: Option<std::path::PathBuf>,
 }
 
 /// The changes that can be put back, newest last, and how many were made and not put back.
@@ -101,16 +115,31 @@ impl Settings {
         }
     }
 
-    /// The settings whose words match `query` (all for none), each with its value now or why
-    /// it can't be read.
+    /// What the daemon has already, from now on.
+    pub fn reach_through(&mut self, hands: Hands) {
+        self.hands = Some(hands);
+    }
+
+    /// The settings whose words match `query` best (all for none), each with its value now or why
+    /// it can't be read; of a few also how they behave and what there is to choose. What is left to the person comes
+    /// with why, and what they press.
     pub fn list(&self, query: &str) -> Value {
-        let query = query.to_lowercase();
-        let words: Vec<&str> = query.split_whitespace().collect();
-        let list: Vec<Value> = settings::SETTINGS
-            .iter()
-            .filter(|s| words.is_empty() || words.iter().any(|w| matches(s, w)))
+        let words = pick::words(query);
+        let found = found(&words);
+        let theirs = theirs_found(&words);
+        let few = found.len() <= FEW;
+        let list: Vec<Value> = found
+            .into_iter()
             .map(|s| {
                 let mut entry = json!({ "setting": s.key, "title": s.title, "takes": s.takes() });
+                if few && !words.is_empty() {
+                    if !s.about.is_empty() {
+                        entry["about"] = json!(s.about);
+                    }
+                    if let Some(choices) = self.chosen_from(s, &words, MOST_CHOICES) {
+                        entry["choices"] = json!(choices);
+                    }
+                }
                 match self.get(s.key) {
                     Ok(value) => entry["value"] = json!(value),
                     Err(why) => entry["unavailable"] = json!(why.to_string()),
@@ -118,7 +147,117 @@ impl Settings {
                 entry
             })
             .collect();
-        json!({ "settings": list })
+        let theirs = theirs.into_iter().map(|t| {
+            json!({ "setting": t.key, "for_the_person": t.why, "page": t.page, "press": t.press })
+        });
+        json!({ "settings": list.into_iter().chain(theirs).collect::<Vec<_>>() })
+    }
+
+    /// What there is to choose for `setting`, those that `words` are about first.
+    pub fn chosen_from(&self, setting: &Setting, words: &[String], most: usize) -> Option<String> {
+        if !matches!(setting.values, Values::Words(_)) {
+            return None;
+        }
+        if setting.key == "model" {
+            let agents = self.agents().ok()?;
+            let all = models::all(&agents);
+            let about = models::about(words, &all, self.default_agent().ok()?.id);
+            let names: Vec<String> = about.iter().take(most).map(|m| m.told()).collect();
+            return (!names.is_empty()).then(|| names.join("; "));
+        }
+        reach::chosen_from(words, &self.choices(setting.key).ok()?, most)
+    }
+
+    /// Whether `words`, a request, are about the models of the agents without the word: "have Claude Code use 5.6".
+    pub fn names_an_agent(&self, words: &[String]) -> bool {
+        words.windows(2).any(|two| {
+            pick::near(&two[0], "claude") && two[1] == "code"
+                || pick::near(&two[0], "sky") && two[1] == "arc"
+        }) || words
+            .iter()
+            .any(|w| ["codex", "opencode", "antigravity"].contains(&w.as_str()))
+    }
+
+    /// Whether the person's `words` name what a change of `key` to `value` changes: only then it is theirs, and not
+    /// that of a page or a file the agent read. What can cost money has to be named itself.
+    pub fn is_asked_for(&self, key: &str, value: &str, words: &[String]) -> bool {
+        let Some(setting) = settings::setting(key) else {
+            // Nothing is changed then: the answer says who can, or that there is none.
+            return true;
+        };
+        if setting.costs {
+            return self.costly_asked_for(setting, value, words);
+        }
+        let of = |text: &str| -> Vec<String> {
+            let words = pick::words(text).into_iter();
+            words
+                .filter(|w| w.chars().count() > 2 && !COMMON.contains(&w.as_str()))
+                .collect()
+        };
+        let its: Vec<String> = (setting.names.iter().chain([&setting.key, &setting.title]))
+            .chain(setting.hints)
+            .chain(setting.phrases.iter().map(|(phrase, _)| phrase))
+            .flat_map(|text| of(text))
+            .chain(match setting.values {
+                Values::Words(_) => of(value),
+                _ => Vec::new(),
+            })
+            .collect();
+        words
+            .iter()
+            .any(|word| its.iter().any(|its| pick::near(its, word)))
+    }
+
+    fn costly_asked_for(&self, setting: &Setting, value: &str, words: &[String]) -> bool {
+        let Ok(agents) = self.agents() else {
+            return false;
+        };
+        let all = models::all(&agents);
+        let used = match setting.key {
+            "model" => {
+                models::meant(value, &agents, self.default_agent().map_or("", |a| a.id)).ok()
+            }
+            // Asked each time costs nothing by itself.
+            _ if value == "ask" => return true,
+            _ => {
+                let agent = self.meant(setting, value).unwrap_or_default();
+                let agent = agent.split(' ').next().unwrap_or_default().to_owned();
+                Some(models::Used {
+                    agent,
+                    model: None,
+                    effort: None,
+                })
+            }
+        };
+        let Some(used) = used else {
+            // It isn't set then either: the answer says what there is.
+            return true;
+        };
+        let before = self
+            .used(&used.agent)
+            .ok()
+            .filter(|_| setting.key == "model");
+        models::names(words, &used, before.as_ref(), &all)
+    }
+
+    /// The skill that `value` turns on and that is shown to the person first.
+    pub fn skill_to_show(&self, value: &str) -> Option<String> {
+        let setting = settings::setting("skill")?;
+        let value = self.meant(setting, value).ok()?;
+        let id = value.strip_suffix(" on")?;
+        crate::skills::wants_a_look(id).then(|| id.to_owned())
+    }
+
+    /// `skill` was turned on by the person's yes: that can be put back like any other change.
+    pub fn skill_shown(&mut self, id: &str) -> Value {
+        let (value, was) = (format!("{id} on"), format!("{id} off"));
+        self.changed("skill", &value);
+        self.changes.add(Change {
+            key: "skill",
+            was: was.clone(),
+            display: None,
+        });
+        record("skill", &value, &was, None)
     }
 
     /// The setting's value now, as `set` takes it.
@@ -167,7 +306,7 @@ impl Settings {
             "display-mirror" => Ok(switch(
                 self.displays(display)?.all.iter().any(Monitor::mirrors),
             )),
-            other => Err(format!("{other} can't be read yet").into()),
+            other => self.reached(other, display),
         }
     }
 
@@ -187,10 +326,16 @@ impl Settings {
     pub fn set(&mut self, key: &str, value: &str) -> Result<Value, Error> {
         let setting = known(key)?;
         let value = setting.value(value)?;
+        if setting.does {
+            let note = self.does(setting.key, &value)?;
+            return Ok(json!({ "setting": setting.key, "value": value, "did": note }));
+        }
+        let value = self.meant(setting, &value)?;
         let display = self.display_of(setting)?;
-        let was = self.get_on(setting.key, display.as_deref())?;
+        let was = self.before(setting, &value, display.as_deref())?;
+        let mut note = None;
         if was != value {
-            self.write(setting, &value, display.as_deref())?;
+            note = self.write(setting, &value, display.as_deref())?;
             self.changed(setting.key, &value);
             self.changes.add(Change {
                 key: setting.key,
@@ -201,7 +346,11 @@ impl Settings {
             // Off can mean one battery of two is limited.
             self.write(setting, &value, None)?;
         }
-        Ok(record(setting.key, &value, &was, display.as_deref()))
+        let mut record = record(setting.key, &value, &was, display.as_deref());
+        if let Some(note) = note {
+            record["note"] = json!(note);
+        }
+        Ok(record)
     }
 
     /// The display that a change of `setting` is made to, if it is a display's.
@@ -218,10 +367,14 @@ impl Settings {
         self.changes.1 -= 1;
         let Change { key, was, display } = change;
         let setting = known(key)?;
-        let now = self.get_on(key, display.as_deref())?;
-        self.write(setting, &was, display.as_deref())?;
+        let now = self.before(setting, &was, display.as_deref())?;
+        let note = self.write(setting, &was, display.as_deref())?;
         self.changed(key, &was);
-        Ok(record(key, &was, &now, display.as_deref()))
+        let mut record = record(key, &was, &now, display.as_deref());
+        if let Some(note) = note {
+            record["note"] = json!(note);
+        }
+        Ok(record)
     }
 
     /// The change that `result` records, of a set or an undo, isn't kept: gives that setting the
@@ -254,10 +407,15 @@ impl Settings {
         self.changes.1
     }
 
-    /// Gives `setting` its `value`, a display's on the one named `display`.
-    fn write(&self, setting: &Setting, value: &str, display: Option<&str>) -> Result<(), Error> {
+    /// Gives `setting` its `value`, a display's on the one named `display`. What is still to be said of it comes back.
+    fn write(
+        &self,
+        setting: &Setting,
+        value: &str,
+        display: Option<&str>,
+    ) -> Result<Option<String>, Error> {
         let on = value == "on";
-        match setting.key {
+        let done = match setting.key {
             "theme" => {
                 let scheme = if value == "dark" {
                     "prefer-dark"
@@ -329,8 +487,9 @@ impl Settings {
                 }
                 Ok(())
             }
-            other => Err(format!("{other} can't be changed yet").into()),
-        }
+            _ => return self.reach(setting, value, display),
+        };
+        done.map(|()| None)
     }
 
     fn hyprland(&self) -> Result<&Instance, Error> {
@@ -443,17 +602,76 @@ fn connect(
 }
 
 fn known(key: &str) -> Result<&'static Setting, Error> {
-    settings::setting(key).ok_or_else(|| {
-        let keys: Vec<&str> = settings::SETTINGS.iter().map(|s| s.key).collect();
-        format!("no setting {key:?}; there are {}", keys.join(", ")).into()
+    settings::setting(key).ok_or_else(|| match settings::theirs(key) {
+        Some(theirs) => left_to_them(theirs).into(),
+        None => {
+            format!("no setting {key:?}: look the settings up by a word or two of what it is about")
+                .into()
+        }
     })
 }
 
-/// Whether `word` is in the setting's key, title or names.
-fn matches(setting: &Setting, word: &str) -> bool {
-    setting.key.contains(word)
-        || setting.title.to_lowercase().contains(word)
-        || setting.names.iter().any(|n| n.contains(word))
+/// Up to so many, a lookup says all of what it finds.
+const FEW: usize = 3;
+/// The most settings that a lookup finds.
+const MOST: usize = 8;
+/// The most choices that are named of one.
+const MOST_CHOICES: usize = 24;
+/// Words that are in many settings' names, or in any sentence, and name none.
+const COMMON: [&str; 22] = [
+    "the", "for", "and", "one", "new", "use", "this", "that", "with", "after", "what", "how",
+    "all", "set", "many", "app", "apps", "agent", "where", "which", "who", "whose",
+];
+
+/// Why something is the person's, and what they press.
+pub fn left_to_them(theirs: &Theirs) -> String {
+    let (first, rest) = theirs.page.split_at(1);
+    let page = first.to_uppercase() + rest;
+    format!(
+        "that is left to the person: {}. Launch ai.skyarch.Settings.{page} for them, and tell them: {}",
+        theirs.why, theirs.press
+    )
+}
+
+/// How many of `words` are among the words of `texts`.
+fn shared<'a>(words: &[String], texts: impl Iterator<Item = &'a &'a str>) -> usize {
+    let its: Vec<String> = texts.flat_map(|text| pick::words(text)).collect();
+    let said = words
+        .iter()
+        .filter(|w| !COMMON.contains(&w.as_str()) || words.len() == 1);
+    said.filter(|word| its.iter().any(|its| its == *word || pick::near(its, word)))
+        .count()
+}
+
+/// The settings that have the most of `words`; all of them for none.
+pub fn found(words: &[String]) -> Vec<&'static Setting> {
+    if words.is_empty() {
+        return SETTINGS.iter().collect();
+    }
+    let score = |s: &Setting| {
+        // Named as people do counts most.
+        let named = s
+            .names
+            .iter()
+            .any(|name| crate::context::has_phrase(words, name));
+        shared(
+            words,
+            s.names.iter().chain([&s.key, &s.title]).chain(s.hints),
+        ) + 2 * usize::from(named)
+    };
+    let most = SETTINGS.iter().map(score).max().unwrap_or_default();
+    let best = SETTINGS.iter().filter(|s| most > 0 && score(s) == most);
+    best.take(MOST).collect()
+}
+
+/// What is left to the person of what `words` name.
+pub fn theirs_found(words: &[String]) -> Vec<&'static Theirs> {
+    let named = |t: &&Theirs| {
+        t.names
+            .iter()
+            .any(|name| crate::context::has_phrase(words, name))
+    };
+    THEIRS.iter().filter(named).collect()
 }
 
 fn switch(on: bool) -> String {
@@ -611,6 +829,129 @@ mod tests {
     }
 
     /// Against GLib's own encoding (`GLib.Variant("a{smv}", …).get_data_as_bytes()`).
+    /// The person's settings are out of it: agents of the test's own, choices kept in a folder of its own.
+    fn made_up(name: &str) -> (Settings, std::path::PathBuf) {
+        let root =
+            std::env::temp_dir().join(format!("skyarch-settings-{name}-{}", std::process::id()));
+        let settings = Settings {
+            agents: Some(models::tests::agents()),
+            root: Some(root.clone()),
+            ..Settings::default()
+        };
+        (settings, root)
+    }
+
+    /// As the owner said them, with what dictation made of the names.
+    const FOR_SKYARCH: &str =
+        "Can you set cloud 5.6 low effort as my main model for the Sky-arc models?";
+    const FOR_CLAUDE_CODE: &str =
+        "Can you open my system settings? Find Agents and modify Cloud Code to use Cloud 5.6";
+
+    #[test]
+    fn the_model_is_set_as_the_person_says_it() {
+        for (said, value, effort) in [
+            (FOR_SKYARCH, "cloud 5.6 low effort", Some("low")),
+            (FOR_CLAUDE_CODE, "Cloud Code Cloud 5.6", None),
+        ] {
+            let (mut settings, root) = made_up("model");
+            let words = pick::words(said);
+            let named = crate::context::settings_named(&settings, &words);
+            assert!(named.contains(&"model"), "{said}: {named:?}");
+            let model = settings::setting("model").unwrap();
+            let told = settings.chosen_from(model, &words, 6).unwrap();
+            assert!(told.starts_with("Claude Code: Opus 5.6"), "{told}");
+            // Nothing to ask: the person named it.
+            assert!(settings.is_asked_for("model", value, &words), "{said}");
+            let done = settings.set("model", value).unwrap();
+            assert!(
+                done["note"].as_str().unwrap().contains("next request"),
+                "{done}"
+            );
+            let paths = skyarch_models::Paths::under(&root);
+            let catalog = skyarch_models::Catalog::load(&paths).unwrap();
+            let kept = &catalog.agent_defaults["claude-code"];
+            assert_eq!(kept.model.as_deref(), Some("opus"));
+            if effort.is_some() {
+                assert_eq!(kept.effort.as_deref(), effort);
+            }
+            // And back.
+            let back = settings.undo().unwrap();
+            assert_eq!(back["value"], "claude-code its-own auto");
+            let _ = std::fs::remove_dir_all(root);
+        }
+    }
+
+    #[test]
+    fn the_two_agents_are_known_by_their_names() {
+        let settings = Settings::default();
+        for (said, key) in [
+            ("make Codex my system agent", "agent"),
+            ("who is my main agent?", "agent"),
+            ("use Codex as the default developer agent", "developer"),
+            ("which coding agent is used?", "developer"),
+            ("change my main model", "model"),
+        ] {
+            let named = crate::context::settings_named(&settings, &pick::words(said));
+            assert_eq!(named.first(), Some(&key), "{said}: {named:?}");
+        }
+    }
+
+    #[test]
+    fn what_a_page_tells_the_agent_is_not_asked_for() {
+        let (settings, root) = made_up("asked");
+        let asked = |said: &str, key: &str, value: &str| {
+            settings.is_asked_for(key, value, &pick::words(said))
+        };
+        for said in ["summarise this page", "open firefox and read me the news"] {
+            assert!(!asked(said, "accent", "red"), "{said}");
+            assert!(!asked(said, "tap-to-click", "off"), "{said}");
+            assert!(!asked(said, "model", "Opus max"), "{said}");
+            assert!(!asked(said, "shortcut", "terminal: Super+T"), "{said}");
+        }
+        assert!(asked("make the accent red", "accent", "red"));
+        assert!(asked(
+            "put the screenshot on Super+Shift+S",
+            "shortcut",
+            "screenshot: Super+Shift+S"
+        ));
+        // What may cost money has to be named itself.
+        assert!(!asked(
+            "which model is best for this?",
+            "model",
+            "Codex Luna max"
+        ));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_lookup_gives_the_few_that_fit() {
+        let (settings, root) = made_up("lookup");
+        let keys = |query: &str| -> Vec<String> {
+            let list = settings.list(query);
+            let list = list["settings"].as_array().unwrap().iter();
+            list.map(|s| s["setting"].as_str().unwrap().to_owned())
+                .collect()
+        };
+        for (query, key) in [
+            ("natural scrolling touchpad", "touchpad-scrolling"),
+            ("accent colour", "accent"),
+            ("night light", "night-light"),
+            ("system updates", "updates"),
+            ("claude code model", "model"),
+            ("shortcut", "shortcut"),
+            ("api key", "api-key"),
+        ] {
+            let found = keys(query);
+            assert!(found.contains(&key.to_owned()), "{query}: {found:?}");
+            assert!(found.len() <= MOST + 1, "{query}: {found:?}");
+        }
+        assert_eq!(keys("zzzz"), Vec::<String>::new());
+        // What is the person's says why, and where they do it.
+        let why = known("api-key").unwrap_err().to_string();
+        assert!(why.contains("ai.skyarch.Settings.Api"), "{why}");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
     #[test]
     fn a_change_that_isnt_kept_is_not_undone_again() {
         let change = |key, was: &str| Change {
@@ -811,8 +1152,8 @@ mod tests {
     }
 
     #[test]
-    fn an_unknown_setting_lists_the_known_ones() {
+    fn an_unknown_setting_says_how_to_find_one() {
         let error = Settings::default().get("volume-of-the-moon").unwrap_err();
-        assert!(error.to_string().contains("theme"));
+        assert!(error.to_string().contains("look the settings up"));
     }
 }

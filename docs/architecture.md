@@ -2662,8 +2662,8 @@ event stream says nothing of idleness.
 The agent changes the settings listed here with one action, `set {setting, value}`, never by
 clicking through a settings app; what isn't listed it does by hand ("By hand" below). The settings are data (`skyarch_tools::settings`): each has a
 key, the words people use for it, the values it takes and other words for them ("battery saver" is
-`power-saver`). The daemon reads and writes each through its own service, as a settings app does,
-and runs no program:
+`power-saver`). The daemon reads and writes each through its own service, as a settings app does.
+These have a tile in the shell's panel, or are the computer's own; what the computer lacks of them is told with every request:
 
 | Setting | Values | Through |
 |---|---|---|
@@ -2705,6 +2705,33 @@ on the daemon's bus name: `List()` gives each setting with its value now (or why
 available), `Set(setting, value)` and `Revert()` go to the desktop thread as actions, judged and
 audited like the agent's, and the `Changed(setting, value)` signal says whenever skyarch changed a
 setting, whoever asked.
+
+**Everything else on the pages of Settings** is in the same data, some seventy entries more: the look, icons, wallpaper, pointers
+and touchpad, night light, displays, sound, sleep and lock times, default apps, shortcuts, who the system agent and the default developer agent are, each agent's model and
+effort, voice, skills, own features, time zone and language, updates, known networks and paired devices
+(`skyarchd/src/settings/reach.rs`). They are read and written where the pages do it (GSettings with GLib's `gsettings` and
+`gio`, the daemon's own services, the system's), so an open page follows. An entry that is an action and no value (`does`:
+look for updates, install them, lock the screen) says what came of it and can't be put back.
+
+- **Found by words, not listed.** A prompt names no setting unless the request does; `settings` with a few words gives those that fit
+  best, each with its value, what it takes and, where a line helps, how it behaves (`about`). Long lists (models, icon sets, shortcuts)
+  come only with the entry asked about, those the words are about first. That text stands beside the entry and not in a built-in skill:
+  it is looked up in the same way, and there is nothing to keep in step.
+- **Values as people say them.** "cloud 5.6 low effort" is looked up among the models the agents say they have, by words that sound alike
+  (`settings/models.rs`, `settings/pick.rs`). Where several fit, or none, the answer names them and the agent asks; nothing is guessed. A model
+  or effort counts from the next request on.
+- **Asked for by the person, or a card.** A setting that the person's own words are about (this request, the one before it in the chat, their answers, a
+  skill of theirs that it follows) is changed at once. One that they aren't about gets a card ("you didn't ask for this change yourself"): the agent may have it from a page or a file.
+  What can cost money by itself (the agent, a model) has to be named: "which is best?" is no order. Wi-Fi and Bluetooth ask as before, and
+  a skill or a feature that was never on shows what it may do; off and on again needs nothing. The comparison is by words, so a page
+  that wants the same setting changed that the person speaks of isn't told apart; every change is said, and `revert` puts it back.
+- **Left to the person** (`THEIRS`): keys and sign-ins, passwords, what the agent may do without asking, pairing and new networks, what could lock
+  them out, downloads. Each has its reason, its page and what to press: the agent opens the page and says that.
+- **Nothing is forgotten:** `skyarch-settings/tests/reachable.rs` reads the pages' sources and fails when a row or button is
+  neither in a setting's `rows`, nor in `THEIRS`, nor in its own list of what sets nothing.
+
+As the system agent, skyarch's own changes them with the reply steps `set` and `revert`, any other with the MCP tools of the same names; both end in the same
+code and the same policy.
 
 Plain requests need no model: the grammar turns "dark mode", "turn off wifi", "set the brightness
 to 50%", "switch to power saver" and "change it back" into `set` and `revert` from the settings'
@@ -3221,8 +3248,8 @@ harness). None comes with skyarch. Each is a copy of skyarch's own (see Copies o
   at the start of the chat's header. skyarch's own loop follows the choice too (see Choosing a model,
   "The model and effort of a request").
 - **A default for new chats**, for chats not given their own: the agent, and each agent's model and
-  effort. It is set only in the settings (or, the agent alone, with `skyarch agent
-  use`), never from a chat, so trying another agent in one chat changes nothing elsewhere. The catalog
+  effort. It is set in the settings, by asking the agent for it (`agent` and `model`, see Settings), or, the agent alone, with `skyarch agent
+  use`; never by a chat's own choice, so trying another agent in one chat changes nothing elsewhere. The catalog
   keeps it.
 - **Settings > Agents** (`skyarch-settings agents`, with an agent's name after it for its row; or from the
   picker) has a row for each agent: installing it, the model it starts with, and folded under that the effort,

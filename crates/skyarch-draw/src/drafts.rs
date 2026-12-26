@@ -142,7 +142,7 @@ impl Draft {
     }
 
     /// Puts its icons into the set that it was drawn for, or makes a new one where there was none or it is gone. For the
-    /// person's click alone: nothing that an agent calls comes here.
+    /// person alone: their click, or a request of theirs that names it. Nothing that a developer agent calls comes here.
     pub fn take(&self, sets: &Sets) -> io::Result<Set> {
         let there = self.set.as_deref().and_then(|id| sets.find(id));
         let set = match there {

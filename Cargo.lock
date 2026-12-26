@@ -3940,6 +3940,7 @@ dependencies = [
  "skyarch-setup",
  "skyarch-skills",
  "skyarch-system",
+ "skyarch-tools",
  "skyarch-ui",
 ]
 
@@ -4121,6 +4122,7 @@ dependencies = [
  "skyarch-files",
  "skyarch-gateway",
  "skyarch-hypr",
+ "skyarch-icons",
  "skyarch-links",
  "skyarch-model",
  "skyarch-models",

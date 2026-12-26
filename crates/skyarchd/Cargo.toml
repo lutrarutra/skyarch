@@ -37,6 +37,7 @@ skyarch-software = { version = "0.0.1", path = "../skyarch-software" }
 skyarch-skills = { version = "0.0.1", path = "../skyarch-skills" }
 skyarch-links = { version = "0.0.1", path = "../skyarch-links" }
 skyarch-gateway = { version = "0.0.1", path = "../skyarch-gateway" }
+skyarch-icons = { version = "0.0.1", path = "../skyarch-icons" }
 skyarch-hypr = { version = "0.0.1", path = "../skyarch-hypr" }
 skyarch-model = { version = "0.0.1", path = "../skyarch-model" }
 skyarch-models = { version = "0.0.1", path = "../skyarch-models" }

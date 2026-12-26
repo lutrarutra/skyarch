@@ -70,6 +70,7 @@ pub fn tidy() {
 fn forget(state: &mut State, there: impl Fn(&str) -> bool) -> bool {
     let before = state.skills.len();
     state.skills.retain(|id, _| there(id));
+    state.off.retain(|id, _| there(id));
     state.skills.len() < before
 }
 
@@ -182,6 +183,30 @@ pub fn by_hand(peer: &Peer, id: &str, on: bool) -> Result<bool, String> {
         unschedule(id)?;
     }
     Ok(true)
+}
+
+/// Turns the skill `id` on or off as the person asked the agent to: on only one that [`wants_a_look`] doesn't say has
+/// to be shown to them first.
+pub fn again(id: &str, on: bool) -> Result<(), String> {
+    if !on {
+        change(|state| state.turn_off(id))?;
+        return unschedule(id);
+    }
+    let (skill, hash) = fit(id)?;
+    if wants_a_look(id) {
+        return Err(format!("{id} has to be shown to the person first"));
+    }
+    change(|state| state.turn_on(id, hash))?;
+    schedule(&skill).map_err(|e| format!("{id} is on, but its schedule isn't: {e}"))
+}
+
+/// Whether what the skill `id` may do is shown before it is turned on: it has tools or runs by itself, and the person
+/// hasn't consented to it as it is now.
+pub fn wants_a_look(id: &str) -> bool {
+    fit(id).is_ok_and(|(skill, hash)| {
+        let acts = !skill.header.tools.is_empty() || skill.header.schedule.is_some();
+        acts && !State::load().knows(id, &hash)
+    })
 }
 
 /// Turns the skill `id` on or off; `call` is the audit record of the call. The person's consent

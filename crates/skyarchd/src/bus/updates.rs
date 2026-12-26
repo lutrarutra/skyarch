@@ -26,7 +26,7 @@ use crate::updates::Updates;
 pub use skyarch_system::updates::{INTERFACE, PATH};
 
 /// Serves it on the daemon's `connection`, and looks once a day.
-pub fn start(connection: &Connection, hyprland: &Instance) -> zbus::Result<()> {
+pub fn start(connection: &Connection, hyprland: &Instance) -> zbus::Result<Arc<Updates>> {
     let updates = Updates::here(hyprland);
     let object = Updates1 {
         updates: updates.clone(),
@@ -41,7 +41,7 @@ pub fn start(connection: &Connection, hyprland: &Instance) -> zbus::Result<()> {
     // The daemon's name is there before this is: a window that asked at once found nothing.
     told(&updates.state());
     updates.begin(Arc::new(told));
-    Ok(())
+    Ok(updates)
 }
 
 /// Whether the person's own version starts only when they log in again.

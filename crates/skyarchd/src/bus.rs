@@ -952,6 +952,26 @@ fn watch_model(connection: &Connection) {
 
 /// Tells the bus the model list and choice, without asking the server whether it answers: after the
 /// list changed. On a thread of its own, as methods ask for it.
+/// The agents as `Agents1` tells them.
+pub fn agents_told(connection: &Connection) -> zbus::Result<serde_json::Value> {
+    let object = connection
+        .object_server()
+        .interface::<_, agents::Agents1>(agents::PATH)?;
+    let told = object.get().told();
+    Ok(serde_json::from_str(&told).unwrap_or_default())
+}
+
+/// What the agents use was changed: the bus is told, and with it every page that shows it.
+pub fn models_changed(connection: &Connection) {
+    refresh_models(connection.clone());
+    agents::publish(connection, None);
+}
+
+/// Has every agent asked again which models it has.
+pub fn agents_asked(connection: &Connection) {
+    agents::refresh(connection.clone());
+}
+
 fn refresh_models(connection: Connection) {
     let refreshes = std::thread::Builder::new()
         .name("models".into())

@@ -468,7 +468,14 @@ fn setting_action(clause: &[Token]) -> Option<Action> {
         }
     }
     let named = |setting: &Setting| setting.key == name || setting.names.contains(&name);
-    for setting in SETTINGS {
+    // What only this computer knows the values of is the model's, with the daemon's help.
+    let plain = || {
+        let known = |setting: &&Setting| !matches!(setting.values, Values::Words(_));
+        SETTINGS.iter().filter(known)
+    };
+    // "natural scrolling" is the mouse's or the touchpad's.
+    let clear = plain().filter(|setting| named(setting)).count() < 2;
+    for setting in plain() {
         // "dark mode", "turn off dark mode": off is the other of two choices.
         if let Some((_, value)) = setting.phrases.iter().find(|(p, _)| *p == name) {
             return match (switch, setting.values) {
@@ -481,6 +488,7 @@ fn setting_action(clause: &[Token]) -> Option<Action> {
         }
         if let Some(value) = switch
             && named(setting)
+            && clear
         {
             // A percentage only where on and off are words for one: the keyboard's light.
             let value = setting.value(value).ok();
@@ -491,7 +499,7 @@ fn setting_action(clause: &[Token]) -> Option<Action> {
         return None;
     }
     // "brightness 50", "set brightness to 50%", "power profile balanced".
-    for setting in SETTINGS {
+    for setting in plain() {
         for setting_name in setting.names.iter().chain([&setting.key]) {
             let Some(value) = rest.strip_prefix(&format!("{setting_name} ")) else {
                 continue;
@@ -503,7 +511,7 @@ fn setting_action(clause: &[Token]) -> Option<Action> {
         }
     }
     // "the swiss keyboard layout", "german layout": the value before the name.
-    for setting in SETTINGS {
+    for setting in plain() {
         for setting_name in setting.names.iter().chain([&setting.key]) {
             let Some(value) = rest.strip_suffix(&format!(" {setting_name}")) else {
                 continue;
@@ -518,7 +526,7 @@ fn setting_action(clause: &[Token]) -> Option<Action> {
     if !verb.is_empty() {
         let mut takes = SETTINGS
             .iter()
-            .filter(|s| !s.risky && !matches!(s.values, Values::Switch | Values::Percent))
+            .filter(|s| s.by_value)
             .filter_map(|s| Some((s, s.value(rest).ok()?)));
         if let (Some((setting, value)), None) = (takes.next(), takes.next()) {
             return set(setting, &value);

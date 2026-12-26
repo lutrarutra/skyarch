@@ -110,6 +110,11 @@ impl Agents1 {
         }
     }
 
+    /// The agents, as the property has them.
+    pub fn told(&self) -> String {
+        self.shown().agents.clone()
+    }
+
     /// What the properties say, for a moment: not to be held while anything is told or waited for.
     fn shown(&self) -> MutexGuard<'_, Shown> {
         self.shown.lock().unwrap_or_else(PoisonError::into_inner)

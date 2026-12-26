@@ -257,8 +257,8 @@ fn desktop_thread(
         approvals.clone(),
         questions.clone(),
         chats.clone(),
-        displays,
-        night,
+        displays.clone(),
+        night.clone(),
         desktop.locked().clone(),
     ) {
         Ok(status) => Some(status),
@@ -297,12 +297,18 @@ fn desktop_thread(
     {
         eprintln!("skyarchd: no screenshots can be taken with the keys: {e}");
     }
-    if let Some(status) = &status
-        && let Err(e) = bus::updates::start(&status.connection(), desktop.hyprland())
-    {
-        eprintln!("skyarchd: nothing can be updated from the settings: {e}");
-    }
     if let Some(status) = &status {
+        let updates = bus::updates::start(&status.connection(), desktop.hyprland());
+        if let Err(e) = &updates {
+            eprintln!("skyarchd: nothing can be updated from the settings: {e}");
+        }
+        desktop.settings_mut().reach_through(settings::Hands {
+            night,
+            displays,
+            voice: status.voice().clone(),
+            updates: updates.ok(),
+            bus: status.connection(),
+        });
         desktop.settings_mut().tell(status.setting_changed());
         desktop.tell_pointed(status.pointed());
     }

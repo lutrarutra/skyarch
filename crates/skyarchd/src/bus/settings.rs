@@ -2,7 +2,7 @@
 //! (`skyarch_tools::settings`), for the shell's settings panel, through the same path as the
 //! agent's own changes.
 //!
-//! - `List()` → `a(sssss)`: each setting's key, title, the values it takes, its value now, and
+//! - `List()` → `a(sssss)`: each of the computer's own settings (`Setting::always`), with its key, title, the values it takes, its value now, and
 //!   why it can't be read or changed on this computer (empty when it can).
 //! - `Set(setting, value)` → the value set: a `set` action on the desktop thread, judged by the
 //!   policy and written to the audit log like any other, and undone by `Revert`. A change asked
@@ -93,8 +93,10 @@ impl Settings1 {
     async fn list(&self) -> Vec<(String, String, String, String, String)> {
         blocking::unblock(|| {
             let settings = Instance::find().map_or_else(|_| Settings::default(), Settings::new);
+            // What the panel shows; the pages read the rest where it is kept.
             skyarch_tools::settings::SETTINGS
                 .iter()
+                .filter(|s| s.always)
                 .map(|s| {
                     let (value, unavailable) = match settings.get(s.key) {
                         Ok(value) => (value, String::new()),

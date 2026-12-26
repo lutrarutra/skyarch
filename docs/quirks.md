@@ -236,6 +236,9 @@ What asks: paying, deleting, passwords, terminal commands, installing, system se
 ## Settings and look
 
 - **Wi-Fi:** no VPN, company networks (802.1X) or WEP. **Sound:** at most 100 %. **Clock:** 24 hours only.
+- **The agent can change what Settings can,** when asked. It leaves to the person: keys and sign-ins, approvals, pairing, new networks, downloads and what could lock
+  them out; for those it opens the page. A change nobody asked for shows a card. Whether it was asked for is judged by the words of the request, so
+  a page that asks for a change of just the setting the person speaks of gets through; "change it back" undoes it.
 - **A display change goes back after 15 s** unless it is confirmed.
 - **The keyboard layout** is the user's; the login screen and the console keep theirs until "Use it there too", and the console lacks some layouts.
 - **Input methods** (Fcitx, IBus) need `GTK_IM_MODULE=wayland` in `~/.config/environment.d`, as GTK takes dead keys by itself.

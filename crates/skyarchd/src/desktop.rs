@@ -20,7 +20,7 @@ use std::time::{Duration, Instant, SystemTime};
 use crate::arranging::{self, Arranged};
 use crate::away::Locked;
 use crate::card::Asked;
-use crate::settings::Settings;
+use crate::settings::{self, Settings};
 use crate::shortcuts;
 use serde_json::{Value, json};
 use skyarch_a11y::Node;
@@ -247,6 +247,8 @@ struct Work {
     goal: String,
     /// What they wrote while it ran and it has read, latest last.
     heard: Vec<String>,
+    /// What they said in the conversation's request before, and answered to questions in this one.
+    around: Vec<String>,
     /// The windows it acted in or opened, with their class: other requests leave them alone
     /// until it ends.
     claimed: Vec<(Address, String)>,
@@ -289,6 +291,22 @@ struct Work {
     asked: Asked,
     /// All that it may use, if that isn't the whole desktop.
     within: Option<Within>,
+}
+
+/// The instructions of the skills that a request follows: those `called` by name, and those whose words it has. The
+/// person turned them on.
+fn skills_followed(called: &[String], words: &[String]) -> Vec<String> {
+    let state = skyarch_skills::State::load();
+    let follows = |skill: &&skyarch_skills::Skill| {
+        let mut triggers = skill.header.triggers.iter();
+        called.contains(&skill.id)
+            || triggers.any(|t| crate::context::has_phrase(words, &t.to_lowercase()))
+    };
+    let found = skyarch_skills::find();
+    let followed = found.skills.iter().filter(follows);
+    (followed.filter(|skill| state.is_on(skill)))
+        .map(|skill| skill.body.clone())
+        .collect()
 }
 
 /// All that a coding agent in a terminal may use of the desktop: the windows on its terminal's workspace, but for the
@@ -1062,8 +1080,8 @@ fn settings_told(windows: &[Window], here: Option<&WorkspaceRef>) -> Option<Stri
     );
     Some(format!(
         "skyarch's Settings is open already, on {place}, {page} which only the user sees and uses, so it is in no \
-         list of windows. Launching it again changes nothing. What is to be changed on that page you do another way \
-         if you have one, else the user does it there: say so. A page that you can use is launched by its name, such \
+         list of windows. Launching it again changes nothing. What is to be changed on that page you do with \
+         set, once settings has found it; what is left to the user they do there: say so. A page that you can use is launched by its name, such \
          as Display"
     ))
 }
@@ -1278,6 +1296,8 @@ pub struct Desktop {
     works: HashMap<u32, Work>,
     /// Where each conversation's last request left off, the latest last.
     left_off: VecDeque<(String, LeftOff)>,
+    /// What the person said in each conversation's last request, the latest last.
+    said_before: VecDeque<(String, Vec<String>)>,
     /// Which windows the requests used, for those that looked before.
     uses: Uses,
     /// The request holding the desktop now, if one is.
@@ -1752,6 +1772,7 @@ impl Desktop {
             layout,
             works: HashMap::new(),
             left_off: VecDeque::new(),
+            said_before: VecDeque::new(),
             uses: Uses::default(),
             serving: None,
             chats: None,
@@ -3984,6 +4005,10 @@ impl Desktop {
             goal: goal.to_owned(),
             focus: window.as_ref().map(AgentFocus::of),
             asked_in: asked_in.map(|w| (w.address, w.stable_id.clone())),
+            around: (self.said_before.iter())
+                .find(|(c, _)| Some(c.as_str()) == chat)
+                .map(|(_, said)| said.clone())
+                .unwrap_or_default(),
             ..Work::default()
         };
         self.begins(request, work);
@@ -4137,6 +4162,15 @@ impl Desktop {
         let Some(chat) = self.work().and_then(|w| w.chat.clone()) else {
             return;
         };
+        self.said_before.retain(|(c, _)| *c != chat);
+        if self.said_before.len() >= MAX_LEFT_OFF {
+            self.said_before.pop_front();
+        }
+        let said = self
+            .work()
+            .map(|w| [&w.heard[..], std::slice::from_ref(&w.goal)].concat());
+        self.said_before
+            .push_back((chat.clone(), said.unwrap_or_default()));
         self.left_off.retain(|(c, _)| *c != chat);
         // Hyprland not answering only costs the next request its hint.
         let (Ok(Some(window)), Ok(windows)) = (self.agent_window(), self.hyprland.windows()) else {
@@ -4405,6 +4439,34 @@ impl Desktop {
             work.heard.push(text.to_owned());
             work.asked.heard();
         }
+    }
+
+    /// The person answered questions in the request served now, as `text` has them.
+    pub fn answered(&mut self, text: &str) {
+        if let Some(work) = self.work_mut() {
+            work.around.push(text.to_owned());
+        }
+    }
+
+    /// Whether the person asked for `setting` to become `value`: in the request served now, in what they wrote or
+    /// answered since, in the one before it in the conversation, or by a skill of theirs that it follows. What the agent
+    /// only read on a page or in a file is none of these. Outside a request the person themselves asks.
+    pub fn asked_for_setting(&self, setting: &str, value: &str) -> bool {
+        let Some(work) = self.work() else {
+            return self.serving.is_none();
+        };
+        let said = (work.heard.iter().chain(&work.around)).chain([&work.goal]);
+        let words: Vec<String> = said.flat_map(|text| settings::pick::words(text)).collect();
+        if self.settings.is_asked_for(setting, value, &words) {
+            return true;
+        }
+        let called = (self.serving.zip(self.chats.as_ref()))
+            .map(|(request, chats)| chats.called_in(request))
+            .unwrap_or_default();
+        skills_followed(&called, &words).iter().any(|body| {
+            self.settings
+                .is_asked_for(setting, value, &settings::pick::words(body))
+        })
     }
 
     /// What was asked of the person in the request served, if any.

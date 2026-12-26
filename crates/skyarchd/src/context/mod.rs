@@ -22,7 +22,7 @@ mod settings;
 pub mod skills;
 pub mod software;
 
-pub use settings::{asks_back, names_a_setting};
+pub use settings::{asks_back, settings_named, settings_told};
 mod status;
 mod system;
 mod windows;

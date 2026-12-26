@@ -24,3 +24,6 @@ skyarch-skills = { version = "0.0.1", path = "../skyarch-skills" }
 skyarch-system = { version = "0.0.1", path = "../skyarch-system" }
 skyarch-ui = { version = "0.0.1", path = "../skyarch-ui" }
 serde_json = "1.0.157"
+
+[dev-dependencies]
+skyarch-tools = { version = "0.0.1", path = "../skyarch-tools" }

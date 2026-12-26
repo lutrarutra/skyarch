@@ -15,6 +15,9 @@ use crate::Skill;
 pub struct State {
     #[serde(default)]
     pub skills: BTreeMap<String, Entry>,
+    /// Those that were turned off again, as the user had consented to them: the same files need no new consent.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub off: BTreeMap<String, Entry>,
 }
 
 /// One skill's state.
@@ -87,13 +90,25 @@ impl State {
 
     /// Turns a skill on, as it is now (`hash`).
     pub fn turn_on(&mut self, id: &str, hash: String) {
+        self.off.remove(id);
         self.skills
             .insert(id.to_string(), Entry { consented: hash });
     }
 
     /// Turns a skill off; whether it was on.
     pub fn turn_off(&mut self, id: &str) -> bool {
-        self.skills.remove(id).is_some()
+        let was = self.skills.remove(id);
+        let on = was.is_some();
+        if let Some(entry) = was {
+            self.off.insert(id.to_string(), entry);
+        }
+        on
+    }
+
+    /// Whether the user has consented to `skill` as it is now (`hash`), on or off.
+    pub fn knows(&self, id: &str, hash: &str) -> bool {
+        let entry = self.skills.get(id).or_else(|| self.off.get(id));
+        entry.is_some_and(|entry| entry.consented == hash)
     }
 }
 

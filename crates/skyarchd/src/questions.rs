@@ -220,6 +220,7 @@ pub fn put(
     let stopping = chats.stopping(request);
     Stopped::over(stopping, gave_up.load(Ordering::SeqCst), false)?;
     let result = ended.told(questions)?;
+    held.desktop.answered(&said(&result));
     Ok(result)
 }
 

@@ -32,6 +32,7 @@ use serde_json::{Map, Value, json};
 use skyarch_apps::Apps;
 use skyarch_hypr::Address;
 use skyarch_tools::control::{self, Call, Question, Todo};
+use skyarch_tools::settings::SETTINGS;
 use skyarch_tools::{Action, Arrange, MAX_WORKSPACE, MouseButton, Point, Spot};
 
 use crate::agent::{self, ALL_BUT_DRAGS, Agent};
@@ -757,10 +758,6 @@ pub fn tools() -> Vec<Value> {
         .iter()
         .map(|(name, about)| format!("{name} ({about})"))
         .collect();
-    let settings: Vec<&str> = skyarch_tools::settings::SETTINGS
-        .iter()
-        .map(|s| s.key)
-        .collect();
     let read_only = |mut tool: Value| {
         tool["annotations"] = json!({ "readOnlyHint": true });
         tool
@@ -905,11 +902,11 @@ pub fn tools() -> Vec<Value> {
         ),
         tool(
             "set",
-            "Change a setting that the settings tool lists, with its values: never through a \
+            "Change or do what the settings tool finds, with its values: never through a \
              settings app.",
             json!({
-                "setting": { "type": "string", "enum": settings },
-                "value": { "type": "string", "minLength": 1, "maxLength": 30 },
+                "setting": { "type": "string", "maxLength": 40 },
+                "value": { "type": "string", "minLength": 1, "maxLength": 200 },
             }),
             &["setting", "value"],
         ),
@@ -921,8 +918,8 @@ pub fn tools() -> Vec<Value> {
         ),
         tool(
             "settings",
-            "The settings set can change, with their values now: those matching a few words, or \
-             all.",
+            "Find what set can change or do by a few words: the look, devices, power, apps, \
+             shortcuts, agents and their models, voice, skills, icons, updates. With values now.",
             json!({ "query": { "type": "string", "maxLength": 60 } }),
             &[],
         ),
@@ -2079,6 +2076,11 @@ pub fn serve(held: &mut Taken<'_>, job: ToolJob, parent: Option<&str>) -> Option
                     agent::look_up(desktop, agent, &Apps::load(), what, query)
                         .map(|lines| json!({ "lines": lines, "note": note }))
                         .map_err(Stopped::from)
+                }
+                // All of them with their values are more than an agent can use.
+                Call::Settings { query } if query.trim().is_empty() => {
+                    let keys: Vec<&str> = SETTINGS.iter().map(|s| s.key).collect();
+                    Ok(json!({ "settings": keys, "note": "look one up by a word or two" }))
                 }
                 call @ Call::Settings { .. } => {
                     desktop.handle(call).map_err(|e| e.to_string().into())
