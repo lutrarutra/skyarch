@@ -1,6 +1,7 @@
 # skyarch on your own MacBook
 
-For developing and testing on the Mac itself, beside macOS. Written for the 16-inch MacBook Pro of 2021 (M1 Pro
+**To only use skyarch, take [download.md](download.md)**: one command, and nothing to build. This page is for
+developing and testing on the Mac itself, beside macOS. Written for the 16-inch MacBook Pro of 2021 (M1 Pro
 or M1 Max); the 14-inch is the same, and what differs on the 13-inch with M1 is at the end. Written on
 2026-12-23, and since then gone through **on one Mac**, a 16-inch with M1 Pro: [reports/first-mac.md](reports/first-mac.md). What was a guess
 before that is in [reports/apple-silicon.md](reports/apple-silicon.md).

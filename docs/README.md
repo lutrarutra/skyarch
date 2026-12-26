@@ -7,7 +7,8 @@ Many of these were written while skyarch was being built. Each says its date or 
 | Document | What |
 |---|---|
 | [architecture.md](architecture.md) | how skyarch is built, with its [safety policy](architecture.md#safety-policy) |
-| [mac.md](mac.md) | skyarch on a MacBook with Apple Silicon, from macOS on |
+| [download.md](download.md) | installing skyarch on a Mac or a PC, and removing it: for everybody |
+| [mac.md](mac.md) | developing skyarch on a MacBook with Apple Silicon, from macOS on |
 | [quirks.md](quirks.md) | known limits, decisions, and what is still open |
 | [milestones.md](milestones.md) | what is planned, in which order |
 | [../dev/README.md](../dev/README.md) | the tools for development |
@@ -20,7 +21,7 @@ Many of these were written while skyarch was being built. Each says its date or 
 | [onboarding.md](onboarding.md) | installing, and the first login |
 | [updates.md](updates.md) | how updates work |
 | [installing.md](installing.md) | packages, the live image and the installer |
-| [release.md](release.md) | how packages are signed and published |
+| [release.md](release.md) | how packages and the images to install from are signed and published |
 | [platform-tuning.md](platform-tuning.md) | settings for local models |
 | [benchmark.md](benchmark.md) | how the agent is measured |
 | [hello-world.md](hello-world.md) | the first runnable version, December 2026 |

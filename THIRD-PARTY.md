@@ -39,6 +39,14 @@ used as shared libraries of the system.
 
 `cargo metadata --format-version 1 | jq -r '.packages[] | "\(.license)\t\(.name) \(.version)"' | sort` lists each one.
 
+## Offered beside skyarch
+
+| What | Where | License |
+|---|---|---|
+| The [installer of Asahi Linux](https://github.com/AsahiLinux/asahi-installer), v0.9.2, unchanged | `r2.skyarch.ai/downloads/mac`, started by `release/mac/install.sh` | MIT; what else is in it: [notice](release/mac/asahi-installer.txt) |
+
+The Mac's list for it (`release/src/image.rs`) follows the form of [Asahi's own](https://github.com/AsahiLinux/asahi-installer-data).
+
 ## Fetched only when you ask for it
 
 | What | License |

@@ -11,12 +11,14 @@ rest of the system comes to computers straight from Arch (on Macs Arch Linux ARM
 | `.github/workflows/release.yml` | a release, started by hand |
 | `.github/workflows/packages.yml` | builds the packages, for a release, or by hand to try them |
 | `.github/workflows/published.yml` | by hand: go back to an earlier list; the sign to wait |
+| `.github/workflows/images.yml` | by hand: publishes what people install skyarch from, for Macs or PCs; goes back to the one before |
 | `.github/workflows/daily.yml` | tries what is published with today's Arch, every day |
 | `release/` (`skyarch-release`) | signs, uploads, checks, goes back, tidies up |
+| `release/mac/install.sh` | what people start on a Mac. `skyarch-release` fills in the version, sizes and checksums |
 | `dev/release/make-key.sh` | makes the signing key, on your own computer |
 | `dev/release/build.sh`, `try-system.sh`, `try-desktop.sh` | what runs in the containers |
 | `dev/release/entry.sh`, `try-entry.sh` | the entry under *Releases* and its tag; tries that with made-up repositories |
-| `dev/release/try-publish.sh` | tries the whole way with made-up keys and packages; a minute, on any Arch computer |
+| `dev/release/try-publish.sh`, `try-images.sh` | tries the whole way with made-up keys, packages and images; two minutes, on any Arch computer |
 | `packaging/arch/skyarch-keyring` | the package that brings the public key to every computer |
 
 ## Set up once
@@ -184,7 +186,8 @@ private one ([prices](https://docs.github.com/en/billing/reference/actions-runne
 
 R2 ([prices](https://developers.cloudflare.com/r2/pricing/)): 10 GB, a million writes and ten million reads a month are free; then $0.0185 per GB and
 month (for older accounts $0.015 until 2027-03-15). Downloads cost nothing. The packages for a Mac are about 100 MB, and
-each release adds about 35, for four weeks after the next. So with weekly releases for both kinds it stays under 1 GB: nothing to pay.
+each release adds about 35, for four weeks after the next. So with weekly releases for both kinds it stays under 1 GB.
+The images come to that: two of each kind, and three while one is uploaded. What is over 10 GB costs some cents a month.
 
 ## Why it is made this way
 
@@ -196,18 +199,56 @@ each release adds about 35, for four weeks after the next. So with weekly releas
   what has a name never changes.
 - **Take a newer image** in `dev/release/in-arch.sh` now and then, for what was put right in gpg and curl, and newer actions.
 
-## The live medium and the Mac image, later
+## Images: what people install skyarch from
 
-Not made yet. How they will join:
+An image for Macs (`skyarch-mac-VERSION.zip`) and one for a PC's USB stick (`skyarch-pc-VERSION.iso`), each built by a workflow of its own from the published
+packages, and each published by itself. What people read about them: [download.md](download.md).
 
-- **The medium (ISO):** another job after *Sign and publish*, on x86_64, `cargo xtask iso`. Today that builds the packages itself; it should
-  take the published ones, but for `skyarch-installer`, which stays off the list and is only on the medium. A free runner has 14 GB of disk,
-  which may be too little: to be tried.
-- **The Mac image:** a root file system for Asahi's installer, made in the ARM container from the published packages, with a list for the installer
-  that says where it is.
-- **Both** go into the same bucket under `downloads/`, with the date in the name, a file of sums and its signature by the same key. The page to download
-  them names the newest. They are gigabytes: keep the last two, or the 10 GB are soon full. `skyarch-release` sends a file in one
-  piece, which R2 takes up to 5 GB.
+1. Start the workflow that builds the image, on `main`, and wait for it and its trials.
+2. *Actions*, *Images*, *Run workflow*: *Publish an image*, for which computers, the number of that run (at the end of its address), and what is new, in one line.
+
+```text
+downloads/versions.json                          what the website shows
+downloads/mac/skyarch-mac-VERSION.zip  .sh       the image, and the script that installs it and no other
+downloads/mac/install.sh  installer_data.json    the newest one's script, and its list for Asahi's installer
+downloads/mac/asahi-installer-v0.9.2.tar.gz .txt that installer, with its license
+downloads/pc/skyarch-pc-VERSION.iso  .iso.sha256  .iso.sig
+```
+
+It looks at the image, uploads it in parts of 64 MB (R2 takes 5 GiB at once at most), fetches it by the public address and compares the sum. Then come the small files, and
+`versions.json` last. The last two images of each kind stay. Older ones are deleted.
+
+- **When an image is bad:** *Images*, *Go back to the one before*. The website offers that one again, and `install.sh` installs it. The bad one's files stay until the next is
+  published. It goes one step back, as no more are kept.
+- **A published image never changes.** One that is built again from the same `skyarch-git` needs another version, such as `0.0.1-r1506-2`.
+- **After a failure** run it again: what has arrived isn't uploaded again. `versions.json` isn't for changing by hand: the next one refuses a list that it didn't write.
+- `skyarch-release image try FILE FOLDER` looks at an image without the store, and writes a Mac's script and list into the folder.
+
+### How a Mac's image has to look
+
+Asahi's installer looks at little of it, and fails only after it has divided the disk. So `skyarch-release` refuses an image that isn't like this (`release/src/zip.rs`):
+
+| | |
+|---|---|
+| `root.img` | the root file system. Its size is a multiple of 4096 bytes. It has to grow by itself at the first start: its partition is made larger |
+| `esp/m1n1/boot.bin`, `esp/EFI/BOOT/BOOTAA64.EFI` | m1n1 with the device trees and U-Boot, and what that starts. At most 300 MB in `esp/` |
+| every folder in `esp/` | is named in the zip, before what is in it, as `zip -r` does |
+| `skyarch.icns` | `branding/skyarch.icns`, for Apple's start menu. Without it Asahi's logo is there |
+| nothing else | and no links, no `esp/vendorfw`, no encryption, and only "stored" or "deflate" |
+
+The EFI partition gets the volume id `5C7A-2C01`, and the installer asks for at least 2.5 GB + 2 × (0.52 GB + `root.img`).
+
+### Asahi's installer
+
+We take one version of it, by its checksum (`release/src/image.rs`), and keep a copy, as old versions are taken away there. Read in its source, v0.9.2:
+
+- It takes an image from the web without a checksum; only the zip's own CRC-32 is compared, once the disk is written. So our script downloads the image before, checks its
+  SHA-256, and gives it to the installer as a file.
+- It offers to send a report to Asahi only if `REPORT` and `REPORT_TAG` are set. Our script starts it without them.
+- **For another version:** read `git diff v0.9.2 NEW -- src` there, mostly `osinstall.py`, `urlcache.py`, `main.py` and `reporting.py`; change the name, size and sum in `image.rs` and
+  `release/mac/asahi-installer.txt`; run `dev/release/try-publish.sh`, which has Asahi's own code read our list and image; try it on a Mac.
+- Asahi's [guidelines for distributions](https://asahilinux.org/docs/alt/policy/) are optional. They ask, among others: to host the installer and images ourselves, to have new versions of their
+  packages within two weeks, to make the root file system's UUID anew at the first start, to keep images up to date, and to test them on several Macs before.
 
 ## What was tried
 
@@ -221,6 +262,8 @@ On an M1 Pro with Arch Linux ARM, 2026-12-25, never against R2 or GitHub:
 - `try-desktop.sh`, with the installed skyarch as a window in a desktop.
 - The workflows with actionlint, the scripts with shellcheck; not what was added on 2026-12-26 for the entry under *Releases*.
 - `dev/release/try-entry.sh`, 2026-12-26, against a stand-in for GitHub.
+- `try-images.sh`, 2026-12-26: made-up images published to the stand-in; the Mac's script with stand-ins for macOS's commands, by today's bash and by bash 3.2 as macOS has it, up to where
+  the installer starts; and Asahi's own code (v0.9.2) installing a made-up image from our list into files. Not on a Mac, and never against R2.
 
 **Only GitHub can show:** whether the containers build all of it, in what time and with 8 GB of memory and 14 GB of disk; whether the runners' kernels
 have `vkms`, and Hyprland draws with it (if not, the daily look goes without the desktop); how R2 answers for real, and whether the custom domain

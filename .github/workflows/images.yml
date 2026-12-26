@@ -1,0 +1,97 @@
+name: Images
+
+# By hand: publishes the image that people install skyarch from, for Macs or for PCs, as a run of the workflow that builds
+# it left it, and takes the newest off the website again: docs/release.md, Images.
+on:
+  workflow_dispatch:
+    inputs:
+      task:
+        description: What to do
+        type: choice
+        options:
+          - Show what the website has
+          - Publish an image
+          - Go back to the one before
+      computer:
+        description: For which computers
+        type: choice
+        options: [mac, pc]
+      run:
+        description: "To publish: the number of the run that built it, from its address (…/actions/runs/NUMBER)"
+      changes:
+        description: "To publish: what is new, one line for the website of at most 300 characters"
+
+permissions:
+  contents: read
+
+concurrency: images
+
+jobs:
+  change:
+    name: ${{ inputs.task }} (${{ inputs.computer }})
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    environment: release
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: A run on main that has passed
+        id: run
+        if: inputs.task == 'Publish an image'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.run }}
+          COMPUTER: ${{ inputs.computer }}
+        run: |
+          stop() { echo "::error::$1"; exit 1; }
+          [[ $RUN =~ ^[0-9]+$ ]] || stop "which run built it? Its number is in its address"
+          case $COMPUTER in
+            mac) workflow=mac-image.yml artifact=mac-image ;;
+            *) workflow=iso.yml artifact=iso ;;
+          esac
+          # Not a pull request's: that can bring a workflow of its own.
+          said=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" \
+            --jq '[.path, .head_branch, .event, .conclusion, .head_repository.full_name] | join(" ")')
+          [[ $said == ".github/workflows/$workflow main workflow_dispatch success $GITHUB_REPOSITORY" ]] ||
+            stop "that run isn't a passed one of $workflow, started by hand on main: $said"
+          echo "artifact=$artifact" >>"$GITHUB_OUTPUT"
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.task == 'Publish an image'
+        with:
+          name: ${{ steps.run.outputs.artifact }}
+          path: target/image
+          run-id: ${{ inputs.run }}
+          github-token: ${{ github.token }}
+
+      - run: cargo build --release --locked -p skyarch-release
+
+      - env:
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ vars.R2_BUCKET }}
+          R2_BUCKET_URL: ${{ vars.R2_BUCKET_URL }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          # An ISO is signed with it.
+          SKYARCH_SIGNING_KEY: ${{ secrets.SKYARCH_SIGNING_KEY }}
+          TASK: ${{ inputs.task }}
+          COMPUTER: ${{ inputs.computer }}
+          CHANGES: ${{ inputs.changes }}
+        run: |
+          case $TASK in
+            "Show what the website has") dev/release/in-arch.sh image show ;;
+            "Go back to the one before") dev/release/in-arch.sh image back "$COMPUTER" ;;
+            "Publish an image")
+              shopt -s nullglob
+              images=(target/image/skyarch-"$COMPUTER"-*.zip target/image/skyarch-"$COMPUTER"-*.iso)
+              ((${#images[@]} == 1)) || { echo "::error::the run has ${#images[@]} images, not one"; exit 1; }
+              dev/release/in-arch.sh image publish "${images[0]}" "$CHANGES"
+              ;;
+            *) exit 1 ;;
+          esac

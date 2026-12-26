@@ -14,6 +14,7 @@ import datetime
 import hashlib
 import hmac
 import os
+import re
 import sys
 import threading
 import urllib.parse
@@ -23,6 +24,7 @@ from xml.sax.saxutils import escape
 SECRET = 'a "secret"\\with/odd+signs'
 ROOT = os.path.realpath(sys.argv[1])
 LOCK = threading.Lock()
+PARTS = {}
 
 
 def mac(key, text):
@@ -79,10 +81,13 @@ class Asked(BaseHTTPRequestHandler):
             print(self.command, place, key, self.headers.get("Cache-Control", "-"), file=log)
         if not (file + "/").startswith(ROOT + "/"):
             return self.answer(400)
-        if place == "public" and self.command == "GET":
+        if place == "public" and self.command in ("GET", "HEAD"):
             return self.give(file)
         if place != "bucket" or not self.signed(body):
             return self.answer(403)
+        query = dict(urllib.parse.parse_qsl(address.query, keep_blank_values=True))
+        if "uploads" in query or "uploadId" in query:
+            return self.in_parts(file, query, body)
         if self.command == "GET":
             return self.give(file) if key else self.list(urllib.parse.parse_qs(address.query, keep_blank_values=True))
         if self.command == "DELETE":
@@ -100,7 +105,39 @@ class Asked(BaseHTTPRequestHandler):
                 to.write(body)
         self.answer(200)
 
-    do_GET = do_PUT = do_DELETE = handle_any
+    do_GET = do_HEAD = do_PUT = do_POST = do_DELETE = handle_any
+
+    def in_parts(self, file, query, body):
+        """A large file: begun, sent in parts, and put together when each is named by its sum."""
+        if "uploads" in query:
+            upload = f"{len(PARTS)}/+="
+            PARTS[upload] = {}
+            return self.answer(200, f"<InitiateMultipartUploadResult><UploadId>{upload}</UploadId></InitiateMultipartUploadResult>".encode())
+        parts = PARTS.get(query["uploadId"])
+        if parts is None:
+            return self.answer(404)
+        if self.command == "DELETE":
+            del PARTS[query["uploadId"]]
+            return self.answer(204)
+        if self.command == "PUT":
+            with LOCK:
+                if self.broken():
+                    self.close_connection = True
+                    return self.connection.close()
+            tag = f'"{hashlib.md5(body).hexdigest()}"'
+            parts[int(query["partNumber"])] = tag, body
+            return self.answer(200, ETag=tag)
+        named = re.findall(r"<Part><PartNumber>(\d+)</PartNumber><ETag>(.*?)</ETag></Part>", body.decode())
+        # All but the last have to be of one size, of 5 MiB or more.
+        sizes = [len(parts[n][1]) for n in sorted(parts)]
+        if [(int(n), tag) for n, tag in named] != [(n, parts[n][0]) for n in sorted(parts)] or \
+                any(size != sizes[0] or size < 5 << 20 for size in sizes[:-1]):
+            return self.answer(400)
+        os.makedirs(os.path.dirname(file), exist_ok=True)
+        with open(file, "wb") as to:
+            to.writelines(parts[n][1] for n in sorted(parts))
+        del PARTS[query["uploadId"]]
+        self.answer(200, b"<CompleteMultipartUploadResult></CompleteMultipartUploadResult>")
 
     def broken(self):
         try:
@@ -116,7 +153,17 @@ class Asked(BaseHTTPRequestHandler):
         if not os.path.isfile(file):
             return self.answer(404, b"no such file")
         with open(file, "rb") as content:
-            self.answer(200, content.read())
+            body = content.read()
+        if self.command == "HEAD":
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            return self.end_headers()
+        part = re.fullmatch(r"bytes=(\d+)-(\d*)", self.headers.get("Range", ""))
+        if part:
+            first, last = int(part[1]), int(part[2] or len(body) - 1)
+            said = f"bytes {first}-{min(last, len(body) - 1)}/{len(body)}"
+            return self.answer(206, body[first:last + 1], Content_Range=said)
+        self.answer(200, body)
 
     def list(self, query):
         prefix, after = query["prefix"][0], query["start-after"][0]

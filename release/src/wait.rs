@@ -71,7 +71,7 @@ fn json(packages: &str, arch: &str, why: &str, from: &str, until: &str) -> Resul
     ))
 }
 
-fn quoted(text: &str) -> String {
+pub fn quoted(text: &str) -> String {
     let mut quoted = String::from("\"");
     for c in text.chars() {
         match c {

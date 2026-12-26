@@ -1,15 +1,23 @@
 //! The place on the web: Cloudflare R2, which speaks S3, by curl. curl signs the requests itself (`--aws-sigv4`), and
 //! is told everything on its stdin, so that no secret is on a command line. It is there wherever pacman is.
 
+use std::fmt::Write as _;
+use std::fs::File;
+use std::io::{Read, Write as _};
 use std::path::Path;
+use std::process::Stdio;
 
-use crate::{Result, output_with, setting, sha256, tool};
+use crate::{Result, Temporary, at, output_with, setting, sha256, tool, write};
 
 /// pacman looks each time whether the list has changed, and takes the list and its signature one after the other: an
 /// old one of either, kept on the way, wouldn't go with the new one of the other.
 pub const LIST: &str = "no-cache";
 /// What has this name never changes.
 pub const PACKAGE: &str = "public, max-age=31536000, immutable";
+
+/// A large file goes there in parts of this size: R2 takes up to 5 GiB at once, and ten thousand parts. A part that
+/// breaks off is sent again, and not all of it.
+const PART: u64 = 64 << 20;
 
 /// What to ask of curl: lines of its settings.
 type Ask = Vec<(&'static str, String)>;
@@ -72,6 +80,41 @@ impl Store {
         found(vec![("url", address), ("output", text(to)?)], key)
     }
 
+    /// Fetches a file from somewhere else.
+    pub fn fetch(address: &str, to: &Path) -> Result<bool> {
+        let ask = vec![("url", address.to_owned()), ("output", text(to)?)];
+        found(ask, address)
+    }
+
+    /// The sum of a file as everybody gets it. It is kept nowhere, as it may be larger than the memory.
+    pub fn public_sum(&self, key: &str) -> Result<String> {
+        let settings = format!(
+            "silent\nshow-error\nfail\nconnect-timeout = 30\nmax-time = 3600\n{}",
+            line("url", &format!("{}/{key}", self.public))?
+        );
+        let failed = |e: std::io::Error| format!("curl: {e}");
+        let mut curl = tool("curl")
+            .args(["-q", "--config", "-"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .map_err(failed)?;
+        if let Some(mut stdin) = curl.stdin.take() {
+            stdin.write_all(settings.as_bytes()).map_err(failed)?;
+        }
+        let content = curl.stdout.take().ok_or("curl has no stdout")?;
+        let sum = tool("sha256sum")
+            .stdin(content)
+            .output()
+            .map_err(|e| format!("sha256sum: {e}"))?;
+        let status = curl.wait().map_err(failed)?;
+        if !status.success() || !sum.status.success() {
+            return Err(format!("curl: {status}"));
+        }
+        let sum = String::from_utf8_lossy(&sum.stdout);
+        Ok(sum.split_whitespace().next().unwrap_or_default().to_owned())
+    }
+
     /// Puts a file there. With `only_new` it stays as it is if there is one of that name, and this says false.
     pub fn put(&self, key: &str, from: &Path, cache: &str, only_new: bool) -> Result<bool> {
         let mut ask = self.ask_to_put(key, from, cache)?;
@@ -83,6 +126,77 @@ impl Store {
             "412" if only_new => Ok(false),
             code => Err(format!("{key} wasn't taken: the store says {code}")),
         }
+    }
+
+    /// Puts a file of any size there, in parts. It is there when all have arrived, and not before.
+    pub fn put_large(&self, key: &str, from: &Path, cache: &str) -> Result {
+        let mut ask = self.ask(&format!("{key}?uploads="))?;
+        ask.push(("request", "POST".into()));
+        ask.push(("header", format!("Cache-Control: {cache}")));
+        ask.push(("header", "Content-Type: application/octet-stream".into()));
+        let (code, said) = curl(&[ask])?;
+        let upload = between(&said, "<UploadId>", "</UploadId>")
+            .filter(|_| code == "200")
+            .ok_or(format!("{key} wasn't taken: the store says {code}"))?;
+        self.put_parts(key, from, &escaped(upload))
+            .inspect_err(|_| {
+                // Else R2 does it after a week.
+                let gone = self.ask(&format!("{key}?uploadId={}", escaped(upload)));
+                let _ = gone.and_then(|mut ask| {
+                    ask.push(("request", "DELETE".into()));
+                    curl(&[ask])
+                });
+            })
+    }
+
+    fn put_parts(&self, key: &str, from: &Path, upload: &str) -> Result {
+        let work = Temporary::new()?;
+        let part = work.0.join("part");
+        let mut file = File::open(from).map_err(|e| at(from, e))?;
+        let mut all = String::from("<CompleteMultipartUpload>");
+        for n in 1.. {
+            let mut content = Vec::new();
+            let read = (&mut file).take(PART).read_to_end(&mut content);
+            if read.map_err(|e| at(from, e))? == 0 {
+                break;
+            }
+            write(&part, &content)?;
+            let mut ask = self.ask(&format!("{key}?partNumber={n}&uploadId={upload}"))?;
+            ask.push(("upload-file", text(&part)?));
+            ask.push((
+                "header",
+                format!("x-amz-content-sha256: {}", sha256(&part)?),
+            ));
+            ask.push(("dump-header", "-".into()));
+            let (code, said) = curl(&[ask])?;
+            // The store's name for the part. Of several answers, the last.
+            let tag = said.lines().rev().find_map(|line| {
+                let (name, value) = line.split_once(':')?;
+                name.eq_ignore_ascii_case("etag").then(|| value.trim())
+            });
+            let Some(tag) = tag.filter(|_| code == "200") else {
+                return Err(format!(
+                    "part {n} of {key} wasn't taken: the store says {code}"
+                ));
+            };
+            write!(
+                all,
+                "<Part><PartNumber>{n}</PartNumber><ETag>{tag}</ETag></Part>"
+            )
+            .expect("a String");
+        }
+        all += "</CompleteMultipartUpload>";
+        write(&part, all.as_bytes())?;
+        let mut ask = self.ask(&format!("{key}?uploadId={upload}"))?;
+        ask.push(("request", "POST".into()));
+        ask.push(("header", "Content-Type: application/xml".into()));
+        ask.push(("data-binary", format!("@{}", text(&part)?)));
+        let (code, said) = curl(&[ask])?;
+        // It may say 200 first, and then what went wrong.
+        if code == "200" && said.contains("<CompleteMultipartUploadResult") {
+            return Ok(());
+        }
+        Err(format!("{key} wasn't put together: the store says {code}"))
     }
 
     /// Puts files that go together there at the same moment, as nearly as it can be had.
@@ -224,12 +338,15 @@ fn escaped(text: &str) -> String {
     escaped
 }
 
+/// What stands between these two for the first time.
+fn between<'a>(text: &'a str, start: &str, end: &str) -> Option<&'a str> {
+    Some(text.split_once(start)?.1.split_once(end)?.0)
+}
+
 /// The files in S3's answer. Their names are ours, so nothing in them is escaped.
 fn listed(answer: &str) -> Vec<Object> {
     let of = |part: &str, tag: &str| {
-        let (_, rest) = part.split_once(&format!("<{tag}>"))?;
-        let (value, _) = rest.split_once(&format!("</{tag}>"))?;
-        Some(value.to_owned())
+        between(part, &format!("<{tag}>"), &format!("</{tag}>")).map(str::to_owned)
     };
     let parts = answer.split("<Contents>").skip(1);
     parts

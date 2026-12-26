@@ -1,5 +1,5 @@
 //! Puts skyarch's packages on the web: signs them, adds them to the list that pacman reads, and uploads both to
-//! Cloudflare R2. docs/release.md says how a release is made. Try it with `dev/release/try-publish.sh`.
+//! Cloudflare R2. The images that people install skyarch from go there too. docs/release.md says how a release is made. Try it with `dev/release/try-publish.sh`.
 //!
 //! It is a program of its own, apart from xtask, as it runs beside the signing key: it has no dependencies, and asks
 //! only programs that a plain Arch has with base-devel (gpg, curl, repo-add, vercmp, bsdtar).
@@ -10,11 +10,13 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Output, Stdio};
 
+mod image;
 mod list;
 mod publish;
 mod sign;
 mod store;
 mod wait;
+mod zip;
 
 const USAGE: &str = "\
 Usage: skyarch-release <task>
@@ -29,6 +31,11 @@ Usage: skyarch-release <task>
   wait put PACKAGES ARCH DAYS WHY
                                 puts it up, in place of the one that is there
   wait end                      nobody needs to wait any more
+  image publish FILE CHANGES    publish skyarch-mac-VERSION.zip or skyarch-pc-VERSION.iso, to install skyarch from.
+                                CHANGES: what is new, a line for the website
+  image try FILE FOLDER         only look at it, and write a Mac's script and list into FOLDER
+  image show                    what the website shows
+  image back COMPUTER           take the newest off, so that the one before is it again. COMPUTER: mac or pc
 
 Environment:
   R2_ACCOUNT_ID, R2_BUCKET      where to upload
@@ -61,6 +68,10 @@ fn main() -> ExitCode {
             wait::file(packages, arch, days, why).and_then(|file| wait::put(&file))
         }
         ["wait", "end"] => wait::put(wait::NONE),
+        ["image", "publish", file, changes] => image::publish(Path::new(file), changes),
+        ["image", "try", file, folder] => image::try_out(Path::new(file), Path::new(folder)),
+        ["image", "show"] => image::show(),
+        ["image", "back", computer] => image::back(computer),
         _ => Err(USAGE.into()),
     };
     match result {
