@@ -92,13 +92,19 @@ def is_start_picture(width, height, rgb):
     return blue > 20 and orange > 10 and outside == 0 and dark > points * 0.85
 
 
+def is_lit(width, height, rgb):
+    """Most of the screen isn't black: a desktop or a login screen, not the start picture or text."""
+    points = [max(pixel) >= 12 for _, _, pixel in grid(width, height, rgb, 16)]
+    return sum(points) > len(points) / 2
+
+
 # ------------------------------------------------------------------------------------------------ the virtual PC
 
 
 class Machine:
     """A virtual PC that is on."""
 
-    def __init__(self, trial, drives, stick=None):
+    def __init__(self, trial, name, drives, stick=None):
         self.trial = trial
         out = trial.out
         self.sockets = [out / "qmp", out / "port"]
@@ -127,13 +133,21 @@ class Machine:
         if stick:
             command += ["-drive", f"if=none,id=stick,format=raw,readonly=on,file={stick}"]
             command += ["-device", "usb-storage,drive=stick,removable=on,bootindex=0"]
+        # What systemd and the kernel say, by a way of its own: it is there also when the port is silent.
+        self.serial = out / f"{name}-serial.log"
+        command += ["-serial", f"file:{self.serial}"]
+        command += credential(
+            "systemd.extra-unit.skyarch-trial-journal.service",
+            "[Unit]\nDescription=The journal for the trial\nConditionPathExists=!/etc/initrd-release\n"
+            "[Service]\nExecStart=/bin/bash -c 'exec journalctl -b -f -n all --no-hostname >/dev/ttyS0'\n",
+        )
         command += credential("skyarch-trial", (HERE / "guest.sh").read_text())
         command += credential(
             "systemd.extra-unit.skyarch-trial.service",
             "[Unit]\nDescription=The trial's way in\nConditionPathExists=!/etc/initrd-release\n"
             "[Service]\nExecStart=/bin/bash /run/credentials/@system/skyarch-trial\n",
         )
-        command += credential("systemd.unit-dropin.multi-user.target~trial", "[Unit]\nWants=skyarch-trial.service\n")
+        command += credential("systemd.unit-dropin.multi-user.target~trial", "[Unit]\nWants=skyarch-trial.service skyarch-trial-journal.service\n")
         self.log = open(out / "qemu.log", "a")
         self.process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=self.log, stderr=self.log)
         self.qmp = self.connect(self.sockets[0]).makefile("rw")
@@ -250,6 +264,7 @@ class Trial:
         self.pictures = 0
         self.last = None
         self.start_picture = False
+        self.lit = None  # since when the screen shows more than text or the start picture
         self.machine = None
         for folder in ("/usr/share/OVMF", "/usr/share/edk2/x64"):
             for code, variables in (("OVMF_CODE_4M.fd", "OVMF_VARS_4M.fd"), ("OVMF_CODE.4m.fd", "OVMF_VARS.4m.fd")):
@@ -283,6 +298,10 @@ class Trial:
     def look(self, name):
         """Keeps a picture of the screen if it has changed much, and sees whether it is the start picture."""
         width, height, rgb = self.machine.screen()
+        if not self.start_picture or not is_lit(width, height, rgb):
+            self.lit = None
+        elif self.lit is None:
+            self.lit = time.monotonic()
         if not self.start_picture and is_start_picture(width, height, rgb):
             self.start_picture = True
             self.keep("start-picture", width, height, rgb)
@@ -312,23 +331,37 @@ class Trial:
     def start(self, name, drives, stick=None, meanwhile=None):
         """Starts a virtual PC and waits until its system answers; `meanwhile` is called again and again until then."""
         say(f"starting {name}")
-        self.start_picture = False
-        self.machine = Machine(self, drives, stick)
-        number = self.machine.begin("true")
+        self.start_picture, self.lit = False, None
+        self.machine = Machine(self, name, drives, stick)
 
         def answers():
             if meanwhile:
                 meanwhile()
-            return self.machine.answer(number, 0.2)
+            if self.machine.answer(0, 0.2):
+                return "yes"
+            return "silent" if self.lit and time.monotonic() - self.lit > 45 else None
 
-        up = self.wait("its system answers", 300, answers, name, every=0.1)
+        up = self.wait("the start ended", 300, answers, name, every=0.1)
+        if up == "yes" and not self.start_picture:
+            # The system may answer before its picture is drawn.
+            self.wait("the start picture", 30, lambda: self.start_picture, name, every=0.1)
         self.check(f"{name}: the start picture was there", self.start_picture)
+        if up == "yes":
+            return
         if not up:
             # The text behind the picture.
             self.machine.press("esc")
             time.sleep(2)
-            self.picture(f"{name}-stuck")
-            raise Stop(f"{name}: its system didn't come up within 5 minutes; the last pictures show where it stopped")
+        self.picture(f"{name}-stuck")
+        said = self.machine.serial.read_text(errors="replace")
+        if "systemd[1]" in said:
+            lines = [line for line in said.splitlines() if re.search("skyarch-trial|virtio|vport|credential", line, re.I)]
+            say(f"{self.machine.serial.name} has the journal. On the trial's way in:\n" + "\n".join(lines[-30:])[-4000:])
+        else:
+            say(f"{self.machine.serial.name} has no journal: systemd didn't get or start the trial's units")
+        if up:
+            raise Stop(f"{name}: the screen shows a desktop or login for 45 s, but the trial's way in is silent: a fault of the trial")
+        raise Stop(f"{name}: its system didn't come up within 5 minutes; the last pictures show where it stopped")
 
     def units(self, name, user):
         m = self.machine

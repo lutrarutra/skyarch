@@ -211,7 +211,7 @@ these side by side, each with its pictures of the screen, journals and `archinst
   keyboard. If that fails, it says where, starts the install through the service's bus interface so that the rest is tried too, and
   ends as failed. Super+Y is held on the virtual keyboard either way.
 - **Its way into the system** is a small script that the virtual firmware hands to systemd (`dev/iso/guest.sh`); nothing
-  of it is on the medium.
+  of it is on the medium. The system's journal also goes to a serial port, `medium-serial.log` and `installed-serial.log`: there also when that way is silent.
 - **Drives for more trials**: `dev/iso/disks.sh` makes files with partitions as Windows makes them (`windows`, with free room; `data`, with a second NTFS
   partition in its place) or a Linux (`linux`), and compares them (`sums`, `same`): the boot partition file by file, as an install may add
   to it, all others byte by byte, but for those that are named. A new trial is a function in `trial.py` and a line in the workflow.
