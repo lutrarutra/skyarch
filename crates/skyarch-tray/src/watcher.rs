@@ -355,14 +355,11 @@ impl Here {
         };
         let path: OwnedObjectPath = ObjectPath::try_from(path).ok()?.into();
         let name = BusName::try_from(name).ok()?;
-        let owner = within(SOON, self.dbus.get_name_owner(name))
-            .await
-            .ok()?
-            .ok()?;
+        // However long the bus takes: programs tell of their icon only once, and it would be lost for good.
+        let owner = self.dbus.get_name_owner(name).await.ok()?;
         let process = async |name: &str| {
             let name = BusName::try_from(name).ok()?;
-            let asked = self.dbus.get_connection_unix_process_id(name);
-            within(SOON, asked).await.ok()?.ok()
+            self.dbus.get_connection_unix_process_id(name).await.ok()
         };
         let pid = process(&owner).await?;
         // Nobody puts up an icon in another's name.

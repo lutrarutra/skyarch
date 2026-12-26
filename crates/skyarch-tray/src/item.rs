@@ -20,8 +20,11 @@ use crate::words::{is_taken, plain, unmarked};
 
 pub const ITEM: &str = "org.kde.StatusNotifierItem";
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
-/// How long a program may take to answer.
+/// How long a program may take to answer a person.
 pub const SOON: Duration = Duration::from_secs(2);
+/// How long it may take to say what its icon is. Nobody waits for that, and a program is often busy just
+/// after its start: what comes late is still the icon, and asking again takes it as long again.
+const PATIENT: Duration = Duration::from_secs(10);
 /// How large an answer may be: with pixels, and without. Several sizes of a large icon fit in the first.
 const PIXELS: usize = 8 * 1024 * 1024;
 const WORDS: usize = 64 * 1024;
@@ -109,7 +112,7 @@ async fn property<T: Type + DeserializeOwned>(
 ) -> Result<Option<T>, Silent> {
     let body = (ITEM, name);
     let asked = bus.call_method(Some(&at.bus), &at.path, Some(PROPERTIES), "Get", &body);
-    let Ok(answer) = within(SOON, asked).await? else {
+    let Ok(answer) = within(PATIENT, asked).await? else {
         return Ok(None);
     };
     let body = answer.body();

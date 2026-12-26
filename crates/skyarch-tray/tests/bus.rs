@@ -2,7 +2,8 @@
 
 mod program;
 
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -38,8 +39,43 @@ impl Bus {
     }
 
     fn tray(&self) -> Shown {
+        self.tray_at(self.1.clone())
+    }
+
+    /// An address of this bus where all that comes after the first word of an icon comes late.
+    fn late(&self, by: Duration) -> String {
+        let mut parts = self.1.split([':', ',']);
+        let path = parts.find_map(|part| part.strip_prefix("path=")).unwrap();
+        let mut bus = UnixStream::connect(path).unwrap();
+        let own = std::env::temp_dir().join(format!("skyarch-tray-bus-{}", std::process::id()));
+        let door = UnixListener::bind(&own).unwrap();
+        let address = format!("unix:path={}", own.display());
+        std::thread::spawn(move || {
+            let (mut tray, _) = door.accept().unwrap();
+            std::fs::remove_file(own).unwrap();
+            let (mut from, mut to) = (tray.try_clone().unwrap(), bus.try_clone().unwrap());
+            std::thread::spawn(move || {
+                let _ = std::io::copy(&mut from, &mut to);
+                let _ = to.shutdown(std::net::Shutdown::Both);
+            });
+            let word = b"RegisterStatusNotifierItem";
+            let (mut some, mut told) = ([0; 4096], false);
+            while let Ok(n @ 1..) = bus.read(&mut some) {
+                if tray.write_all(&some[..n]).is_err() {
+                    return;
+                }
+                if !told && some[..n].windows(word.len()).any(|part| part == word) {
+                    told = true;
+                    std::thread::sleep(by);
+                }
+            }
+        });
+        address
+    }
+
+    fn tray_at(&self, address: String) -> Shown {
         let (to, items) = async_channel::bounded(1);
-        let tray = Tray::on(Some(self.1.clone()), to);
+        let tray = Tray::on(Some(address), to);
         let shown = Shown { tray, items };
         // Until it has the name nobody can tell it anything.
         let since = Instant::now();
@@ -212,6 +248,27 @@ fn one_that_hangs_keeps_nobody_up() {
 }
 
 #[test]
+fn one_that_is_slow_is_shown_all_the_same() {
+    let Some(bus) = Bus::new() else { return };
+    let shown = bus.tray();
+    let _slow = bus.program(Says {
+        takes: Duration::from_secs(3),
+        ..Says::default()
+    });
+    let item = shown.when(|items| items.len() == 1).remove(0);
+    assert!(item.icon.picture.is_some());
+}
+
+#[test]
+fn an_icon_told_of_while_the_bus_is_slow_isnt_lost() {
+    let Some(bus) = Bus::new() else { return };
+    let shown = bus.tray_at(bus.late(Duration::from_secs(3)));
+    // It tells of it once, as programs do.
+    let _app = bus.program(Says::default());
+    shown.when(|items| items.len() == 1);
+}
+
+#[test]
 fn one_that_changes_all_the_time_is_read_a_few_times() {
     let Some(bus) = Bus::new() else { return };
     let shown = bus.tray();
@@ -238,7 +295,8 @@ fn one_that_changes_all_the_time_is_read_a_few_times() {
 fn what_isnt_what_it_says_does_no_harm() {
     let Some(bus) = Bus::new() else { return };
     let shown = bus.tray();
-    let huge = vec![(30_000, 30_000, vec![1; 64]), square(1200, [255; 4])];
+    // The second is just larger than any that is looked at: here each byte of it takes its time.
+    let huge = vec![(30_000, 30_000, vec![1; 64]), square(1025, [255; 4])];
     let _bad = bus.program(Says {
         id: "skyarch".into(),
         title: "Wi-Fi".into(),

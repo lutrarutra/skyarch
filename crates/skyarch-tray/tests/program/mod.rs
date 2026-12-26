@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use zbus::blocking::Connection;
 use zbus::blocking::connection::Builder;
@@ -36,6 +37,8 @@ pub struct Says {
     pub activates: bool,
     /// Whether it never answers.
     pub hangs: bool,
+    /// How long it takes to give its picture.
+    pub takes: Duration,
     /// How many items its menu has besides the usual ones.
     pub more: i32,
 }
@@ -58,6 +61,7 @@ impl Default for Says {
             only_menu: false,
             activates: true,
             hangs: false,
+            takes: Duration::ZERO,
             more: 0,
         }
     }
@@ -117,7 +121,9 @@ impl Item {
 
     #[zbus(property)]
     async fn icon_pixmap(&self) -> Vec<Pixmap> {
-        hang(&self.says).await.pixmaps
+        let says = hang(&self.says).await;
+        async_io::Timer::after(says.takes).await;
+        says.pixmaps
     }
 
     #[zbus(property)]
