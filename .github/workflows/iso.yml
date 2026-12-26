@@ -1,0 +1,152 @@
+name: Medium for PCs
+
+# Builds the medium that PCs start from and install with (an ISO), and tries it in virtual PCs: docs/installing.md. Started
+# by hand only, without secrets: it takes what is published, and publishes nothing.
+on:
+  workflow_dispatch:
+    inputs:
+      packages:
+        description: skyarch's packages on it
+        type: choice
+        options:
+          - as published
+          - this commit's (built first, half an hour more)
+      number:
+        description: For another medium of the same packages, 2 or more (skyarch-pc-VERSION-2.iso); empty for the first
+      trials:
+        description: Try it in virtual PCs
+        type: boolean
+        default: true
+      graphics:
+        description: The virtual PCs' graphics; virgl has 3D
+        type: choice
+        options: [software, virgl]
+
+permissions:
+  contents: read
+
+concurrency: iso-${{ github.ref }}
+
+jobs:
+  packages:
+    name: Packages
+    if: inputs.packages != 'as published'
+    uses: ./.github/workflows/packages.yml
+    with:
+      commit: ${{ github.sha }}
+      computers: '["x86_64"]'
+      published: ${{ vars.R2_BUCKET_URL }}
+
+  build:
+    name: Build
+    needs: packages
+    # Also where no packages were to be built.
+    if: ${{ !cancelled() && needs.packages.result != 'failure' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the version counts the commits: packaging/version.sh
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.packages != 'as published'
+        with:
+          name: packages-x86_64
+          path: target/packages
+
+      - name: Make room
+        run: |
+          mkdir -p target/packages/x86_64 target/iso
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup
+          df -h /
+
+      - run: dev/release/arch-image.sh
+
+      - name: Build
+        env:
+          PUBLISHED: ${{ vars.R2_BUCKET_URL }}
+          NUMBER: ${{ inputs.number }}
+        run: |
+          # mkarchiso mounts what it makes, so the container has to be allowed to.
+          docker run --rm --privileged --env PUBLISHED --env NUMBER --volume "$PWD:/source:ro" \
+            --volume "$PWD/target/packages/x86_64:/packages:ro" --volume "$PWD/target/iso:/out" \
+            arch-today bash /source/dev/iso/build.sh
+          cat target/iso/*.sha256 >>"$GITHUB_STEP_SUMMARY"
+          df -h /
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: iso
+          path: |
+            target/iso/*.iso
+            target/iso/*.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 5
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: iso-log
+          path: target/iso/mkarchiso.log
+          if-no-files-found: ignore
+          retention-days: 5
+
+  try:
+    name: Try ${{ matrix.name }}
+    needs: build
+    if: ${{ !cancelled() && inputs.trials && needs.build.result == 'success' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Another trial is a line here and a function in dev/iso/trial.py.
+        include:
+          - { name: start, trial: start }
+          - { name: erase, trial: erase }
+          - { name: erase-encrypted, trial: erase --encrypt }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Make room, and a virtual PC
+        env:
+          GRAPHICS: ${{ inputs.graphics }}
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup
+          sudo apt-get update -qq
+          sudo apt-get install -qq --no-install-recommends qemu-system-x86 qemu-utils ovmf ntfs-3g mtools dosfstools >/dev/null
+          sudo chmod a+rw /dev/kvm
+          if [[ $GRAPHICS == virgl ]]; then
+            sudo apt-get install -qq qemu-system-modules-opengl "linux-modules-extra-$(uname -r)" >/dev/null
+            sudo modprobe vgem # a render node, for QEMU to draw with
+            sudo chmod a+rw /dev/dri/render*
+          fi
+          qemu-system-x86_64 --version | head -1
+          df -h /
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: iso
+          path: target/iso
+
+      - name: Try it
+        env:
+          TRIAL: ${{ matrix.trial }}
+          GRAPHICS: ${{ inputs.graphics }}
+        run: |
+          (cd target/iso && sha256sum -c ./*.sha256)
+          read -ra trial <<<"$TRIAL"
+          python3 dev/iso/trial.py target/iso/*.iso target/trial "${trial[@]}" --graphics "$GRAPHICS"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: trial-${{ matrix.name }}
+          path: target/trial
+          if-no-files-found: ignore
+          retention-days: 14

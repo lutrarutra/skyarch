@@ -1,7 +1,7 @@
 # Packages, live image and installer
 
-Status: 2026-12-22. What makes a machine a skyarch one, and how to build it. No image has been built
-or booted from this yet; what that leaves open is under [Not checked yet](#not-checked-yet).
+Status: 2026-12-26. What makes a machine a skyarch one, and how to build it. No image has been built
+or booted from this yet, though a workflow for both is there; what that leaves open is under [Not checked yet](#not-checked-yet).
 What the installer and the first login ask is in [onboarding.md](onboarding.md).
 
 skyarch is *based on Arch Linux*. It is never called Arch Linux, and carries no Arch logo
@@ -114,9 +114,9 @@ sudo pacman -Syu --needed archiso base-devel git rust \
   cmake glaze hyprland-protocols hyprwayland-scanner meson ninja xorgproto
 ```
 
-The second line is what `skyarch-git` needs to build, the third Hyprland's; with a `hyprland-skyarch` package at hand,
-`--packages <its folder>` saves building it (then leave out the third line); it is taken as it is, whatever its
-patches. Otherwise it is built once, and again when anything in its recipe has changed. When Arch has updated a library
+The second line is what `skyarch-git` needs to build, the third Hyprland's. `--packages <folder>` takes skyarch's packages that
+are there as they are, whatever they were built from, and builds the others; with `hyprland-skyarch` there, leave out the
+third line. Otherwise it is built once, and again when anything in its recipe has changed. When Arch has updated a library
 that Hyprland uses, delete `/var/tmp/skyarch-iso/repo` to have it built again. With `rustup`, leave out `rust`.
 
 ```sh
@@ -126,6 +126,12 @@ cargo xtask iso --profile-only  # only the packages and the profile, to look at 
 
 `mkarchiso` needs a range of user ids for the builder in `/etc/subuid` and `/etc/subgid`; `useradd` gives
 one to every new account.
+
+**On GitHub**, the workflow *Medium for PCs* (`.github/workflows/iso.yml`) does it, started by hand:
+`dev/iso/build.sh` in a container of today's Arch. It takes the published packages, checks their signatures with the key in
+`packaging/arch/skyarch-keyring`, and builds only `skyarch-installer`; with *this commit's* chosen it first builds what has changed since. It keeps
+`skyarch-pc-VERSION.iso` with its sha256 for 5 days. VERSION is that of `skyarch-git`, such as `0.0.1-r1506`; *number* adds one for
+another medium of the same packages. Then it tries it: [Trials](#trials).
 
 ### Starting it
 
@@ -189,6 +195,26 @@ disks: `cargo run -p skyarch-install -- --pretend`.
 
 Logs on the medium: `journalctl -u skyarch-installd`, and `/var/log/archinstall`, which is also copied to the
 new system.
+
+## Trials
+
+`dev/iso/trial.py` starts the medium in a virtual PC (QEMU with KVM and UEFI, no root) and goes through it alone. The workflow runs
+these side by side, each with its pictures of the screen, journals and `archinstall`'s log kept for 14 days:
+
+| Trial | What it does |
+|---|---|
+| `start` | the start picture, the desktop, the installer's window, no failed units, online |
+| `erase` | the same, then installs on an empty drive with *Erase the whole drive*, beside a drive laid out like Windows'; compares that one before and after; starts the new system: start picture, login screen, signing in, desktop, no failed units, encryption or none, nothing of the medium left, updates from our address |
+| `erase --encrypt` | the same with encryption: a wrong passphrase at the start picture, then the right one |
+
+- **It goes through the window as a person does**, with keys on the virtual keyboard, and reads with `skyarch a11y` which control has the
+  keyboard. If that fails, it says where, starts the install through the service's bus interface so that the rest is tried too, and
+  ends as failed. Super+Y is held on the virtual keyboard either way.
+- **Its way into the system** is a small script that the virtual firmware hands to systemd (`dev/iso/guest.sh`); nothing
+  of it is on the medium.
+- **Drives for more trials**: `dev/iso/disks.sh` makes files with partitions as Windows makes them (`windows`, with free room; `data`, with a second NTFS
+  partition in its place) or a Linux (`linux`), and compares them (`sums`, `same`): the boot partition file by file, as an install may add
+  to it, all others byte by byte, but for those that are named. A new trial is a function in `trial.py` and a line in the workflow.
 
 ## Not checked yet
 

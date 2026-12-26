@@ -12,7 +12,7 @@ use crate::{Result, run, workspace_root};
 
 pub const USAGE: &str = "  iso [--packages <dir>] [--profile-only]
                      build the live medium from the last commit (needs Arch and archiso, no root)
-                       --packages      use hyprland-skyarch's package from there, if there is one
+                       --packages      take skyarch's packages from there as they are; what isn't there is built
                        --profile-only  stop before mkarchiso, with everything it reads in place";
 
 /// Where the medium is built, unless SKYARCH_ISO_DIR says otherwise. Not in a home folder:
@@ -166,10 +166,25 @@ fn build_packages(root: &Path, commit: &str, dir: &Path, ready: Option<&Path>) -
         }
         Some(ready) => files(ready)?
             .into_iter()
-            .filter(|p| is_hyprland(p))
+            .filter(|p| is_package(p))
             .collect(),
         None => Vec::new(),
     };
+    let mut recipes = PACKAGES.to_vec();
+    let key = format!("{commit}:packaging/arch/{KEYRING}/skyarch.gpg");
+    if git_bytes(root, &["cat-file", "-e", &key]).is_ok() {
+        recipes.push(KEYRING);
+    }
+    // Which are there with all that their recipe makes, and so aren't built.
+    let mut taken = Vec::new();
+    for recipe in &recipes {
+        let pkgbuild = format!("{commit}:packaging/arch/{recipe}/PKGBUILD");
+        let pkgbuild = git_output(root, &["show", &pkgbuild])?;
+        if let Some(packages) = all_of(&makes(&pkgbuild), &ready)? {
+            taken.push((*recipe, packages));
+        }
+    }
+    let has_hyprland = taken.iter().any(|(recipe, _)| *recipe == HYPRLAND);
     // skyarch's own are built every time; Hyprland takes long and changes rarely, so it is kept until
     // its recipe changes: a patch too, which doesn't change the package's name.
     let recipe = git_output(
@@ -181,7 +196,7 @@ fn build_packages(root: &Path, commit: &str, dir: &Path, ready: Option<&Path>) -
         ],
     )?;
     let built_from = dir.join("build").join(format!("{HYPRLAND}.recipe"));
-    let keep = ready.is_empty() && is_built(&repo, &built_from, &recipe)?;
+    let keep = !has_hyprland && is_built(&repo, &built_from, &recipe)?;
     for package in files(&repo)? {
         if !(keep && is_hyprland(&package)) {
             remove(&package)?;
@@ -190,17 +205,12 @@ fn build_packages(root: &Path, commit: &str, dir: &Path, ready: Option<&Path>) -
     if !keep {
         remove(&built_from)?;
     }
-    for package in &ready {
+    for package in taken.iter().flat_map(|(_, packages)| packages) {
         eprintln!("xtask: taking {} as it is", name(package));
         copy(package, &repo.join(name(package)))?;
     }
-    let mut packages = PACKAGES.to_vec();
-    let key = format!("{commit}:packaging/arch/{KEYRING}/skyarch.gpg");
-    if git_bytes(root, &["cat-file", "-e", &key]).is_ok() {
-        packages.push(KEYRING);
-    }
-    for package in packages {
-        if package == HYPRLAND && (keep || !ready.is_empty()) {
+    for package in recipes {
+        if package == HYPRLAND && keep || taken.iter().any(|(recipe, _)| *recipe == package) {
             continue;
         }
         let build = dir.join("build").join(package);
@@ -226,6 +236,34 @@ fn build_packages(root: &Path, commit: &str, dir: &Path, ready: Option<&Path>) -
         }
     }
     Ok(())
+}
+
+/// The packages a PKGBUILD makes, as it says on one line.
+fn makes(pkgbuild: &str) -> Vec<&str> {
+    pkgbuild
+        .lines()
+        .find_map(|line| line.strip_prefix("pkgname="))
+        .map(|names| names.trim_matches(['(', ')']).split_whitespace().collect())
+        .unwrap_or_default()
+}
+
+/// The files of the packages with these names, if each is there; more than one of a name is a mistake.
+fn all_of(names: &[&str], files: &[PathBuf]) -> Result<Option<Vec<PathBuf>>> {
+    let mut found = Vec::new();
+    for wanted in names {
+        // NAME-VERSION-NUMBER-ARCHITECTURE.pkg.tar.zst
+        let mut of = files
+            .iter()
+            .filter(|file| name(file).rsplitn(4, '-').nth(3) == Some(wanted));
+        let Some(one) = of.next() else {
+            return Ok(None);
+        };
+        if of.next().is_some() {
+            return Err(format!("there are several packages of {wanted}: which?"));
+        }
+        found.push(one.clone());
+    }
+    Ok((!found.is_empty()).then_some(found))
 }
 
 fn is_hyprland(file: &Path) -> bool {
@@ -546,19 +584,11 @@ mod tests {
 
     #[test]
     fn our_packages_on_the_medium_are_ones_we_build() {
-        let recipes: String = PACKAGES
-            .iter()
-            .map(|package| read(&format!("packaging/arch/{package}/PKGBUILD")))
-            .collect();
+        let recipes = PACKAGES.map(|package| read(&format!("packaging/arch/{package}/PKGBUILD")));
         let built = |package: &str| {
-            recipes.lines().any(|line| {
-                line.strip_prefix("pkgname=").is_some_and(|names| {
-                    names
-                        .trim_matches(['(', ')'])
-                        .split_whitespace()
-                        .any(|name| name == package)
-                })
-            })
+            recipes
+                .iter()
+                .any(|recipe| makes(recipe).contains(&package))
         };
         let list = read("iso/packages.x86_64");
         let ours: Vec<&str> = list.lines().filter(|p| p.contains("skyarch")).collect();
@@ -589,6 +619,28 @@ mod tests {
             assert_eq!(source(None), format!("{clone}\n"), "{package}");
             assert_eq!(source(Some("abc")), format!("{clone}#commit=abc\n"));
         }
+    }
+
+    #[test]
+    fn a_recipe_isnt_built_where_all_of_its_packages_are_there() {
+        let recipe = read("packaging/arch/skyarch-desktop/PKGBUILD");
+        let names = makes(&recipe);
+        assert_eq!(
+            names,
+            ["skyarch-config", "skyarch-desktop", "skyarch-hw-vmware"]
+        );
+        let there = |names: &[&str]| -> Vec<PathBuf> {
+            let file =
+                |name: &&str| format!("/there/{name}-0.0.1.r1506.g0123abc-1-any.pkg.tar.zst");
+            names.iter().map(file).map(PathBuf::from).collect()
+        };
+        let mut files = there(&["skyarch-config", "skyarch-desktop", "skyarch-git"]);
+        assert_eq!(all_of(&names, &files), Ok(None));
+        files.extend(there(&["skyarch-hw-vmware"]));
+        assert_eq!(all_of(&names, &files).unwrap().unwrap().len(), 3);
+        files.extend(there(&["skyarch-desktop"]));
+        assert!(all_of(&names, &files).is_err());
+        assert_eq!(all_of(&[], &files), Ok(None), "a recipe that isn't read");
     }
 
     #[test]

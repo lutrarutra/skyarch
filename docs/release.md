@@ -224,6 +224,10 @@ It looks at the image, uploads it in parts of 64 MB (R2 takes 5 GiB at once at m
 - **After a failure** run it again: what has arrived isn't uploaded again. `versions.json` isn't for changing by hand: the next one refuses a list that it didn't write.
 - `skyarch-release image try FILE FOLDER` looks at an image without the store, and writes a Mac's script and list into the folder.
 
+**The medium for PCs** is built by the workflow *Medium for PCs* (`.github/workflows/iso.yml`, [installing.md](installing.md)) from the published packages, their signatures
+checked, and tried there in virtual PCs. The workflow has no secrets and publishes nothing. `skyarch-installer` isn't published: only the medium has it, and it is built from the
+commit the workflow runs on. A medium with "this commit's" packages is for trying: publish it only when those packages are published.
+
 ### How a Mac's image has to look
 
 Asahi's installer looks at little of it, and fails only after it has divided the disk. So `skyarch-release` refuses an image that isn't like this (`release/src/zip.rs`):
