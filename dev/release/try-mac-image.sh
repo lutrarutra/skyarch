@@ -181,7 +181,8 @@ machine=virt,gic-version=3,acpi=off
 computer=("${accel[@]}" -smp "$cores" -m 4G
   -drive "if=pflash,format=raw,readonly=on,file=$code" -drive if=pflash,format=raw,file=vars.fd)
 # On a Mac, m1n1 says in the device tree which partition is its EFI partition. Asahi's scripts go by it.
-"${pin[@]}" qemu-system-aarch64 -machine "$machine,dumpdtb=plain.dtb" "${computer[@]}" -display none >qemu.log 2>&1 || true
+# Without a network card: QEMU would add one of its own, whose file (ipxe-qemu) isn't installed.
+"${pin[@]}" qemu-system-aarch64 -machine "$machine,dumpdtb=plain.dtb" "${computer[@]}" -nic none -display none >qemu.log 2>&1 || true
 [[ -s plain.dtb ]] || rm -f "${out:?}/disk.img"
 [[ -s plain.dtb ]] || stop "QEMU didn't write its device tree: $(<qemu.log)"
 # Through dtc, as QEMU's file is a megabyte of mostly nothing.

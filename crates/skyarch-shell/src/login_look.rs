@@ -22,6 +22,12 @@ pub fn leave() {
     if !folder.is_dir() {
         return;
     }
+    // A desktop that is only tried, with a home folder of its own, has settings of its own, too.
+    let people = fs::read_to_string("/etc/passwd").unwrap_or_default();
+    let id = fs::metadata("/proc/self").map(|own| own.uid());
+    if id.is_ok_and(|id| !is_at_home(&people, id, &gtk::glib::home_dir())) {
+        return;
+    }
     let schema = gio::SettingsSchemaSource::default().and_then(|all| all.lookup(INTERFACE, true));
     if !schema.is_some_and(|schema| schema.has_key(SCALE) && schema.has_key(SCHEME)) {
         return;
@@ -39,6 +45,17 @@ pub fn leave() {
     }
     // Its signals are what follow the setting.
     std::mem::forget(interface);
+}
+
+/// Whether `home` is the home folder of the person `id`, by the list `/etc/passwd`. Yes for who isn't in it.
+fn is_at_home(people: &str, id: u32, home: &Path) -> bool {
+    let theirs = people.lines().find_map(|line| {
+        let mut parts = line.split(':');
+        let is_theirs = parts.nth(2)? == id.to_string();
+        // After it the group and the full name.
+        parts.nth(2).filter(|_| is_theirs)
+    });
+    theirs.is_none_or(|theirs| Path::new(theirs) == home)
 }
 
 fn words(light: bool, scale: f64) -> String {
@@ -62,6 +79,17 @@ fn write(folder: &Path, words: &str) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_desktop_that_is_only_tried_leaves_nothing() {
+        let people = "root:x:0:0::/root:/bin/bash\nada:x:1000:1000:Ada L:/home/ada:/bin/zsh\n";
+        assert!(is_at_home(people, 1000, Path::new("/home/ada")));
+        assert!(is_at_home(people, 1000, Path::new("/home/ada/")));
+        assert!(!is_at_home(people, 1000, Path::new("/tmp/trial/home")));
+        assert!(!is_at_home(people, 0, Path::new("/home/ada")));
+        assert!(is_at_home(people, 4242, Path::new("/home/somebody")));
+        assert!(is_at_home("", 1000, Path::new("/home/ada")));
+    }
 
     #[test]
     fn the_file_has_the_words_the_login_screen_reads() {
