@@ -8,8 +8,9 @@
 An experimental Linux desktop, based on Arch Linux and Hyprland, with an AI agent that uses your apps for you: **[skyarch.ai](https://skyarch.ai)**
 
 > [!WARNING]
-> This is a development version, and there is no installer yet. An agent can do things you didn't expect, and text that it
-> reads can trick it. Hosted models can cost a lot of money. Read the [known risks](SECURITY.md#known-risks) before you try it.
+> This is a development version, and its installers have only been tried in virtual computers. An agent can do things you didn't
+> expect, and text that it reads can trick it. Hosted models can cost a lot of money. Read the [known risks](SECURITY.md#known-risks)
+> before you try it.
 
 ## Features
 

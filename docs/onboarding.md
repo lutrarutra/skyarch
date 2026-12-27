@@ -3,7 +3,7 @@
 Status: design, 2026-12-22. Companion to [milestones.md](milestones.md) (M5) and
 [architecture.md](architecture.md). Facts about `archinstall` were read in the source of 4.5, the
 version in Arch's repositories. `skyarch-installd` exists (`crates/skyarch-install`) and its
-`--pretend` runs; no real install has been done yet. Both windows exist (`crates/skyarch-shell/src/onboarding`);
+`--pretend` runs; installs have only been done in virtual computers. Both windows exist (`crates/skyarch-shell/src/onboarding`);
 what they know and decide is in `crates/skyarch-setup`, which has no GTK, so its tests run anywhere.
 
 Two windows, both the shell's (`ai.skyarch.Shell`), both on the shared UI kit:

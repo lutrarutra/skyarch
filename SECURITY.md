@@ -49,8 +49,8 @@ Something that is listed below is known, but a way to make it worse, or a good i
 
 **The computer**
 
-- **Installing can cost you data.** The steps in [docs/mac.md](docs/mac.md) change the disk's partitions, and the installer for PCs, which hasn't been tried on a real one, erases
-  the disk you choose. Back up first.
+- **Installing can cost you data.** The steps in [docs/mac.md](docs/mac.md) and the installers change the disk's partitions, and the one for PCs erases
+  the disk or partition you choose. The installers have only been tried in virtual computers. Back up first.
 - **A Mac set up that way has an unencrypted disk** on the Linux side.
 - **The lock screen keeps people out, not programs.** What already runs goes on running, and any program of yours that isn't confined can open the lock.
 - **The desktop can show for a moment on a locked computer:** for up to a second after the lock screen crashed and starts again. Nothing can be typed or clicked then.

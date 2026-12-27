@@ -47,6 +47,9 @@ computer yet.
 
 ## The voices, and what isn't known about them
 
+*2026-12-27: Gradium now answers this at [gradium.ai/phonon](https://gradium.ai/phonon): "Every catalog voice was made with Voice Design. None is a
+recording of a real person."*
+
 | Voice | |
 |---|---|
 | Harper | US English, female (the first one offered) |

@@ -231,7 +231,7 @@ What asks: paying, deleting, passwords, terminal commands, installing, system se
 - **The microphone** shuts when the screen locks or goes off, and when the shell hangs for 6 s. Any program can ask skyarch to open it; the sign at the bottom shows that.
 - **Memory:** models stay for five minutes. The library that speaks keeps about 60 MB each time, up to a limit of its own.
 - **Not every key can be the talk key:** none that writes, or that programs or shortcuts use.
-- **Open:** whose recordings the voices are. Their licence is free (Apache-2.0), but the publisher, Gradium, doesn't say who was recorded, and hasn't been asked.
+- **The voices** are made up: their publisher, Gradium, says that none is a recording of a real person ([gradium.ai/phonon](https://gradium.ai/phonon), read on 2026-12-27). Their licence is free (Apache-2.0).
 - **Dictation** types nothing where an app doesn't tell which field has the keyboard, or if that changed meanwhile: the words are kept to copy. Chromium browsers need the flag that skyarch sets.
   Everything is one line. Undo takes several steps in Chromium, and does nothing in GTK 4's one-line fields.
 
@@ -255,9 +255,8 @@ What asks: paying, deleting, passwords, terminal commands, installing, system se
 
 ## Installing
 
-- **The medium is for x86_64 with UEFI, Secure Boot off, a network and a whole disk.** Nothing can be kept beside it. It hasn't been tried on a real computer.
-- **No packages are published yet,** and those on the medium aren't signed. Until there is a repository, an update of a library that Hyprland uses makes `pacman -Syu` refuse until the
-  patched Hyprland is rebuilt.
+- **The medium is for x86_64 with UEFI, Secure Boot off, a network and 24 GiB:** a whole disk, free space beside another system, or one partition. It has only been tried in virtual computers.
+- **After an update of a library that Hyprland uses,** `pacman -Syu` can refuse until the patched Hyprland is rebuilt and published.
 - **It starts only after the disk's name was typed and Super+Y held for 2 s on a real keyboard,** so no ordinary program, remote desktop or on-screen keyboard can start it. A plugin in Hyprland, on the
   running medium, could.
 - **NVIDIA's driver** is offered for cards from GeForce GTX 16 and RTX 20 on, but **hasn't been tried with a real card**. If the screen stays black, the

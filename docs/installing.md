@@ -1,7 +1,7 @@
 # Packages, live image and installer
 
-Status: 2026-12-26. What makes a machine a skyarch one, and how to build it. No image has been built
-or booted from this yet, though a workflow for both is there; what that leaves open is under [Not checked yet](#not-checked-yet).
+Status: 2026-12-27. What makes a machine a skyarch one, and how to build it. The image that
+the workflow builds has only been tried in virtual computers; what that leaves open is under [Not checked yet](#not-checked-yet).
 What the installer and the first login ask is in [onboarding.md](onboarding.md).
 
 skyarch is *based on Arch Linux*. It is never called Arch Linux, and carries no Arch logo
@@ -274,7 +274,7 @@ that, isn't asked for because of the menu.
 It is cut off after each write and in the middle of one, and tried again; the sums of all that isn't ours, the lines of the table and the first
 sector are compared each time. Taking skyarch away again gives the old table to the byte.
 
-What only a computer shows is in `dev/iso/beside.py`, for a virtual one, with `trial.py` and `disks.sh` beside it. The workflow runs these three ([Trials](#trials)); they haven't run yet:
+What only a computer shows is in `dev/iso/beside.py`, for a virtual one, with `trial.py` and `disks.sh` beside it. The workflow runs these three ([Trials](#trials)); all three passed on 2026-12-26:
 
 ```sh
 dev/iso/beside.py ISO OUT windows --cut       # free space next to Windows; the power goes in the middle of a first try
@@ -324,7 +324,8 @@ of that run is tried again: for a change of the trials themselves.
 ## Not checked yet
 
 Written on a machine without pacman, so checked against Arch's package database and the sources of
-archiso 92, archinstall 4.5, greetd, Hyprland 0.57 and pacman, not by running them:
+archiso 92, archinstall 4.5, greetd, Hyprland 0.57 and pacman, not by running them. Since then the [trials](#trials) have
+gone through the start, the login and an install with and without encryption, in virtual computers:
 
 - the PKGBUILDs under real `makepkg`, and the whole of `cargo xtask iso` after its first check;
 - that the image boots, `live` is logged in, and Hyprland takes `/etc/xdg/hypr/hyprland.lua`;
