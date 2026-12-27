@@ -95,9 +95,11 @@ if [[ $graphical == no ]]; then
   journalctl -b -t skyarch-login --no-pager -o cat | tail -20 | lines skyarch-login
   for log in hyprland greeter; do tail -25 /var/cache/skyarch-login/$log.log 2>/dev/null | cut -c1-300 | lines $log; done
 fi
+if grep -qi 'handlers=.*kbd' /proc/bus/input/devices; then tell "ok: start $start: it has a keyboard"; else tell "bad: start $start: it has no keyboard"; fi
 photo screen
 tell "type"
-sleep $((3 * patience))
+# It goes through the fields, about 10 s for each of four.
+sleep 60
 photo typed
 journalctl -b -p err --no-pager -o short-monotonic | grep -v ' kernel: ' | tail -25 | lines journal
 

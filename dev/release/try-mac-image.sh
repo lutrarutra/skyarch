@@ -215,7 +215,7 @@ off() {
 trap off EXIT
 
 deadline=$((SECONDS + 900 + (patience - 1) * 600))
-seen=0 ended=
+seen=0 turns=0 ended=
 echo "Started. Its screen: $0 photo $out NAME"
 while [[ ! $ended ]]; do
   if ! kill -0 $qemu 2>/dev/null; then
@@ -236,7 +236,15 @@ while [[ ! $ended ]]; do
     seen=$((seen + 1))
     case $line in
       photo\ *) photo "$out" "${line#photo }" ;;
-      type) type_text "$out" "skyarch" ;;
+      # Field by field, with a photo of each: whether what is typed arrives where it should.
+      type) for turn in 1 2 3 4; do
+        ask "$out" "sendkey tab"
+        sleep 2
+        type_text "$out" "sky$turn"
+        sleep 4
+        turns=$((turns + 1))
+        photo "$out" "tab-$turns"
+      done ;;
       end) ended=1 ;;
       bad:*) echo "::error::Mac image: ${line#bad: }" ;;
       *) echo "$line" ;;
