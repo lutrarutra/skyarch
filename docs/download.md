@@ -1,15 +1,20 @@
 # Installing skyarch
 
-For everybody who gets it from [skyarch.ai/download](https://skyarch.ai/download): [on a Mac](#on-a-mac), beside macOS, and [on a PC](#on-a-pc), from
+For everybody who gets it from [skyarch.ai/install](https://skyarch.ai/install): [on a Mac](#on-a-mac), beside macOS, and [on a PC](#on-a-pc), from
 a USB stick. How to [remove it from a Mac](#remove-it-from-a-mac) is here too.
 
 skyarch is a development version. Please read the [known risks](../SECURITY.md#known-risks) first.
+
+**What has been tried, 27 December 2026:** both installers only in virtual computers, neither on a real Mac or PC yet. On the Mac side the virtual
+computer started the finished system; the steps in macOS below haven't been gone through on a Mac. You would be among the first, so take the
+backup seriously.
 
 ## On a Mac
 
 ### Before you start
 
-- **The Mac:** an M1 or M2, also Pro, Max or Ultra. It has only been tried on a MacBook Pro with M1 Pro. Not Intel, and not M3 or newer.
+- **The Mac:** an M1 or M2, also Pro, Max or Ultra. skyarch itself runs on one MacBook Pro with M1 Pro, where it was set up by hand. No other Mac has been
+  tried. Not Intel, and not M3 or newer.
 - **macOS 13.5 or newer.** It stays, with all your files. You choose at the start which one runs.
 - **Make a backup** with Time Machine, and look that it is there. The disk is divided anew. If that goes wrong, everything on the Mac can be lost.
 - **Free space:** 100 GB is good: 60 for skyarch, and 40 that stay free for macOS and its updates. The command says if it is too little.
@@ -20,7 +25,7 @@ skyarch is a development version. Please read the [known risks](../SECURITY.md#k
 
 ### 1. The command
 
-Open *Terminal* in macOS (Command+Space, type "Terminal"). Paste the command from [skyarch.ai/download](https://skyarch.ai/download). It looks like this:
+Open *Terminal* in macOS (Command+Space, type "Terminal"). Paste the command from [skyarch.ai/install](https://skyarch.ai/install). It looks like this:
 
 ```sh
 curl -fO https://r2.skyarch.ai/downloads/mac/install.sh && sh install.sh
@@ -133,17 +138,36 @@ say how to repair it.
 
 ### Before you start
 
-- **The PC:** a 64-bit Intel or AMD processor and UEFI, as nearly all since 2012 have. Intel or AMD graphics; NVIDIA's driver has to be added by hand.
-- **A drive of 26 GB or more.** The installer erases the whole drive that you choose, Windows too. It shows its name and size, and asks you to type it.
-- **Make a backup** on another drive, and unplug drives that hold what is important to you.
+- **The PC:** a 64-bit Intel or AMD processor and UEFI, as nearly all since 2012 have. **Secure Boot has to be off,** also afterwards.
+- **Room for skyarch,** 26 GB at least. More is better, for your apps and files. You choose one of three:
+
+  | | What happens to the rest |
+  |---|---|
+  | The whole drive | everything on it is erased, Windows too |
+  | The free space on a drive | nothing is erased. You make the room before, [as below](#beside-windows-or-another-linux) |
+  | One partition | that one is erased, the others stay. Windows' own can't be chosen |
+
+- **Tried only in virtual PCs,** all three ways. Beside a Linux, and beside a drive laid out as Windows does it, but **never beside a real Windows**.
+- **Make a backup** on another drive, also if something is to stay. Unplug drives that hold what is important to you.
 - **If the PC has Windows with BitLocker** (device encryption): save its [recovery key](https://support.microsoft.com/windows/find-your-bitlocker-recovery-key-6b71ad27-0b89-ea08-f143-056f5ab347d6)
-  first. Windows asks for it when Secure Boot is turned off.
+  first. Windows may ask for it when Secure Boot is turned off.
+- **Graphics:** Intel and AMD work without doing anything. For [NVIDIA](#nvidia-cards) see below.
 - **A USB stick** of 8 GB or more. It is erased.
-- Internet: the installer downloads the newest packages.
+- **Internet:** the installer downloads the newest packages.
+
+### Beside Windows or another Linux
+
+skyarch never makes another system's partitions smaller. You do that first:
+
+- **In Windows:** right-click Start, *Disk Management*, right-click C:, *Shrink Volume*. Enter 24576 MB or more, and leave the new space empty. Then
+  choose *Restart*, not *Shut down*, which can leave Windows' files half open.
+- **In a Linux:** with its own partition program, such as GParted.
+
+The drive needs the newer kind of partition list (GPT). If something doesn't fit, the installer says why and changes nothing.
 
 ### 1. Make the USB stick
 
-Download `skyarch-pc-VERSION.iso` from [skyarch.ai/download](https://skyarch.ai/download). To see that it arrived whole, compare its checksum with the one there. All of these **erase the
+Download `skyarch-pc-VERSION.iso` from [skyarch.ai/install](https://skyarch.ai/install). To see that it arrived whole, compare its checksum with the one there. All of these **erase the
 stick**, so look twice that it is the right one.
 
 **On Windows**, with [Rufus](https://rufus.ie):
@@ -181,7 +205,30 @@ Who would rather have a window, on any of them: [balenaEtcher](https://etcher.ba
 
 1. Leave the stick in, and restart. Press the key for the start menu again and again right after turning it on: often F12, F11, F9, F8 or Esc.
 2. If the stick isn't there or doesn't start, open the PC's own settings (often F2 or Del), and turn **Secure Boot** off.
-3. Choose the stick. skyarch's installer starts and asks the rest.
+3. Choose the stick. The desktop starts, and the installer opens in a window. You can close it and try skyarch first; nothing is kept then.
+
+### 3. Install
+
+1. It asks for language and keyboard, Wi-Fi, where on which drive, your name and password, and the time zone. It can encrypt what it makes; on a
+   laptop that is on at first.
+2. The last page says what will be erased and what stays. Read it. To erase a drive or a partition, type its name.
+3. Hold **Super + Y** for two seconds (Super is the Windows key). Until then nothing is changed.
+4. It installs by itself. At the end restart, and take the stick out when the screen goes dark.
+
+**With another system on the drive,** a menu at the start lets you choose. If the other one starts without asking, as may happen after a large Windows
+update, choose skyarch in the PC's own start menu (often F12, F11 or Esc).
+
+skyarch makes two partitions of its own there. To take it away again, delete those two: [more on that](installing.md#next-to-another-system).
+
+### NVIDIA cards
+
+**Not tried with a real card yet.**
+
+- **GeForce GTX 16, RTX 20 and newer:** the last page before the install has a switch for NVIDIA's driver. It is off at first: skyarch then starts with the
+  free driver, which is slower, and offers NVIDIA's again after the first start.
+- **GTX 10 and older:** they stay with the free driver. Arch has none of NVIDIA's for them any more.
+- **The screen stays black with NVIDIA's driver?** Turn the PC off and on, hold the space bar until a menu comes, and choose the line that ends in
+  "without NVIDIA's driver". [More](nvidia.md#if-the-screen-stays-black)
 
 ### The signature
 
