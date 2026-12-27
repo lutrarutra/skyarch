@@ -236,7 +236,7 @@ The checksum shows that the file arrived whole. That it is skyarch's shows `skya
 [skyarch's key](../packaging/arch/skyarch-keyring/skyarch.gpg):
 
 ```sh
-gpg --no-default-keyring --keyring ./skyarch.gpg --verify skyarch-pc-VERSION.iso.sig skyarch-pc-VERSION.iso
+gpgv --keyring ./skyarch.gpg skyarch-pc-VERSION.iso.sig skyarch-pc-VERSION.iso
 ```
 
 It has to say "Good signature".
