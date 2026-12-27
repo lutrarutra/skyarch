@@ -23,6 +23,17 @@ impl Body {
         self.plain.is_empty()
     }
 
+    /// Of a text of skyarch's own, without markup.
+    pub fn plain(text: &str) -> Body {
+        let mut to = Writer {
+            most: usize::MAX,
+            lines: usize::MAX,
+            ..Writer::default()
+        };
+        text.chars().for_each(|letter| to.letter(letter));
+        to.end()
+    }
+
     /// Of what a program sent: at most `most` characters on `lines` lines.
     pub fn read(text: &str, most: usize, lines: usize) -> Body {
         let mut to = Writer {

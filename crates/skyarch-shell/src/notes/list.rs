@@ -82,7 +82,7 @@ impl List {
     pub fn fill(self: &Rc<Self>) {
         ui::clear(&self.all);
         let desk = self.notes.desk.borrow();
-        self.clear.set_visible(!desk.is_empty());
+        self.clear.set_visible(desk.has_programs());
         if desk.is_empty() {
             self.all
                 .append(&ui::nothing("lucide-bell-symbolic", "No notifications"));

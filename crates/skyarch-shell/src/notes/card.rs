@@ -67,7 +67,10 @@ pub fn card(
     let (id, of) = (note.id, Rc::downgrade(notes));
     close.connect_clicked(move |_| {
         if let Some(notes) = of.upgrade() {
-            notes.dismiss(&[id]);
+            match place {
+                Place::Corner { .. } => notes.close(id),
+                Place::List => notes.dismiss(&[id]),
+            }
         }
     });
     let heading = line(title, "notice-title");

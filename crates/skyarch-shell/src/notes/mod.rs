@@ -10,10 +10,11 @@
 //! - None is on the locked screen, nor comes up later because of it: the bell tells.
 //! - They are kept in memory only, until the person signs out.
 //!
-//! What skyarch itself has to say doesn't come this way.
+//! What skyarch itself has to say comes from within the shell only (`own`).
 
 mod card;
 pub mod list;
+mod own;
 mod popups;
 
 use std::cell::{Cell, RefCell};
@@ -24,9 +25,11 @@ use std::time::Instant;
 use gtk::prelude::*;
 use gtk::{Application, gdk, gio, glib};
 use skyarch_apps::App;
-use skyarch_notify::{Desk, End, From, Heard, Room, Service};
+use skyarch_notify::{Desk, End, From, Heard, Room, Service, is_ours};
 use skyarch_settings::app_icon::AppIcon;
 
+#[allow(unused_imports)] // Until the first message uses them.
+pub use self::own::{Act, Own};
 use self::popups::Popups;
 pub use self::popups::{NAMESPACE, has_keyboard};
 use crate::conversation::Elsewhere;
@@ -41,7 +44,7 @@ pub const QUIET: &str = "do-not-disturb";
 /// What the bell says.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Bell {
-    /// Notifications come to skyarch, and not to another program.
+    /// Notifications come to skyarch and not to another program, or there are some all the same.
     pub serves: bool,
     pub missed: usize,
     /// One of those missed is urgent.
@@ -55,6 +58,8 @@ pub struct Notes {
     desk: RefCell<Desk>,
     service: Service,
     serves: Cell<bool>,
+    /// What skyarch itself said last, each with the number of its place.
+    own: RefCell<Vec<Own>>,
     tasks: Rc<Tasks>,
     /// If the schema has the key.
     settings: Option<gio::Settings>,
@@ -75,6 +80,7 @@ impl Notes {
             desk: RefCell::default(),
             service: Service::start(to),
             serves: Cell::default(),
+            own: RefCell::default(),
             tasks: tasks.clone(),
             settings,
             popups: Popups::new(app, notes.clone()),
@@ -120,7 +126,7 @@ impl Notes {
     pub fn bell(&self) -> Bell {
         let (missed, urgent) = self.desk.borrow().missed();
         Bell {
-            serves: self.serves.get(),
+            serves: self.serves.get() || !self.desk.borrow().is_empty(),
             missed,
             urgent,
             quiet: self.is_quiet(),
@@ -278,6 +284,24 @@ impl Notes {
         self.refresh();
     }
 
+    /// The person puts the card in the corner away.
+    fn close(self: &Rc<Self>, id: u32) {
+        let own = self
+            .desk
+            .borrow()
+            .get(id)
+            .is_some_and(|kept| kept.note.from.own);
+        match own {
+            true => self.put_down(id),
+            false => self.dismiss(&[id]),
+        }
+    }
+
+    fn put_down(self: &Rc<Self>, id: u32) {
+        self.desk.borrow_mut().put_down(id);
+        self.refresh();
+    }
+
     fn dismiss(self: &Rc<Self>, ids: &[u32]) {
         for id in ids {
             self.drafts.borrow_mut().remove(id);
@@ -307,6 +331,9 @@ impl Notes {
 
     /// A press on one of its buttons.
     fn press(self: &Rc<Self>, id: u32, key: &str) {
+        if self.press_own(id, key) {
+            return;
+        }
         // For this press, and so before anything else happens.
         let token = activation_token().map(String::from);
         self.service.pressed(id, key, token);
@@ -320,6 +347,9 @@ impl Notes {
             let Some(kept) = desk.get(id) else { return };
             (kept.note.default.clone(), kept.note.from.clone())
         };
+        if from.own {
+            return self.put_down(id);
+        }
         if let Some(key) = default {
             return self.press(id, &key);
         }
@@ -368,7 +398,11 @@ impl Notes {
 
     /// What people call the program, and its icon.
     fn who(&self, from: &From) -> (String, AppIcon) {
-        if let Some(app) = self.app(from) {
+        if from.own {
+            return ("skyarch".to_owned(), AppIcon::named("skyarch"));
+        }
+        // A desktop entry can say anything too.
+        if let Some(app) = self.app(from).filter(|app| !is_ours(&app.name)) {
             return (app.name.clone(), AppIcon::of(&app));
         }
         let name = [&from.name, &from.program]

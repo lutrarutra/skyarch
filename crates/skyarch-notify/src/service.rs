@@ -18,7 +18,8 @@ use crate::hints::Hints;
 use crate::pace::Pace;
 use crate::picture::{of_file, of_pixels};
 use crate::{
-    BUTTON, BUTTONS, Body, Button, From, LINES, NAME, Note, Reply, TEXT, TITLE, Urgency, Why,
+    BUTTON, BUTTONS, Body, Button, From, LINES, NAME, Note, OWN_IDS, Reply, TEXT, TITLE, Urgency,
+    Why,
 };
 
 const BUS_NAME: &str = "org.freedesktop.Notifications";
@@ -185,11 +186,14 @@ impl Open {
     }
 
     fn take_number(&mut self, replaces: u32) -> u32 {
-        if replaces != 0 {
+        if (1..OWN_IDS).contains(&replaces) {
             return replaces;
         }
         loop {
-            self.last = self.last.wrapping_add(1).max(1);
+            self.last = (self.last + 1) % OWN_IDS;
+            if self.last == 0 {
+                continue;
+            }
             if !self.senders.contains_key(&self.last) {
                 return self.last;
             }
@@ -336,14 +340,17 @@ impl Note {
     }
 }
 
+/// Whether a program that calls itself this would pass for skyarch.
+pub fn is_ours(name: &str) -> bool {
+    let bare: String = name.chars().filter(|c| c.is_alphanumeric()).collect();
+    bare.to_lowercase().contains("skyarch")
+}
+
 /// Who `program` is, which says it is `entry` and `name`.
 fn from(program: &str, entry: &str, name: &str) -> From {
-    let ours = |name: &str| {
-        let bare: String = name.chars().filter(|c| c.is_alphanumeric()).collect();
-        bare.to_lowercase().contains("skyarch")
-    };
+    let program = if is_ours(program) { "" } else { program };
     let entry = entry.strip_suffix(".desktop").unwrap_or(entry);
-    let named = !entry.is_empty() && entry.len() <= 200 && !entry.contains('/') && !ours(entry);
+    let named = !entry.is_empty() && entry.len() <= 200 && !entry.contains('/') && !is_ours(entry);
     let portal = program.starts_with(PORTAL);
     // The ID of an app in a Flatpak is what the kernel knows of it.
     let sandboxed = !portal && program.split('.').count() > 2;
@@ -357,10 +364,11 @@ fn from(program: &str, entry: &str, name: &str) -> From {
             true => String::new(),
             false => program.to_owned(),
         },
-        name: match ours(name) {
+        name: match is_ours(name) {
             true => String::new(),
             false => plain(name, NAME),
         },
+        own: false,
     }
 }
 
@@ -466,11 +474,13 @@ mod tests {
     #[test]
     fn numbers_are_never_given_twice() {
         let mut open = Open {
-            last: u32::MAX,
+            last: OWN_IDS - 1,
             ..Open::default()
         };
         open.senders.insert(1, ":1.1".into());
         assert_eq!(open.take_number(0), 2, "never 0");
         assert_eq!(open.take_number(7), 7);
+        // One of skyarch's own can't be replaced.
+        assert_eq!(open.take_number(OWN_IDS), 3);
     }
 }

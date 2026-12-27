@@ -130,15 +130,20 @@ impl Desk {
         if kept.up == Up::No && kept.note.transient {
             return vec![End(kept.note.id, Why::Expired)];
         }
+        let own = kept.note.from.own;
         self.notes.push(kept);
         let key = self
             .notes
             .last()
             .map(|last| last.note.from.key().to_owned());
         let of = |kept: &&Kept| Some(kept.note.from.key()) == key.as_deref();
-        let oldest = match self.notes.iter().filter(of).count() > EACH {
+        let oldest = match !own && self.notes.iter().filter(of).count() > EACH {
             true => self.notes.iter().find(of).map(|kept| kept.note.id),
-            false => (self.notes.len() > KEPT).then(|| self.notes[0].note.id),
+            false => {
+                let mut programs = self.notes.iter().filter(|kept| !kept.note.from.own);
+                let oldest = programs.next().map(|kept| kept.note.id);
+                oldest.filter(|_| self.notes.len() > KEPT)
+            }
         };
         if let Some(id) = oldest {
             ends.extend(self.remove(id, Why::Expired));
@@ -225,6 +230,14 @@ impl Desk {
             .min()
     }
 
+    /// Its card goes, and it stays in the list, seen.
+    pub fn put_down(&mut self, id: u32) {
+        if let Some(at) = self.at(id) {
+            self.notes[at].seen = true;
+            self.notes[at].up = Up::No;
+        }
+    }
+
     /// The person has done with it.
     #[must_use]
     pub fn dismiss(&mut self, id: u32) -> Vec<End> {
@@ -243,9 +256,11 @@ impl Desk {
         }
     }
 
+    /// All of programs go. What skyarch itself says stays until it is settled.
     #[must_use]
     pub fn clear(&mut self) -> Vec<End> {
-        let all = self.notes.drain(..).filter(|kept| kept.open);
+        let programs = self.notes.extract_if(.., |kept| !kept.note.from.own);
+        let all = programs.filter(|kept| kept.open);
         all.map(|kept| End(kept.note.id, Why::Dismissed)).collect()
     }
 
@@ -286,6 +301,11 @@ impl Desk {
 
     pub fn is_empty(&self) -> bool {
         self.notes.is_empty()
+    }
+
+    /// Whether there is something that [`Desk::clear`] removes.
+    pub fn has_programs(&self) -> bool {
+        self.notes.iter().any(|kept| !kept.note.from.own)
     }
 
     /// Whether some wait for room.
@@ -543,6 +563,27 @@ mod tests {
         let kept = desk.get(2).unwrap();
         assert!(kept.note.buttons.is_empty() && kept.note.default.is_none());
         assert_eq!(desk.clear(), [], "nobody hears it");
+    }
+
+    #[test]
+    fn what_skyarch_says_stays_until_it_is_settled() {
+        let (mut desk, now) = (Desk::default(), Instant::now());
+        let own = Note {
+            from: From::skyarch(),
+            ..note(crate::OWN_IDS, "")
+        };
+        let _ = desk.came(own, now);
+        for id in 1..=KEPT as u32 + 5 {
+            let _ = desk.came(note(id, &id.to_string()), now);
+        }
+        assert_eq!(desk.notes.len(), KEPT);
+        desk.put_down(crate::OWN_IDS);
+        assert!(!desk.get(crate::OWN_IDS).unwrap().is_up());
+        assert!(desk.has_programs());
+        let _ = desk.clear();
+        assert!(!desk.is_empty() && !desk.has_programs());
+        let _ = desk.dismiss(crate::OWN_IDS);
+        assert!(desk.is_empty());
     }
 
     #[test]

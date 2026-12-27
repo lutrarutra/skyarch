@@ -19,7 +19,7 @@ mod service;
 
 pub use body::Body;
 pub use desk::{Desk, End, Kept, Room, Why};
-pub use service::{Heard, Service};
+pub use service::{Heard, Service, is_ours};
 use skyarch_tray::Picture;
 
 /// The longest title, text and name of a button, in characters, and the lines of a text.
@@ -30,6 +30,9 @@ const NAME: usize = 40;
 const BUTTON: usize = 32;
 /// How many buttons one can have.
 pub const BUTTONS: usize = 3;
+
+/// The numbers from here on are for what skyarch itself tells: no program's notification has one.
+pub const OWN_IDS: u32 = 1 << 31;
 
 /// What a program tells the person.
 #[derive(Debug, Clone, PartialEq)]
@@ -67,11 +70,24 @@ pub struct From {
     pub program: String,
     /// What it calls itself. Empty where that is one of skyarch's own names.
     pub name: String,
+    /// It is skyarch itself. Nothing that comes over the bus is.
+    pub own: bool,
 }
 
 impl From {
+    /// skyarch itself.
+    pub fn skyarch() -> From {
+        From {
+            own: true,
+            ..From::default()
+        }
+    }
+
     /// The same for all that belongs together.
     pub fn key(&self) -> &str {
+        if self.own {
+            return "skyarch";
+        }
         let known = [&self.entry, &self.program, &self.name];
         known
             .into_iter()
