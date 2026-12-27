@@ -163,7 +163,7 @@ What asks: paying, deleting, passwords, terminal commands, installing, system se
 - **Popularity of apps** comes from GNOME's ratings (odrs.gnome.org), fetched as one file. **Open:** no explicit licence was found for that data.
 - **Updates** are looked for once a day, every 3 days on battery, never on a metered network, and never installed by themselves. Apps installed for all users, or from elsewhere than Flathub, aren't included.
   None is marked as a security update, as there is no reliable source for ARM.
-- **"Sign out to finish the update"** also comes when only a library that skyarch uses was replaced, which on Arch is often. An app that is open meanwhile, and services such as sound, may
+- **"Log out to finish the update"** also comes when only a library that skyarch uses was replaced, which on Arch is often. An app that is open meanwhile, and services such as sound, may
   run with old libraries too: nothing is said of those.
 - **Whether the start image was made** is known only of mkinitcpio, not of dracut or booster. If something in `/etc/mkinitcpio.conf` always gives an error, every kernel update counts as
   one that didn't finish.
@@ -174,7 +174,7 @@ What asks: paying, deleting, passwords, terminal commands, installing, system se
 - **Links and apps open on the workspace where they were clicked.** An app with a single window moves there. A file that Text Editor has open elsewhere shows as an empty window.
   Chromium browsers sometimes get a new window where a tab was expected.
 - **Dialogs and second windows of apps that nobody just started** open on the workspace in view.
-- **Notifications** have no sound, can't be turned off for one app, and are gone when you sign out or the shell restarts. An SVG picture in one isn't shown. If another program for
+- **Notifications** have no sound, can't be turned off for one app, and are gone when you log out or the shell restarts. An SVG picture in one isn't shown. If another program for
   notifications runs, such as mako or dunst, they show there until it ends.
 - **Closing a window hides it for 20 s,** in which it goes on running, and Super+Shift+W (Command+Shift+W) brings it back. So an app asks about unsaved work only then. Its own close button
   closes at once.

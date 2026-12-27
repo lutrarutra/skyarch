@@ -84,11 +84,11 @@ impl Computer {
         match self.session() {
             Some(true) => (
                 Anew::Session,
-                "The new version of skyarch starts when you sign in again.".into(),
+                "The new version of skyarch starts when you log in again.".into(),
             ),
             Some(false) => (
                 Anew::Session,
-                "Something that skyarch uses is new, and is used once you sign in again.".into(),
+                "Something that skyarch uses is new, and is used once you log in again.".into(),
             ),
             None => (Anew::Nothing, String::new()),
         }

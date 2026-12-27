@@ -1706,7 +1706,7 @@ session bus). Where updates come from and what is still needed for skyarch's own
 - **The daily look** comes when 24 hours have passed, 3 days on battery, an hour after one that failed; only with a network that
   isn't metered. A thread that sleeps looks at the clock every ten minutes, so nothing wakes the computer. It can be turned
   off in the page. Something new shows as a dot at Updates in Settings, a quiet line in the power menu and a notification.
-- **Restart, or sign out and in** (`updates/needs.rs`), is found out from what runs, without root, so it is right after `pacman -Syu` in a
+- **Restart, or log out and in** (`updates/needs.rs`), is found out from what runs, without root, so it is right after `pacman -Syu` in a
   terminal too. The daemon looks when pacman's lock (`db.lck`) goes, which is after the hooks, and every ten minutes.
   - *A restart* is for the kernel that runs (its modules are gone from `/usr/lib/modules`, or pacman updated the package that its `pkgbase`
     names; another kernel beside it doesn't count), NVIDIA's driver if it is loaded, systemd, glibc, the message bus that runs, the

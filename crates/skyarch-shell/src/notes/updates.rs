@@ -3,7 +3,7 @@
 //!
 //! - **There are updates:** once for the same ones and at most once a day, when the daily look found them. Whoever looked in
 //!   the settings has seen them there.
-//! - **After an update:** restart, sign out, or that it didn't finish, one of them. "Later" puts the card away, and a day
+//! - **After an update:** restart, log out, or that it didn't finish, one of them. "Later" puts the card away, and a day
 //!   later it comes back if it is still so. The buttons only bring up the power menu's own question.
 //!
 //! Between that, each waits behind the bell for as long as it is true, also after the shell was started anew: what was told
@@ -157,7 +157,7 @@ fn waiting(state: &State) -> Words {
 fn after(what: After, state: &State) -> Words {
     let (title, text) = match what {
         After::Restart => ("Restart to finish the update", state.anew_why.as_str()),
-        After::SignOut => ("Sign out to finish the update", state.anew_why.as_str()),
+        After::SignOut => ("Log out to finish the update", state.anew_why.as_str()),
         After::Unfinished => (
             "The update didn't finish",
             "Don't restart the computer yet. Under Updates it says what to do.",
@@ -231,7 +231,7 @@ impl Teller {
         self.does(AFTER, after, || {
             vec![match what {
                 Some(After::Restart) => self.asks("Restart…", Ask::Restart),
-                Some(After::SignOut) => self.asks("Sign out…", Ask::LogOut),
+                Some(After::SignOut) => self.asks("Log out…", Ask::LogOut),
                 _ => self.shows(),
             }]
         });
@@ -401,7 +401,7 @@ mod tests {
         // It is done, and the next update asks anew.
         assert_eq!(told.after(&State::default(), NOW + DAY + 2), Then::Gone);
         let session = told.after(&after(Anew::Session), NOW + DAY + 3);
-        assert_eq!(title(&session), ("Sign out to finish the update", true));
+        assert_eq!(title(&session), ("Log out to finish the update", true));
         // One of them at a time, and none while a restart isn't safe.
         assert!(title(&told.after(&restart, NOW + DAY + 4)).1);
         let broken = State {

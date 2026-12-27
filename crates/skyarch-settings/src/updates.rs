@@ -316,7 +316,7 @@ impl UpdatesPage {
 
         let (name, button) = match state.anew {
             Anew::Computer => ("Restart to finish the update", "Restart…"),
-            Anew::Session => ("Sign out to finish the update", "Sign out…"),
+            Anew::Session => ("Log out to finish the update", "Log out…"),
             Anew::Nothing => ("", ""),
         };
         self.anew

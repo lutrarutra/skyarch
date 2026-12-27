@@ -5,9 +5,9 @@
 //! - `Check()` looks now, `Update()` installs all there is, for which the system asks for an administrator's password.
 //!   Both return at once. `Stop()` gives up either, as far as it can be.
 //! - `SetDaily(on)`: whether it is looked once a day.
-//! - `StartAnew()` has the shell ask whether to restart or to sign out, as its power menu does, where an update wants
+//! - `StartAnew()` has the shell ask whether to restart or to log out, as its power menu does, where an update wants
 //!   that. Nothing is done before the person says so there.
-//! - `LogOut()` has it ask about signing out where the person's own version of skyarch starts only then
+//! - `LogOut()` has it ask about logging out where the person's own version of skyarch starts only then
 //!   ([`skyarch_own`]), also while an update wants a restart.
 //!
 //! Anybody of the session may read it; only skyarch's own windows may have something done ([`super::person`]).

@@ -165,7 +165,7 @@ pub trait Updates: fmt::Debug + Send + Sync {
     /// Gives up either.
     fn stop(&self) -> Result<(), Error>;
     fn set_daily(&self, on: bool) -> Result<(), Error>;
-    /// Has the shell ask whether to restart, or to sign out: what [`State::anew`] says.
+    /// Has the shell ask whether to restart, or to log out: what [`State::anew`] says.
     fn start_anew(&self) -> Result<(), Error>;
     /// Has the shell ask whether to log out, where the person's own version of skyarch waits for that.
     fn log_out(&self) -> Result<(), Error>;
