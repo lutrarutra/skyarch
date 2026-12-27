@@ -109,6 +109,8 @@ package_skyarch-desktop() {
            xdg-desktop-portal-hyprland xdg-desktop-portal-gtk polkit
            greetd greetd-tuigreet gnome-keyring at-spi2-core
            kitty firefox nautilus xdg-user-dirs xdg-utils xdg-terminal-exec
+           # Without it Firefox shows notifications in windows of its own.
+           libnotify
            # The shell in kitty. Without it kitty starts the login shell.
            zsh zsh-syntax-highlighting zsh-autosuggestions
            # The clipboard for programs in a terminal: editors, and developer agents that take pictures.

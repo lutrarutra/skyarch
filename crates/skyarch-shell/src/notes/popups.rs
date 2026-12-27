@@ -81,10 +81,6 @@ impl Popups {
         window.set_default_size(1, 1);
         let column = gtk::Box::new(Orientation::Vertical, 0);
         column.add_css_class("notices");
-        // The other look, to choose between them (docs/architecture.md, "Notifications").
-        if std::env::var_os("SKYARCH_NOTIFICATIONS_LOOK").is_some_and(|look| look == "sheet") {
-            column.add_css_class("one-sheet");
-        }
         column.set_margin_top(TOP);
         column.set_margin_end(SIDE);
         column.set_margin_start(AROUND);
@@ -207,13 +203,26 @@ impl Popups {
             self.shown.borrow_mut().clear();
             return;
         }
+        // A new one comes where the person is, and takes those that are still up along.
+        let new = |group: &Vec<&Kept>| {
+            let shown = self.shown.borrow();
+            !shown.iter().any(|shown| shown.what == shows(group[0]))
+        };
+        if self.window.is_visible()
+            && LayerShell::monitor(&self.window) != monitor
+            && !self.pointed.get()
+            && self.writes.get().is_none()
+            && up.iter().any(new)
+        {
+            self.window.set_visible(false);
+        }
         let first = !self.window.is_visible();
         let mut before = self.shown.take();
         let mut now = Vec::new();
         let mut above: Option<gtk::Widget> = None;
         for group in &up {
             let (front, behind) = (group[0], group.len() - 1);
-            let key = front.note.from.key().to_owned();
+            let key = front.note.from.key();
             let was = before.iter().position(|shown| shown.key == key);
             let shown = match was.map(|at| before.swap_remove(at)) {
                 Some(shown) if shown.what == shows(front) && shown.behind == behind => shown,

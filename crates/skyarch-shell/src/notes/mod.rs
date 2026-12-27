@@ -405,7 +405,7 @@ impl Notes {
         if let Some(app) = self.app(from).filter(|app| !is_ours(&app.name)) {
             return (app.name.clone(), AppIcon::of(&app));
         }
-        let name = [&from.name, &from.program]
+        let name = [&from.name, &from.program, &from.entry]
             .into_iter()
             .find(|name| !name.is_empty());
         let name = name.map_or("An app", |name| name).to_owned();

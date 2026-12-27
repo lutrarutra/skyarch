@@ -3882,6 +3882,7 @@ name = "skyarch-notify"
 version = "0.0.1"
 dependencies = [
  "async-channel",
+ "image",
  "png",
  "serde",
  "skyarch-tray",

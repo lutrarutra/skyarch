@@ -1,9 +1,11 @@
 //! The picture of a notification: its pixels in the message itself, or a file that it names.
 
 use std::fs;
-use std::io::Read;
+use std::io::{Cursor, Read};
 use std::path::Path;
 
+use image::codecs::jpeg::JpegDecoder;
+use image::{DynamicImage, ImageDecoder, Limits};
 use serde::de::{Deserialize, Deserializer, Error, Visitor};
 use skyarch_tray::Picture;
 use zbus::zvariant::{Signature, Type};
@@ -13,8 +15,10 @@ const LARGEST: i32 = 1024;
 const KEPT: u32 = 128;
 /// The most bytes: a picture of that size with four each.
 const BYTES: usize = 1024 * 1024 * 4;
+/// The longest side of a JPEG file.
+const PHOTO: u32 = 4096;
 /// The largest file.
-const FILE: u64 = 1024 * 1024;
+const FILE: u64 = 4 * 1024 * 1024;
 
 /// Width, height, bytes a row, whether it is see-through, bits, channels, and the pixels.
 pub type Sent = (i32, i32, i32, bool, i32, i32, Bytes);
@@ -85,7 +89,8 @@ pub fn of_pixels(
     })
 }
 
-/// Of a file by its path or `file://` address: PNG only, which is read in safe code. None of anything else.
+/// Of a file by its path or `file://` address: PNG and JPEG. An SVG is a program of a kind, and may name other files: none of
+/// those.
 pub fn of_file(named: &str) -> Option<Picture> {
     let path = match named.strip_prefix("file://") {
         Some(rest) => unquoted(rest)?,
@@ -99,7 +104,30 @@ pub fn of_file(named: &str) -> Option<Picture> {
     let mut file = Vec::new();
     let from = fs::File::open(path).ok()?;
     from.take(FILE + 1).read_to_end(&mut file).ok()?;
-    Picture::of_png(&file)
+    Picture::of_png(&file).or_else(|| of_jpeg(&file))
+}
+
+fn of_jpeg(file: &[u8]) -> Option<Picture> {
+    let mut decoder = JpegDecoder::new(Cursor::new(file)).ok()?;
+    let (width, height) = decoder.dimensions();
+    // Known before any of the pixels is. A photo is larger than what comes in a message.
+    if width.max(height) > PHOTO {
+        return None;
+    }
+    let turned = decoder.orientation().ok()?;
+    let mut limits = Limits::default();
+    limits.max_alloc = Some(PHOTO as u64 * PHOTO as u64 * 4);
+    decoder.set_limits(limits).ok()?;
+    let mut image = DynamicImage::from_decoder(decoder)
+        .ok()?
+        .thumbnail(KEPT, KEPT);
+    image.apply_orientation(turned);
+    let image = image.into_rgba8();
+    Some(Picture {
+        width: image.width(),
+        height: image.height(),
+        rgba: image.into_raw(),
+    })
 }
 
 /// `%20` and the like, read.
@@ -161,5 +189,20 @@ mod tests {
             assert!(of_file(not).is_none(), "{not}");
         }
         fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_jpeg_is_made_small_and_a_broken_one_left_out() {
+        let mut file = Vec::new();
+        let photo = image::RgbImage::from_pixel(400, 200, image::Rgb([200, 40, 40]));
+        photo
+            .write_with_encoder(image::codecs::jpeg::JpegEncoder::new(&mut file))
+            .unwrap();
+        let picture = of_jpeg(&file).unwrap();
+        assert_eq!((picture.width, picture.height), (KEPT, KEPT / 2));
+        assert_eq!(picture.rgba.len(), (KEPT * KEPT / 2 * 4) as usize);
+        assert!(picture.rgba[0] > 180 && picture.rgba[3] == 255);
+        assert!(of_jpeg(&file[..40]).is_none());
+        assert!(of_jpeg(b"<svg/>").is_none());
     }
 }

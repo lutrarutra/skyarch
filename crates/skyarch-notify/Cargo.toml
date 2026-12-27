@@ -13,6 +13,7 @@ workspace = true
 
 [dependencies]
 async-channel = "2.5"
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
 serde = "1.0.230"
 skyarch-tray = { version = "0.0.1", path = "../skyarch-tray" }
 zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }

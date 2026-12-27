@@ -170,7 +170,8 @@ What asks: paying, deleting, passwords, terminal commands, installing, system se
 - **Links and apps open on the workspace where they were clicked.** An app with a single window moves there. A file that Text Editor has open elsewhere shows as an empty window.
   Chromium browsers sometimes get a new window where a tab was expected.
 - **Dialogs and second windows of apps that nobody just started** open on the workspace in view.
-- **Notifications** have no sound, and are gone when you sign out. An app's picture in one shows if it comes as pixels or as a PNG file.
+- **Notifications** have no sound, can't be turned off for one app, and are gone when you sign out or the shell restarts. An SVG picture in one isn't shown. If another program for
+  notifications runs, such as mako or dunst, they show there until it ends.
 - **Closing a window hides it for 20 s,** in which it goes on running, and Super+Shift+W (Command+Shift+W) brings it back. So an app asks about unsaved work only then. Its own close button
   closes at once.
 - **A new window halves a tile that isn't in use,** the largest one. Until the focus changes, moving the mouse within the tile that was in use doesn't

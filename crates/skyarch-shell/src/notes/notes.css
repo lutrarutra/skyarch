@@ -93,37 +93,6 @@ button.notice-close image {
   -gtk-icon-size: 14px;
 }
 
-/* The other look: all on one sheet, with a line between them. */
-.notices.one-sheet {
-  backdrop-filter: blur(30px);
-  background-color: var(--glass-strong);
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.28);
-}
-
-.notices.one-sheet .notice-stack {
-  margin: 0;
-}
-
-.notices.one-sheet .notice {
-  backdrop-filter: none;
-  background: none;
-  border: none;
-  border-radius: 0;
-  box-shadow: none;
-}
-
-.notices.one-sheet revealer:not(:first-child) .notice {
-  border-top: 1px solid var(--border);
-}
-
-.notices.one-sheet .notice-edge {
-  min-height: 0;
-  border: none;
-  background: none;
-}
-
 /* The list. */
 .notices-list .notice {
   padding: 10px 12px;

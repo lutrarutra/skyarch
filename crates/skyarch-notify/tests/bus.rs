@@ -309,13 +309,25 @@ fn it_says_what_it_can_and_leaves_the_name_to_who_has_it() {
         ask("GetServerInformation").body().deserialize().unwrap();
     assert_eq!((about.0.as_str(), about.3.as_str()), ("skyarch", "1.3"));
 
+    // Another waits, and doesn't try again and again.
     let (to, second) = async_channel::unbounded();
     let _second = Service::on(Some(bus.1.clone()), to);
-    // It gives up, and tells so by ending.
-    let since = Instant::now();
-    while !second.is_closed() {
-        assert!(since.elapsed() < HANGS);
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    assert!(second.try_recv().is_err());
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(second.is_empty() && !second.is_closed());
+}
+
+#[test]
+fn it_waits_for_the_name_until_the_other_program_ends() {
+    let Some(bus) = Bus::new() else { return };
+    let other = bus.program();
+    other.0.request_name(NAME).unwrap();
+    let (to, heard) = async_channel::unbounded();
+    let _service = Service::on(Some(bus.1.clone()), to);
+    let heard = Heards(heard);
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(heard.0.is_empty());
+    drop(other);
+    assert!(matches!(heard.next(), Heard::Serves));
+    bus.program().send(0, "x", &[], &[], -1).unwrap();
+    heard.note();
 }

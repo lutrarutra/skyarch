@@ -132,11 +132,8 @@ impl Desk {
         }
         let own = kept.note.from.own;
         self.notes.push(kept);
-        let key = self
-            .notes
-            .last()
-            .map(|last| last.note.from.key().to_owned());
-        let of = |kept: &&Kept| Some(kept.note.from.key()) == key.as_deref();
+        let key = self.notes.last().map(|last| last.note.from.key());
+        let of = |kept: &&Kept| Some(kept.note.from.key()) == key;
         let oldest = match !own && self.notes.iter().filter(of).count() > EACH {
             true => self.notes.iter().find(of).map(|kept| kept.note.id),
             false => {
@@ -285,12 +282,11 @@ impl Desk {
     /// Those that are up, by program: the latest first, but urgent ones before all.
     pub fn up(&self) -> Vec<Vec<&Kept>> {
         let mut groups = grouped(self.notes.iter().filter(|kept| kept.is_up()));
-        let urgent = |group: &Vec<&Kept>| {
-            group
-                .iter()
-                .any(|kept| kept.note.urgency == Urgency::Critical)
-        };
-        groups.sort_by_key(|group| !urgent(group));
+        let calm = |kept: &&Kept| kept.note.urgency != Urgency::Critical;
+        for group in &mut groups {
+            group.sort_by_key(calm);
+        }
+        groups.sort_by_key(|group| calm(&group[0]));
         groups
     }
 
@@ -407,6 +403,10 @@ mod tests {
         assert!(desk.came(urgent(2), now).is_empty());
         assert!(desk.came(note(3, "mail"), now + SECOND).is_empty());
         assert_eq!(ids(&desk.up()), [vec![2], vec![3, 1]]);
+        // Nor does another of the same program hide it.
+        let _ = desk.came(note(4, "disk"), now);
+        assert_eq!(ids(&desk.up()), [vec![2, 4], vec![3, 1]]);
+        desk.gone(4);
         assert_eq!(desk.missed(), (0, false));
         assert_eq!(desk.next(), Some(now + STAYS));
         // It is still there for its program, which hears nothing.

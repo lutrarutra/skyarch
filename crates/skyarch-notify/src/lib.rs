@@ -83,16 +83,13 @@ impl From {
         }
     }
 
-    /// The same for all that belongs together.
-    pub fn key(&self) -> &str {
-        if self.own {
-            return "skyarch";
+    /// The same for all that belongs together. What scripts send with notify-send is told apart by the name they give.
+    pub fn key(&self) -> String {
+        match self {
+            _ if self.own => "skyarch".to_owned(),
+            _ if !self.entry.is_empty() => self.entry.clone(),
+            _ => format!("{}: {}", self.program, self.name),
         }
-        let known = [&self.entry, &self.program, &self.name];
-        known
-            .into_iter()
-            .find(|one| !one.is_empty())
-            .map_or("", |one| one)
     }
 }
 

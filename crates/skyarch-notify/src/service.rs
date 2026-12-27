@@ -3,13 +3,13 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
-use std::time::Instant;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use async_channel::{Receiver, Sender};
 use skyarch_tray::{plain, program_of};
 use zbus::blocking::connection::Builder;
 use zbus::blocking::fdo::DBusProxy;
-use zbus::fdo::RequestNameFlags;
+use zbus::fdo::RequestNameReply;
 use zbus::message::Header;
 use zbus::names::BusName;
 use zbus::{Connection, interface};
@@ -98,7 +98,11 @@ impl Service {
 }
 
 fn serve(address: Option<String>, to: Sender<Heard>, asked: &Receiver<Job>) -> zbus::Result<()> {
-    let open = Arc::new(Mutex::new(Open::default()));
+    let open = Arc::new(Mutex::new(Open {
+        // A program may still know numbers from before the shell was started again, and must not replace another's.
+        last: started(),
+        ..Open::default()
+    }));
     let server = Server {
         to: to.clone(),
         open: open.clone(),
@@ -111,8 +115,33 @@ fn serve(address: Option<String>, to: Sender<Heard>, asked: &Receiver<Job>) -> z
     let bus = builder.serve_at(PATH, server)?.build()?;
     let names = DBusProxy::new(&bus)?;
     let left = names.receive_name_owner_changed_with_args(&[(2, "")])?;
-    bus.request_name_with_flags(BUS_NAME, RequestNameFlags::DoNotQueue.into())?;
-    let _ = to.try_send(Heard::Serves);
+    let mine = names.receive_name_acquired()?;
+    // In the queue, so that it comes here when the program that has it ends. zbus's own way doesn't tell that.
+    let (dbus, path) = ("org.freedesktop.DBus", "/org/freedesktop/DBus");
+    let wanted = (BUS_NAME, 0_u32);
+    let reply = bus.call_method(Some(dbus), path, Some(dbus), "RequestName", &wanted)?;
+    if reply.body().deserialize::<RequestNameReply>()? == RequestNameReply::PrimaryOwner {
+        let _ = to.try_send(Heard::Serves);
+    } else {
+        eprintln!(
+            "skyarch-notify: {} shows the notifications of programs; skyarch does once it ends",
+            other(&names)
+        );
+        let to = to.clone();
+        thread::Builder::new()
+            .name("notifications' name".into())
+            .spawn(move || {
+                for name in mine {
+                    if name.args().is_ok_and(|args| args.name() == BUS_NAME) {
+                        eprintln!("skyarch-notify: programs' notifications come here now");
+                        // Nobody takes it away again: that is allowed to none.
+                        let _ = to.try_send(Heard::Serves);
+                        return;
+                    }
+                }
+            })
+            .map_err(|e| zbus::Error::InputOutput(Arc::new(e)))?;
+    }
     let gone = open.clone();
     thread::Builder::new()
         .name("notifiers".into())
@@ -133,6 +162,17 @@ fn serve(address: Option<String>, to: Sender<Heard>, asked: &Receiver<Job>) -> z
         }
     }
     Ok(())
+}
+
+/// The program that has the name.
+fn other(names: &DBusProxy<'_>) -> String {
+    let pid = BusName::try_from(BUS_NAME)
+        .ok()
+        .and_then(|name| names.get_connection_unix_process_id(name).ok());
+    match pid.map(program_of) {
+        Some(program) if !program.is_empty() => program,
+        _ => "another program".to_owned(),
+    }
 }
 
 async fn tell(bus: &Connection, open: &Mutex<Open>, job: Job) -> zbus::Result<()> {
@@ -169,6 +209,12 @@ where
 {
     bus.emit_signal(Some(BusName::try_from(who)?), PATH, BUS_NAME, signal, body)
         .await
+}
+
+/// A number that is another at each start: the seconds of the clock, with room for 32 in each.
+fn started() -> u32 {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    (now.map_or(0, |now| now.as_secs()) * 32 % u64::from(OWN_IDS)) as u32
 }
 
 /// Those that weren't closed yet, and who sent each.
@@ -364,7 +410,8 @@ fn from(program: &str, entry: &str, name: &str) -> From {
             true => String::new(),
             false => program.to_owned(),
         },
-        name: match is_ours(name) {
+        // One in a sandbox is known by its ID, whatever it says.
+        name: match sandboxed || is_ours(name) {
             true => String::new(),
             false => plain(name, NAME),
         },
@@ -449,9 +496,10 @@ mod tests {
     fn a_program_is_what_the_kernel_says_before_what_it_says() {
         let who = from("org.example.Chat", "org.example.Bank", "Bank");
         assert_eq!(
-            (who.entry.as_str(), who.key()),
+            (who.entry.as_str(), who.key().as_str()),
             ("org.example.Chat", "org.example.Chat")
         );
+        assert_eq!(who.name, "");
         // A portal names the one that it speaks for.
         let who = from("xdg-desktop-portal-gtk", "org.example.Chat", "");
         assert_eq!(
@@ -466,8 +514,8 @@ mod tests {
         // Nobody is skyarch.
         let who = from("evil", "ai.skyarch.Shell", "Sky arch approval");
         assert_eq!(
-            (who.entry.as_str(), who.name.as_str(), who.key()),
-            ("", "", "evil")
+            (who.entry.as_str(), who.name.as_str(), who.key().as_str()),
+            ("", "", "evil: ")
         );
     }
 

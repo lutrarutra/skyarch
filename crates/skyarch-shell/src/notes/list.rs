@@ -115,7 +115,7 @@ impl List {
                 head.append(&clear);
             }
             of_app.append(&head);
-            let key = from.key().to_owned();
+            let key = from.key();
             let shown = match self.whole.borrow().contains(&key) {
                 true => group.len(),
                 false => group.len().min(SHOWN),

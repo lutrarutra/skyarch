@@ -46,8 +46,9 @@ const ASKING: [&str; 5] = [
     "skyarch-picture",
     "skyarch-power",
 ];
-/// The conversation's card, whose field takes what is dictated as any other does.
-const CARD: &str = "skyarch-conversation";
+/// The shell's layers with a field that takes what is dictated as any other does: the conversation's card, and an answer to a
+/// notification.
+const CARDS: [&str; 2] = ["skyarch-conversation", "skyarch-notification"];
 
 /// What the thread that writes is told.
 #[derive(Debug)]
@@ -139,7 +140,7 @@ fn connect(fields: &mut Option<Fields>) {
 /// Where dictated text goes.
 #[derive(Debug, Clone)]
 struct Target {
-    /// The window; none for the conversation's card.
+    /// The window; none for a card of the shell's.
     window: Option<Address>,
     /// What people call its program.
     name: String,
@@ -260,11 +261,12 @@ fn in_window(
     }
 }
 
-/// The field of the conversation's card, if that is what has the keyboard.
+/// The field of a card of the shell's, if that is what has the keyboard.
 fn in_card(layers: &[Layer], fields: Option<&Fields>) -> Result<Target, Problem> {
-    let card = layers
-        .iter()
-        .find(|layer| layer.namespace == CARD && is_sessions_shell(layer))
+    let shown = |name: &str| layers.iter().find(|layer| layer.namespace == name);
+    let mut cards = CARDS.into_iter().filter_map(shown);
+    let card = cards
+        .find(|layer| is_sessions_shell(layer))
         .ok_or_else(no_field)?;
     let fields = fields.ok_or_else(no_field)?;
     let shell = u32::try_from(card.pid).map_err(|_| no_field())?;
@@ -273,7 +275,11 @@ fn in_card(layers: &[Layer], fields: Option<&Fields>) -> Result<Target, Problem>
     let info = info.filter(|info| info.states.has(States::FOCUSED));
     Ok(Target {
         window: None,
-        name: "your chat".into(),
+        name: match CARDS.map(|name| shown(name).is_some()) {
+            [true, false] => "your chat".into(),
+            [false, _] => "your answer".into(),
+            [true, true] => "skyarch".into(),
+        },
         into: in_field(&fields.bus, info.ok_or_else(no_field)?)?,
     })
 }
@@ -482,7 +488,11 @@ mod tests {
 
     #[test]
     fn nothing_is_dictated_while_something_is_asked() {
-        assert!(!is_asked(&[layer("skyarch-bar"), layer(CARD)]));
+        assert!(!is_asked(&[
+            layer("skyarch-bar"),
+            layer(CARDS[0]),
+            layer(CARDS[1])
+        ]));
         for asks in ASKING {
             assert!(is_asked(&[layer("skyarch-bar"), layer(asks)]), "{asks}");
         }

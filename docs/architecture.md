@@ -524,9 +524,9 @@ devices and recording programs, and the hints of apps, are not in them. All pane
 the pictures models get. No action of the shell's on the bus switches anything there: one only opens the
 list.
 
-*Notifications* (2026-12-27, a proposal) are `org.freedesktop.Notifications` 1.3: `crates/skyarch-notify` reads what programs send and says
-when each shows (no GTK, tested on a real bus), `crates/skyarch-shell/src/notes` draws it. Where another program has the name, there are none here,
-and no bell. skyarch's own messages don't come this way.
+*Notifications* (2026-12-27) are `org.freedesktop.Notifications` 1.3: `crates/skyarch-notify` reads what programs send and says
+when each shows (no GTK, tested on a real bus), `crates/skyarch-shell/src/notes` draws it. Where another program has the name, such as mako, there are none here and no bell; it says so once in the log, waits in the bus's queue for the name, and takes over when that one
+ends.
 
 - *A card* comes up in the upper right corner (`skyarch-notification`), one per program with its latest in front, three programs at most, for 7 s
   or what the program asks, from 3 to 30 s. An urgent one stays until it is seen to. None goes while the pointer is on them. They never take the
@@ -537,11 +537,15 @@ and no bell. skyarch's own messages don't come this way.
   window; there an urgent one does. Any program can call its notification urgent, so that counts for no more than this. What came while the screen
   was locked doesn't come up afterwards. Where a panel or a question of the shell's is in that corner, they wait for it; an approval's card lies beside them.
 - *What they say is a stranger's.* The text has bold, italic, underlined and links to http, https and mail, whose address is the tooltip; nothing is loaded, and a link opens by a
-  click only. Lengths, buttons (3), pictures and how many come in a second are limited (the constants of the crate). The program is the one the kernel knows for a
-  Flatpak, else the one it names, and never skyarch. What becomes of one, an answer above all, is told to its sender alone.
+  click only. Lengths, buttons (3), pictures and how many come in a second are limited (the constants of the crate). A picture is pixels in the message, or a PNG or JPEG file; no SVG. The program is the one the kernel knows for a
+  Flatpak, whatever it says, else the one it names, and never skyarch. What becomes of one, an answer above all, is told to its sender alone.
 - *Agents get none of it.* The cards and the list are covered in the pictures models get and take no click of an agent's; the bell says how many are
   new, and no name; no tool reads them. They are in memory only.
-- *Two looks* are there to choose between: a card each, or all on one sheet with `SKYARCH_NOTIFICATIONS_LOOK=sheet`. The other goes after the choice.
+- *What skyarch itself says* is put there from within the shell only (`Notes::put`, `notes/own.rs`): nothing on a bus leads there, and no program's notification has
+  skyarch's name or mark. There is one for each key, with two buttons at most. It stays in the list until it is settled, removed there or taken back; *Clear all* leaves it.
+- *After the shell started again* the list is empty. Numbers begin elsewhere each time, so a program that replaces one from before doesn't hit another's.
+- *Another monitor:* a new one comes up where the person is, and those that are still up come along.
+- *Dictation* goes into the field for an answer, as into the conversation's card.
 
 **The settings** (2026-12-22) are a window of their own, `skyarch-settings [page]`
 (`crates/skyarch-settings`), opened from the bar, from quick search (each page has a hidden desktop
