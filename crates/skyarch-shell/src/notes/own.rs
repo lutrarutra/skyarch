@@ -23,7 +23,8 @@
 //! - It comes up as those of programs do: not during "Do not disturb", on the locked screen or over a fullscreen window.
 //! - It stays in the list until a button was pressed (unless that [`Act::stays`]), the person removes it there, or
 //!   [`Notes::take_back`]. "Clear all" leaves it, and × on the card only puts the card away.
-//! - It is gone when the shell ends: whoever puts it does so again at the start.
+//! - It is gone when the shell ends: whoever puts it does so again at the start, with [`Notes::put_behind`] if the person
+//!   has seen it before.
 
 use std::rc::Rc;
 use std::time::Instant;
@@ -61,7 +62,6 @@ impl std::fmt::Debug for Act {
     }
 }
 
-#[allow(dead_code)] // Until the first message uses them.
 impl Act {
     pub fn new(label: &str, does: impl Fn() + 'static) -> Act {
         Act {
@@ -117,17 +117,33 @@ impl Own {
     }
 }
 
-#[allow(dead_code)] // Until the first message uses them.
 impl Notes {
     /// Tells the person something (see the module).
     pub fn put(self: &Rc<Self>, own: Own) {
+        if let Some(note) = self.takes_in(own) {
+            self.came(note);
+            self.refresh();
+        }
+    }
+
+    /// Tells them the same way, but in the list only: they know of it already.
+    pub fn put_behind(self: &Rc<Self>, own: Own) {
+        if let Some(note) = self.takes_in(own) {
+            let id = note.id;
+            self.came(note);
+            self.put_down(id);
+        }
+    }
+
+    /// None if it says the very same as the one before.
+    fn takes_in(&self, own: Own) -> Option<Note> {
         let id = {
             let mut all = self.own.borrow_mut();
             let at = all.iter().position(|before| before.key == own.key);
             if at.is_some_and(|at| all[at].says_the_same(&own)) {
                 // What a press does may be another.
                 all[at.unwrap_or_default()] = own;
-                return;
+                return None;
             }
             let at = match at {
                 Some(at) => {
@@ -141,8 +157,7 @@ impl Notes {
             };
             OWN_IDS + at as u32
         };
-        self.came(own.note(id));
-        self.refresh();
+        Some(own.note(id))
     }
 
     /// What it said is settled, or not so any more.

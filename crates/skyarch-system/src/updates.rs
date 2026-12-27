@@ -29,6 +29,15 @@ pub struct State {
     /// What came of the last update, while there is something to say of it.
     pub ended: Option<Ended>,
     pub anew: Anew,
+    /// Why, as a sentence; empty where nothing has to.
+    pub anew_why: String,
+    /// The last update broke off, or not all of it went well: the computer may not come up again as it is. What to do
+    /// is in [`State::ended`].
+    pub unfinished: bool,
+    /// Packages are being changed now, by whatever program: what is said of the last update is of the one before.
+    pub changing: bool,
+    /// Somebody asked for the last look, rather than it being the daily one.
+    pub asked: bool,
     pub last: Option<Last>,
     /// Why it is better to wait.
     pub hold: Option<Hold>,

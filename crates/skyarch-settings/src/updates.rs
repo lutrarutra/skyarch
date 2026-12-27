@@ -314,23 +314,15 @@ impl UpdatesPage {
         });
         self.hold.show(&hold.unwrap_or_default());
 
-        let (name, detail, button) = match state.anew {
-            Anew::Computer => (
-                "Restart to finish",
-                "Something was updated that runs from the start on, such as the kernel or what draws the screen. The new \
-                 version is used after a restart.",
-                "Restart…",
-            ),
-            Anew::Session => (
-                "Log out and in to finish",
-                "skyarch was updated. The new version runs once you log in again.",
-                "Log out…",
-            ),
-            Anew::Nothing => ("", "", ""),
+        let (name, button) = match state.anew {
+            Anew::Computer => ("Restart to finish the update", "Restart…"),
+            Anew::Session => ("Sign out to finish the update", "Sign out…"),
+            Anew::Nothing => ("", ""),
         };
-        self.anew.set_visible(!name.is_empty() && busy.is_none());
+        self.anew
+            .set_visible(!name.is_empty() && busy.is_none() && !state.changing);
         self.anew_row.set_name(name);
-        self.anew_row.set_detail(detail);
+        self.anew_row.set_detail(&state.anew_why);
         self.anew_button.set_label(button);
         let own = Places::user().map(|places| places.runs());
         let own = own.and_then(|runs| of_own(&runs, &state));
@@ -384,7 +376,9 @@ pub fn mark(sidebar: &Rc<Sidebar>) -> Following {
                 return;
             };
             let waits = state.is_some_and(|state| {
-                state.anew != Anew::Nothing || !state.found.is_empty() && state.hold.is_none()
+                state.unfinished
+                    || state.anew != Anew::Nothing
+                    || !state.found.is_empty() && state.hold.is_none()
             });
             sidebar.mark(NAME, waits.then_some("Something waits here"));
         }
@@ -406,6 +400,10 @@ fn words(state: &State) -> (String, String) {
     let checked = state
         .checked
         .map(|at| format!("Checked {}.", day(at, true)));
+    if state.unfinished {
+        let name = "The update didn't finish";
+        return (name.into(), checked.unwrap_or_default());
+    }
     if state.found.is_empty() {
         return match checked {
             Some(checked) => ("Up to date".into(), checked),
@@ -616,6 +614,11 @@ mod tests {
         assert_eq!(name, "Up to date");
         assert!(detail.starts_with("Checked today at "), "{detail}");
         assert_eq!(words(&state(1)).0, "1 update is waiting");
+        let unfinished = State {
+            unfinished: true,
+            ..state(1)
+        };
+        assert_eq!(words(&unfinished).0, "The update didn't finish");
         let mut several = state(12);
         assert_eq!(words(&several).0, "12 updates are waiting");
         assert!(words(&several).1.contains("MB to download. Checked today"));

@@ -163,6 +163,10 @@ What asks: paying, deleting, passwords, terminal commands, installing, system se
 - **Popularity of apps** comes from GNOME's ratings (odrs.gnome.org), fetched as one file. **Open:** no explicit licence was found for that data.
 - **Updates** are looked for once a day, every 3 days on battery, never on a metered network, and never installed by themselves. Apps installed for all users, or from elsewhere than Flathub, aren't included.
   None is marked as a security update, as there is no reliable source for ARM.
+- **"Sign out to finish the update"** also comes when only a library that skyarch uses was replaced, which on Arch is often. An app that is open meanwhile, and services such as sound, may
+  run with old libraries too: nothing is said of those.
+- **Whether the start image was made** is known only of mkinitcpio, not of dracut or booster. If something in `/etc/mkinitcpio.conf` always gives an error, every kernel update counts as
+  one that didn't finish.
 - **An install or download keeps the computer from suspending by itself,** but closing the lid suspends.
 
 ## Windows and workspaces

@@ -1705,10 +1705,26 @@ session bus). Where updates come from and what is still needed for skyarch's own
   alone don't count. The system goes first, then the apps; an app that fails doesn't hide that the system is updated.
 - **The daily look** comes when 24 hours have passed, 3 days on battery, an hour after one that failed; only with a network that
   isn't metered. A thread that sleeps looks at the clock every ten minutes, so nothing wakes the computer. It can be turned
-  off in the page. Something new shows as a dot at Updates in Settings and a quiet line in the power menu, and nowhere else.
-- **Restart, or log out and in,** is read from pacman's log and when the computer and the session started, so it is right after
-  `pacman -Syu` in a terminal too. The button asks the shell for the power menu's own question (an event of Hyprland,
-  `skyarch-power restart`), which names what would be lost. Nothing restarts by itself.
+  off in the page. Something new shows as a dot at Updates in Settings, a quiet line in the power menu and a notification.
+- **Restart, or sign out and in** (`updates/needs.rs`), is found out from what runs, without root, so it is right after `pacman -Syu` in a
+  terminal too. The daemon looks when pacman's lock (`db.lck`) goes, which is after the hooks, and every ten minutes.
+  - *A restart* is for the kernel that runs (its modules are gone from `/usr/lib/modules`, or pacman updated the package that its `pkgbase`
+    names; another kernel beside it doesn't count), NVIDIA's driver if it is loaded, systemd, glibc, the message bus that runs, the
+    microcode for this processor, and firmware that a loaded module asks for (`modinfo -F firmware`). pacman's log says when each was
+    updated, as a file's time is that of its package. An initramfs made anew is no reason: skyarch's own update has one made too.
+  - *A new login* is for Hyprland, skyarchd, the shell and `skyarch-idle`, when a program or library that one of them runs was replaced: it
+    is `(deleted)` in `/proc/PID/maps`, and executable there (caches change with every update). None of them starts anew after an update
+    by itself.
+  - *Neither* is advised while the last change broke off (no `transaction completed` in the log and nobody at it any more), an image that
+    the computer starts with couldn't be made (what mkinitcpio wrote into the log), or skyarch-pkgd told of trouble. The page says what
+    to do instead. It ends with the next change that is done to the end, an image made by hand, or a start of the computer.
+  - The button asks the shell for the power menu's own question (an event of Hyprland, `skyarch-power restart`), which names what would be
+    lost. Nothing restarts by itself.
+- **Notifications of updates** (`crates/skyarch-shell/src/notes/updates.rs`) say the same as the page: that updates are there, once for the
+  same ones and at most once a day, and only for the daily look; and after an update that a restart or a new login is needed, or that it
+  didn't finish. "Later" leaves the message behind the bell, and what is left to do comes up again after a day. What was told when is in
+  `~/.local/state/skyarch/updates-told.json`. The buttons open the page or bring up the power menu's question; an agent can't press them, as
+  no surface of notifications takes its clicks. It can ask how things stand (`settings`, `updates`).
 - **News from Arch:** the feed doesn't mark which items need something done by hand, and guessing by words would miss some. So all since the
   last update are listed (5 at most; Arch has about ten a year), as links, and only while packages wait.
 - **No package is called a security update.** security.archlinux.org covers x86_64 alone and Arch Linux ARM has nothing like it; a label on

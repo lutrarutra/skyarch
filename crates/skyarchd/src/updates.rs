@@ -9,15 +9,18 @@
 //! computer, and asks no one but those the packages and apps come from, and Arch for its news. Nothing about the person or
 //! the computer is sent.
 //!
-//! What is left to do after an update (a restart, a new login) isn't noted but read from pacman's log ([`log`]), so it is
-//! right for a `pacman -Syu` in a terminal too.
+//! What is left to do after an update (a restart, a new login, or putting right what broke off) isn't noted but found out
+//! from what runs and from pacman's log ([`needs`], [`log`]), so it is right for a `pacman -Syu` in a terminal too. It is
+//! told as soon as whatever program changed packages gives back pacman's lock.
 
 mod hold;
 mod log;
+mod needs;
 
 use std::fs;
 use std::io::Read;
-use std::path::PathBuf;
+use std::mem::MaybeUninit;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread;
@@ -43,6 +46,8 @@ use crate::settled::visible;
 use crate::software::{Over, Store, Tell};
 use hold::Holds;
 use log::Log;
+use needs::Computer;
+use rustix::fs::inotify::{self, CreateFlags, WatchFlags};
 
 const HOUR: i64 = 3600;
 const DAY: i64 = 24 * HOUR;
@@ -76,6 +81,8 @@ struct Kept {
     found: Found,
     news: Vec<News>,
     holds: Holds,
+    /// The last look was asked for.
+    asked: bool,
     /// What an update left for the person to put right.
     trouble: Option<Trouble>,
 }
@@ -98,9 +105,7 @@ struct Around {
     /// This user's Flatpak apps.
     apps: Option<PathBuf>,
     kept: Option<PathBuf>,
-    /// Since when the computer and the session run.
-    computer: i64,
-    session: i64,
+    computer: Computer,
     now: fn() -> i64,
     way: fn() -> Way,
     on_battery: fn() -> bool,
@@ -117,6 +122,8 @@ pub struct Updates {
     ended: Mutex<Option<Ended>>,
     stop: AtomicBool,
     told: OnceLock<Told>,
+    /// What they were told last.
+    said: Mutex<Option<State>>,
 }
 
 impl std::fmt::Debug for Updates {
@@ -153,8 +160,7 @@ impl Updates {
             log: log::FILE.into(),
             apps: store.places().flatpak.first().cloned(),
             kept,
-            computer: computer_since(&fs::read_to_string("/proc/stat").unwrap_or_default()),
-            session: session_since(hyprland.signature()),
+            computer: Computer::here(hyprland.pid()),
             now,
             way: || {
                 let bus = skyarch_system::Connection::system();
@@ -176,6 +182,7 @@ impl Updates {
             ended: Mutex::default(),
             stop: AtomicBool::new(false),
             told: OnceLock::new(),
+            said: Mutex::default(),
         }
     }
 
@@ -190,12 +197,43 @@ impl Updates {
                     thread::sleep(LOOK);
                     let Some(this) = this.upgrade() else { return };
                     if this.is_due() && this.enter(false).is_ok() {
+                        this.keep(|kept| kept.asked = false);
                         this.look_and_keep();
                     }
+                    // Another program may have been ended while it changed packages, and left its lock.
+                    this.tell_news();
                 }
             });
         if let Err(e) = started {
             eprintln!("skyarchd: nothing looks for updates by itself: {e}");
+        }
+        let Some(folder) = self.around.installed.as_ref().and_then(|all| all.parent()) else {
+            return;
+        };
+        let (this, folder) = (Arc::downgrade(self), folder.to_owned());
+        let started = thread::Builder::new()
+            .name("packages".into())
+            .spawn(move || {
+                let ended = each_lock(&folder, || match this.upgrade() {
+                    Some(this) => {
+                        this.tell_news();
+                        true
+                    }
+                    None => false,
+                });
+                if let Err(e) = ended {
+                    eprintln!("skyarchd: updates by other programs are seen later: {e}");
+                }
+            });
+        if let Err(e) = started {
+            eprintln!("skyarchd: updates by other programs are seen later: {e}");
+        }
+    }
+
+    /// Tells of it if something is another than what was told last.
+    fn tell_news(&self) {
+        if lock(&self.said).as_ref() != Some(&self.state()) {
+            self.tell();
         }
     }
 
@@ -214,19 +252,36 @@ impl Updates {
         let log = Log::read(&around.log);
         let kept = lock(&self.kept).clone();
         let found = self.still(kept.found);
+        let busy = lock(&self.going).clone();
+        let changing = busy.as_ref().is_some_and(|busy| busy.installs)
+            || around.computer.is_changing(&around.log, now);
         // Done with once packages were changed to the end since, or the computer came up again.
+        let left = kept.trouble.is_some();
         let trouble = kept.trouble.filter(|trouble| {
-            trouble.at >= around.computer && log.completed.is_none_or(|at| at <= trouble.at)
+            trouble.at >= around.computer.since() && log.completed.is_none_or(|at| at <= trouble.at)
         });
-        // The computer may not come up again as it is.
-        let anew = match trouble {
-            Some(_) => Anew::Nothing,
-            None => log.anew(around.computer, around.session),
-        };
-        let ended = lock(&self.ended).clone().or(trouble.map(|trouble| Ended {
+        let trouble = trouble.map(|trouble| Ended {
             ok: trouble.ok,
             why: trouble.why,
-        }));
+        });
+        // What it was itself told by the service for packages says more than the log.
+        let righted = left && trouble.is_none();
+        let trouble = trouble.or_else(|| {
+            let why = (!changing)
+                .then(|| around.computer.unfinished(&log))
+                .flatten()?;
+            Some(Ended { ok: false, why })
+        });
+        // The computer may not come up again as it is.
+        let (anew, anew_why) = match changing || trouble.is_some() {
+            true => (Anew::Nothing, String::new()),
+            false => around.computer.needs(&log, now),
+        };
+        let unfinished = trouble.is_some();
+        let ended = lock(&self.ended).clone();
+        let ended = ended
+            .filter(|ended| !righted && !(unfinished && ended.ok && ended.why.is_empty()))
+            .or(trouble);
         let hold = kept.holds.of(&found, std::env::consts::ARCH, now);
         let last = log.last();
         let since = last.as_ref().map_or(now - NEWS_AGE, |last| last.at);
@@ -240,9 +295,13 @@ impl Updates {
             checked: kept.checked,
             problem: kept.problem,
             found,
-            busy: lock(&self.going).clone(),
+            busy,
             ended,
             anew,
+            anew_why,
+            unfinished,
+            changing,
+            asked: kept.asked,
             last,
             hold,
             news,
@@ -286,7 +345,9 @@ impl Updates {
 
     fn tell(&self) {
         if let Some(told) = self.told.get() {
-            told(&self.state());
+            let state = self.state();
+            told(&state);
+            *lock(&self.said) = Some(state);
         }
     }
 
@@ -349,12 +410,14 @@ impl Updates {
     /// Looks on a thread of its own: the person asks for it.
     pub fn check(self: &Arc<Self>) -> Result<(), String> {
         self.enter(false)?;
+        self.keep(|kept| kept.asked = true);
         self.on_a_thread(Updates::look_and_keep)
     }
 
     /// Updates all of it, on a thread of its own.
     pub fn update(self: &Arc<Self>) -> Result<(), String> {
         self.enter(true)?;
+        self.keep(|kept| kept.asked = true);
         self.on_a_thread(|this| {
             let ended = this.install();
             if let Some(ended) = &ended
@@ -674,16 +737,19 @@ fn due(now: i64, kept: &Kept, on_battery: bool) -> bool {
     past(kept.checked, age) && past(kept.tried, AGAIN)
 }
 
-/// Since when the computer runs, by `/proc/stat`.
-fn computer_since(stat: &str) -> i64 {
-    let since = stat.lines().find_map(|line| line.strip_prefix("btime "));
-    since.and_then(|at| at.trim().parse().ok()).unwrap_or(0)
-}
-
-/// Since when the session runs: Hyprland's name for itself has it, `COMMIT_TIME_NUMBER`.
-fn session_since(signature: &str) -> i64 {
-    let time = signature.rsplit('_').nth(1);
-    time.and_then(|at| at.parse().ok()).unwrap_or(0)
+/// Calls `then` whenever a program that changes packages begins or is done, by pacman's lock in `folder`, for as long as it
+/// says true.
+fn each_lock(folder: &Path, then: impl Fn() -> bool) -> rustix::io::Result<()> {
+    let watch = inotify::init(CreateFlags::CLOEXEC)?;
+    inotify::add_watch(&watch, folder, WatchFlags::CREATE | WatchFlags::DELETE)?;
+    let mut space = [MaybeUninit::uninit(); 4096];
+    let mut heard = inotify::Reader::new(&watch, &mut space);
+    loop {
+        let is = heard.next()?.file_name() == Some(c"db.lck");
+        if is && !then() {
+            return Ok(());
+        }
+    }
 }
 
 /// A plan's packages, as they are shown.

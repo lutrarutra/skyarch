@@ -1421,10 +1421,19 @@ fn updates_told(state: &State) -> String {
             told.push(format!("it is better to wait: {}", hold.why));
         }
     }
+    if state.changing {
+        told.push("a program is installing or removing packages right now".into());
+    }
     match state.anew {
         Anew::Nothing => {}
-        Anew::Session => told.push("the person has to log out and in for what is installed".into()),
-        Anew::Computer => told.push("a restart is needed for what is installed".into()),
+        Anew::Session => told.push(format!(
+            "the person has to log out and in for what is installed: {}",
+            state.anew_why
+        )),
+        Anew::Computer => told.push(format!(
+            "a restart is needed for what is installed: {}",
+            state.anew_why
+        )),
     }
     told.join("; ")
 }

@@ -104,6 +104,12 @@ fn made(answers: Vec<Result<Answer, Refused>>, apps: Apps) -> Made {
     for name in ["linux-1-1", "skyarch-git-r1-1"] {
         fs::create_dir_all(at("local").join(name)).unwrap();
     }
+    // It runs since 1000 seconds, with the kernel of `linux`.
+    fs::create_dir_all(at("usr/lib/modules/1-1")).unwrap();
+    fs::create_dir_all(at("proc/sys/kernel")).unwrap();
+    fs::write(at("usr/lib/modules/1-1/pkgbase"), "linux\n").unwrap();
+    fs::write(at("proc/sys/kernel/osrelease"), "1-1\n").unwrap();
+    fs::write(at("proc/stat"), format!("btime {}\n", NOW - 1000)).unwrap();
     fs::create_dir_all(at("flatpak").join(MAPS)).unwrap();
     symlink("abc", at("flatpak").join(MAPS).join("active")).unwrap();
     let (packages, apps) = (Arc::new(Fake::answering(answers)), Arc::new(apps));
@@ -114,8 +120,7 @@ fn made(answers: Vec<Result<Answer, Refused>>, apps: Apps) -> Made {
         log: at("pacman.log"),
         apps: Some(at("flatpak")),
         kept: Some(at("state/updates.json")),
-        computer: NOW - 1000,
-        session: NOW - 900,
+        computer: Computer::at(dir.path().into(), None, 1, |_| Vec::new()),
         now: || NOW,
         way: || Way::Open,
         on_battery: || false,
@@ -439,14 +444,70 @@ fn only_one_thing_is_done_at_a_time() {
 }
 
 #[test]
-fn it_is_known_since_when_the_computer_and_the_session_run() {
-    assert_eq!(
-        computer_since("cpu 1 2\nbtime 1798216000\nprocesses 3\n"),
-        1_798_216_000
+fn what_broke_off_in_a_terminal_is_told_instead_of_a_restart() {
+    let made = made(Vec::new(), Apps::default());
+    let begun = line(-9, "transaction started") + &line(-8, "upgraded linux (1-1 -> 2-1)");
+    made.log(&begun);
+    let state = made.updates.state();
+    assert!(state.unfinished && state.anew == Anew::Nothing);
+    let ended = state.ended.unwrap();
+    assert!(
+        !ended.ok && ended.why.contains("sudo pacman -Syu"),
+        "{ended:?}"
     );
-    assert_eq!(
-        session_since("0c37b19bd9_1798216355_1283656835"),
-        1_798_216_355
-    );
-    assert_eq!((computer_since(""), session_since("odd")), (0, 0));
+    // It goes on in fact.
+    let lock = made.dir.path().join("var/lib/pacman/db.lck");
+    fs::create_dir_all(lock.parent().unwrap()).unwrap();
+    fs::File::create(&lock)
+        .and_then(|file| {
+            let at = std::time::UNIX_EPOCH + Duration::from_secs(NOW as u64 - 10);
+            file.set_modified(at)
+        })
+        .unwrap();
+    let state = made.updates.state();
+    assert!(state.changing && !state.unfinished);
+    assert_eq!((state.anew, state.ended), (Anew::Nothing, None));
+    // All of it is there, but its hooks run still.
+    made.log(&(begun + &line(-1, "transaction completed")));
+    assert_eq!(made.updates.state().anew, Anew::Nothing);
+    fs::remove_file(&lock).unwrap();
+    let state = made.updates.state();
+    assert_eq!((state.anew, state.changing), (Anew::Computer, false));
+    assert!(state.anew_why.contains("kernel"), "{}", state.anew_why);
+}
+
+#[test]
+fn the_end_of_another_programs_change_is_heard() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().to_owned();
+    let (tell, told) = std::sync::mpsc::channel();
+    let hears = thread::spawn(move || each_lock(&folder, || tell.send(()).is_ok()));
+    // Until it listens, and then for each beginning and end.
+    let lock = dir.path().join("db.lck");
+    while told.recv_timeout(Duration::from_millis(50)).is_err() {
+        fs::write(&lock, "").unwrap();
+        fs::remove_file(&lock).unwrap();
+    }
+    while told.recv_timeout(Duration::from_millis(200)).is_ok() {}
+    fs::write(dir.path().join("other"), "").unwrap();
+    assert!(told.recv_timeout(Duration::from_millis(200)).is_err());
+    fs::write(&lock, "").unwrap();
+    fs::remove_file(&lock).unwrap();
+    for _ in 0..2 {
+        told.recv_timeout(Duration::from_secs(5)).unwrap();
+    }
+    drop(told);
+    fs::write(&lock, "").unwrap();
+    hears.join().unwrap().unwrap();
+}
+
+#[test]
+fn it_is_known_who_asked_for_the_last_look() {
+    let made = made(vec![planned(plan()), planned(plan())], Apps::default());
+    assert!(!made.look().asked);
+    made.updates.check().unwrap();
+    while made.updates.state().busy.is_some() {
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(made.updates.state().asked);
 }

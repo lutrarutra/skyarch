@@ -16,6 +16,7 @@ mod card;
 pub mod list;
 mod own;
 mod popups;
+pub mod updates;
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -28,8 +29,7 @@ use skyarch_apps::App;
 use skyarch_notify::{Desk, End, From, Heard, Room, Service, is_ours};
 use skyarch_settings::app_icon::AppIcon;
 
-#[allow(unused_imports)] // Until the first message uses them.
-pub use self::own::{Act, Own};
+use self::own::{Act, Own};
 use self::popups::Popups;
 pub use self::popups::{NAMESPACE, has_keyboard};
 use crate::conversation::Elsewhere;

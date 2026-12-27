@@ -753,6 +753,7 @@ fn activate(app: &Application) {
     app.add_action(&draw_icons);
     let closing = closing::Closing::new(app, &tasks);
     let login = login::Login::new(app, &power);
+    notes::updates::start(&notes, &power);
     let level = level::Level::new(app);
     let show_level = gio::SimpleAction::new("show-level", Some(glib::VariantTy::STRING));
     show_level.connect_activate(move |_, what| {

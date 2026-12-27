@@ -958,7 +958,7 @@ fn row(icon: &str, words: &str, danger: bool) -> gtk::Box {
 }
 
 /// Calls `then` here with what `asks` returns on a thread of its own.
-fn in_the_background<T: Send + 'static>(
+pub fn in_the_background<T: Send + 'static>(
     asks: impl FnOnce() -> T + Send + 'static,
     then: impl FnOnce(T) + 'static,
 ) {

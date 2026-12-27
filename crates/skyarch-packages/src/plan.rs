@@ -334,25 +334,6 @@ const FIXED: [&str; 50] = [
     "zfs-utils",
 ];
 
-/// What has to start anew before a package's new version is used by all that uses it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Anew {
-    /// The person signs out and in: what of skyarch runs is their session's.
-    Session,
-    Computer,
-}
-
-/// What a new version of the package `name` needs, if anything.
-pub fn anew(name: &str) -> Option<Anew> {
-    if name.starts_with("skyarch") {
-        Some(Anew::Session)
-    } else if is_kernel(name) || is_driver(name) || RUNNING.contains(&name) {
-        Some(Anew::Computer)
-    } else {
-        None
-    }
-}
-
 /// Whether the package `name` is one that skyarch makes.
 pub fn is_own(name: &str) -> bool {
     name.starts_with("skyarch") || name == "hyprland-skyarch"
@@ -444,23 +425,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn it_is_known_what_has_to_start_anew() {
-        for name in [
-            "linux",
-            "linux-asahi",
-            "mesa",
-            "hyprland",
-            "hyprland-skyarch",
-            "systemd",
-        ] {
-            assert_eq!(anew(name), Some(Anew::Computer), "{name}");
-        }
-        for name in ["skyarch-git", "skyarch-config"] {
-            assert_eq!(anew(name), Some(Anew::Session), "{name}");
-        }
-        for name in ["linux-headers", "vlc", "gtk4"] {
-            assert_eq!(anew(name), None, "{name}");
-        }
+    fn it_is_known_what_skyarch_makes() {
         assert!(is_own("hyprland-skyarch") && is_own("skyarch-git") && !is_own("hyprland"));
     }
 
