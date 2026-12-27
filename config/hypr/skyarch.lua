@@ -829,8 +829,8 @@ function M.setup(opts)
     flags = { non_consuming = true, ignore_mods = false, submap_universal = true },
     made = listens,
   })
-  -- So it does while the agent's questions show: outside them, the keyboard goes back.
-  local hears = { ["skyarch-conversation"] = false, ["skyarch-question"] = false }
+  -- So it does while the agent's questions show, or notifications: outside them, the keyboard goes back.
+  local hears = { ["skyarch-conversation"] = false, ["skyarch-question"] = false, ["skyarch-notification"] = false }
   local over = {}
   local function hear(layer, shown)
     -- What a tap of Super must not touch, below. The card hears the key itself.
@@ -849,7 +849,7 @@ function M.setup(opts)
     end
     if hears[layer.namespace] ~= nil then
       hears[layer.namespace] = shown
-      hearing = hears["skyarch-conversation"] or hears["skyarch-question"]
+      hearing = hears["skyarch-conversation"] or hears["skyarch-question"] or hears["skyarch-notification"]
       for _, bind in ipairs(elsewhere) do
         bind:set_enabled(hearing)
       end

@@ -12,9 +12,10 @@ use std::rc::Rc;
 
 use gtk::prelude::*;
 use gtk::{ApplicationWindow, gdk};
-use skyarch_hypr::{Instance, Layer, Monitor, Window};
+use skyarch_hypr::{Instance, Layer, Monitor, Window, passes_through};
 
-use crate::{picture, question};
+use crate::conversation::free_size;
+use crate::{notes, picture, question};
 
 /// The approval's namespace.
 pub const APPROVAL: &str = "skyarch-approval";
@@ -180,6 +181,33 @@ impl Screen {
             layers: hyprland.layers().ok()?,
             hyprland,
             windows: OnceCell::new(),
+        })
+    }
+
+    /// Whether another surface of the shell's is over the windows in the upper right corner of the free area of
+    /// `monitor`, this wide and high. Those that clicks pass through don't count: nothing is asked there.
+    pub fn is_corner_taken(&self, monitor: &str, (width, height): (i32, i32)) -> bool {
+        let Some((_, monitors)) = self.windows() else {
+            return false;
+        };
+        let Some(on) = monitors.iter().find(|on| on.name == monitor) else {
+            return false;
+        };
+        let right = on.x + on.reserved[0] + free_size(on).0;
+        let corner = Area {
+            x: (right - width).into(),
+            y: (on.y + on.reserved[1]).into(),
+            width: width.into(),
+            height: height.into(),
+        };
+        let pid = i64::from(std::process::id());
+        self.layers.iter().any(|layer| {
+            layer.pid == pid
+                && layer.monitor == monitor
+                && layer.level >= 3
+                && layer.namespace != notes::NAMESPACE
+                && !passes_through(&layer.namespace)
+                && Area::of_layer(layer).meets(&corner)
         })
     }
 

@@ -56,6 +56,11 @@
       <summary>The hand over what can be clicked</summary>
       <description>The pointer becomes a hand over buttons, links, tabs and menu items in every program's windows, also where the program keeps the arrow. Needs hyprland-skyarch, and a program with an accessibility tree. A shape that the program sets itself stays.</description>
     </key>
+    <key name="do-not-disturb" type="b">
+      <default>false</default>
+      <summary>Do not disturb</summary>
+      <description>The notifications of programs don't come up, not even urgent ones: they wait behind the bell in the bar.</description>
+    </key>
     <key name="icons-light" type="s">
       <default>'skyarch-glass'</default>
       <summary>Icons with the light theme</summary>

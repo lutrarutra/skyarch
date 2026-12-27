@@ -194,6 +194,11 @@ impl Area {
         self.panel.entries_changed();
     }
 
+    /// The notifications changed: the panel may show them.
+    pub(super) fn notes_changed(&self) {
+        self.panel.notes_changed();
+    }
+
     /// Draws all icons anew.
     pub(super) fn redraw(&self) {
         for shown in self.shown.borrow().iter() {
@@ -351,6 +356,7 @@ impl Area {
                 true => self.open_menu(key, at),
                 false => self.use_app(key, at),
             },
+            (Opens::Notes, _) => self.panel.toggle(Page::Notes, at),
             (Opens::App { .. }, Id::Own(_)) => (),
         }
     }

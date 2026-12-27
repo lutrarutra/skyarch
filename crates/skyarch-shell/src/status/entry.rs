@@ -83,6 +83,8 @@ impl State {
 pub enum Opens {
     /// A panel with what the settings have about it.
     Panel(About),
+    /// The notifications.
+    Notes,
     /// What the app does, or its menu.
     App { has_menu: bool, only_menu: bool },
 }

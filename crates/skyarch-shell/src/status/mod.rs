@@ -1,5 +1,5 @@
 //! The bar's end: how the network, Bluetooth, sound and battery stand, whether something listens to a
-//! microphone, and the icons of background apps.
+//! microphone, the icons of background apps, and the bell with the notifications.
 //!
 //! There is one [`Status`] for the shell. It follows the services and the apps (`skyarch-tray`) by what
 //! they tell, polls none, and makes one list of [`Entry`]s of it, which each bar's [`Area`] shows. What
@@ -38,6 +38,7 @@ use skyarch_tray::{Item, Key, Tray};
 pub use self::area::Area;
 use self::entry::{Entry, Id};
 use self::volume::Volume;
+use crate::notes::{Bell, Notes};
 use crate::tasks::Tasks;
 
 /// What the services last said; none of one that isn't there.
@@ -47,6 +48,7 @@ struct Readings {
     bluetooth: Option<Bluetooth>,
     sound: Option<Sound>,
     power: Option<Power>,
+    bell: Bell,
 }
 
 /// What stands at the bar's end, from its start to its end: first the apps, then the system's parts. This
@@ -59,6 +61,7 @@ fn order(apps: Vec<Entry>, now: &Readings) -> Vec<Entry> {
         now.bluetooth.as_ref().and_then(parts::bluetooth),
         sound.and_then(parts::sound),
         now.power.as_ref().and_then(parts::battery),
+        parts::notifications(now.bell),
     ];
     apps.into_iter().chain(own.into_iter().flatten()).collect()
 }
@@ -66,6 +69,7 @@ fn order(apps: Vec<Entry>, now: &Readings) -> Vec<Entry> {
 /// What all bars show at their ends.
 pub struct Status {
     tasks: Rc<Tasks>,
+    notes: Rc<Notes>,
     tray: Tray,
     now: RefCell<Readings>,
     items: RefCell<Vec<Item>>,
@@ -79,11 +83,12 @@ pub struct Status {
 }
 
 impl Status {
-    pub fn new(tasks: &Rc<Tasks>) -> Rc<Status> {
+    pub fn new(tasks: &Rc<Tasks>, notes: &Rc<Notes>) -> Rc<Status> {
         let (sender, items) = async_channel::bounded(1);
         let server = Server::session();
         let status = Rc::new(Status {
             tasks: tasks.clone(),
+            notes: notes.clone(),
             tray: Tray::start(sender),
             now: RefCell::default(),
             items: RefCell::default(),
@@ -102,6 +107,17 @@ impl Status {
             let sound = sound.ok();
             status.volume.follow(sound.as_ref());
             status.now.borrow_mut().sound = sound;
+        });
+        let rings = Rc::downgrade(&status);
+        notes.connect_changed(move || {
+            let Some(status) = rings.upgrade() else {
+                return;
+            };
+            status.now.borrow_mut().bell = status.notes.bell();
+            status.refresh();
+            for area in status.areas() {
+                area.notes_changed();
+            }
         });
         status.follow_system();
         status.follow_scheme();
@@ -259,6 +275,7 @@ mod tests {
     fn a_computer_shows_only_what_it_has() {
         assert_eq!(order(Vec::new(), &Readings::default()), []);
         let now = Readings {
+            bell: Bell::default(),
             network: Some(Glance {
                 by: By::Cable,
                 ..Glance::default()
@@ -286,6 +303,7 @@ mod tests {
             parts::BLUETOOTH,
             parts::SOUND,
             parts::BATTERY,
+            parts::NOTIFICATIONS,
             "background-app",
             "arrow",
         ] {

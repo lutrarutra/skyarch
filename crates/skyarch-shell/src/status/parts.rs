@@ -8,6 +8,7 @@ use skyarch_system::power::{Battery, Power, State as Charge};
 use skyarch_system::sound::Sound;
 
 use super::entry::{Entry, Icon, Id, Opens, Place, State};
+use crate::notes::Bell;
 
 /// The parts' names: stable, for the style and for whoever arranges them.
 pub const MICROPHONE: &str = "microphone";
@@ -15,6 +16,7 @@ pub const NETWORK: &str = "network";
 pub const BLUETOOTH: &str = "bluetooth";
 pub const SOUND: &str = "sound";
 pub const BATTERY: &str = "battery";
+pub const NOTIFICATIONS: &str = "notifications";
 
 /// From this charge on the bar says how much is left, and from the next that it's urgent.
 const LOW: u8 = 20;
@@ -32,6 +34,36 @@ fn part(name: &'static str, icon: &'static str, spoken: String, about: About, ra
         opens: Opens::Panel(about),
         place: Place::Bar(rank),
     }
+}
+
+/// None where another program shows the notifications. It says how many, never of what or whom.
+pub fn notifications(now: Bell) -> Option<Entry> {
+    if !now.serves {
+        return None;
+    }
+    let missed = match now.missed {
+        0 => "nothing new".to_owned(),
+        count => format!("{count} new"),
+    };
+    let (icon, quiet) = match now.quiet {
+        true => ("lucide-bell-off-symbolic", ", do not disturb"),
+        false => ("lucide-bell-symbolic", ""),
+    };
+    Some(Entry {
+        id: Id::Own(NOTIFICATIONS),
+        icon: Icon::Own(icon),
+        overlay: Icon::None,
+        text: String::new(),
+        spoken: format!("Notifications: {missed}{quiet}"),
+        hint: String::new(),
+        state: match (now.missed, now.urgent) {
+            (0, _) => State::Quiet,
+            (_, true) => State::Warning,
+            (_, false) => State::Attention,
+        },
+        opens: Opens::Notes,
+        place: Place::Bar(50),
+    })
 }
 
 /// None on a computer that NetworkManager has nothing to do for.
@@ -191,6 +223,40 @@ mod tests {
     fn glance(by: By, internet: Internet) -> (Icon, State, String) {
         let entry = network(Glance { by, internet }).unwrap();
         (entry.icon, entry.state, entry.spoken)
+    }
+
+    #[test]
+    fn the_bell_tells_how_many_and_no_more() {
+        let bell = Bell {
+            serves: true,
+            missed: 2,
+            ..Bell::default()
+        };
+        assert_eq!(notifications(Bell::default()), None);
+        let entry = notifications(bell).unwrap();
+        assert_eq!(
+            (entry.spoken.as_str(), entry.state),
+            ("Notifications: 2 new", State::Attention)
+        );
+        let quiet = notifications(Bell {
+            quiet: true,
+            missed: 0,
+            ..bell
+        })
+        .unwrap();
+        assert_eq!(
+            (quiet.spoken.as_str(), quiet.state),
+            ("Notifications: nothing new, do not disturb", State::Quiet)
+        );
+        assert_eq!(
+            notifications(Bell {
+                urgent: true,
+                ..bell
+            })
+            .unwrap()
+            .state,
+            State::Warning
+        );
     }
 
     #[test]

@@ -524,6 +524,25 @@ devices and recording programs, and the hints of apps, are not in them. All pane
 the pictures models get. No action of the shell's on the bus switches anything there: one only opens the
 list.
 
+*Notifications* (2026-12-27, a proposal) are `org.freedesktop.Notifications` 1.3: `crates/skyarch-notify` reads what programs send and says
+when each shows (no GTK, tested on a real bus), `crates/skyarch-shell/src/notes` draws it. Where another program has the name, there are none here,
+and no bell. skyarch's own messages don't come this way.
+
+- *A card* comes up in the upper right corner (`skyarch-notification`), one per program with its latest in front, three programs at most, for 7 s
+  or what the program asks, from 3 to 30 s. An urgent one stays until it is seen to. None goes while the pointer is on them. They never take the
+  keyboard, unless the person presses *Reply*: then the field has it until the answer is sent, Escape or a press elsewhere.
+- *The bell* in the bar has all that weren't removed, by program, with *Clear all* and *Do not disturb*. For its program a notification is over once
+  it was removed, used or taken back; one that asked for an end has it when it leaves the screen, and stays in the list without buttons.
+- *Nothing comes up* while *Do not disturb* is on (`do-not-disturb` of `ai.skyarch.Shell`, which the system agent can switch when asked), on a locked screen, or over a fullscreen
+  window; there an urgent one does. Any program can call its notification urgent, so that counts for no more than this. What came while the screen
+  was locked doesn't come up afterwards. Where a panel or a question of the shell's is in that corner, they wait for it; an approval's card lies beside them.
+- *What they say is a stranger's.* The text has bold, italic, underlined and links to http, https and mail, whose address is the tooltip; nothing is loaded, and a link opens by a
+  click only. Lengths, buttons (3), pictures and how many come in a second are limited (the constants of the crate). The program is the one the kernel knows for a
+  Flatpak, else the one it names, and never skyarch. What becomes of one, an answer above all, is told to its sender alone.
+- *Agents get none of it.* The cards and the list are covered in the pictures models get and take no click of an agent's; the bell says how many are
+  new, and no name; no tool reads them. They are in memory only.
+- *Two looks* are there to choose between: a card each, or all on one sheet with `SKYARCH_NOTIFICATIONS_LOOK=sheet`. The other goes after the choice.
+
 **The settings** (2026-12-22) are a window of their own, `skyarch-settings [page]`
 (`crates/skyarch-settings`), opened from the bar, from quick search (each page has a hidden desktop
 entry with its words, so "wifi" finds the networks) and by the agent the same way. Its pages are a
@@ -3177,7 +3196,7 @@ instead of the sender, subject and text.
 | Screen frames | The private window's visible region is masked in the frame before it is encoded. Hyprland provides geometry and stacking, so partly covered windows are masked correctly. Finer masking inside a window (hide the message, keep the list layout) uses AT-SPI element extents. Where those are missing or uncertain, the whole window is masked (fail closed). |
 | AT-SPI controls | Structure is kept (roles, states, buttons, menu items, list positions); content is replaced (text, document and paragraph contents, list item names). Skills can contribute a precise schema per app: in a mail client, keep time, unread and folder; redact sender, subject and body. |
 | Window titles | Titles of private windows are replaced with the app name. Titles often contain an email subject or a page title. |
-| Notifications and the shell | Our shell is the notification server, so it knows which app sent each notification. Notifications and taskbar titles from private apps are masked in frames and redacted in text. |
+| Notifications and the shell | Our shell is the notification server, and no model gets any notification (see *Notifications* under Components). Taskbar titles from private apps are masked in frames and redacted in text. |
 | Clipboard | The daemon notes which window had focus when the clipboard changed. Clipboard reads of private content are redacted. |
 | Skill tool results | Tools declare the sensitivity of what they return. Results from private apps are redacted like any other content. |
 | Logs, recordings, saved skills, audit log | Private content is never stored. Records keep the placeholder, not the value. |

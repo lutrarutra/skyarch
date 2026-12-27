@@ -21,6 +21,7 @@ use super::menu::Menu;
 use super::{Area, Status, kept, look};
 use crate::bar::Position;
 use crate::cover::Look;
+use crate::notes::list::List;
 use crate::{cover, overview, password, picture, tasks};
 
 /// The surface's name. That it begins with skyarch's is what keeps agents out of it (skyarchd's `policy`),
@@ -28,6 +29,8 @@ use crate::{cover, overview, password, picture, tasks};
 const NAMESPACE: &str = "skyarch-panel";
 /// The panel's width, and the gap between it and the bar or the monitor's side, in layout pixels.
 const WIDTH: i32 = 340;
+/// That of the notifications, which have more to say.
+const WIDE: i32 = 400;
 const GAP: i32 = 6;
 /// What stays free of it above and below, the bar included.
 const FREE: i32 = 120;
@@ -37,6 +40,8 @@ const FREE: i32 = 120;
 pub enum Page {
     /// A part of the system.
     Part(About),
+    /// The notifications.
+    Notes,
     /// An app's menu.
     Menu(Key),
     /// That an app doesn't answer.
@@ -60,6 +65,7 @@ pub struct Panel {
     from: Cell<Option<Page>>,
     /// What the page needs for as long as it shows.
     kept: RefCell<Option<Box<dyn Any>>>,
+    notes: RefCell<Option<Rc<List>>>,
     /// The entry it's at.
     at: glib::WeakRef<gtk::Widget>,
     listed: RefCell<Vec<Entry>>,
@@ -125,6 +131,7 @@ impl Panel {
             page: Cell::new(None),
             from: Cell::new(None),
             kept: RefCell::default(),
+            notes: RefCell::default(),
             at: glib::WeakRef::new(),
             listed: RefCell::default(),
             pinning: Cell::new(None),
@@ -221,7 +228,7 @@ impl Panel {
             self.leave();
             self.at.set(Some(at));
             Area::mark_open(at, true);
-            self.sheet.set_margin_end(beside_end(at));
+            self.sheet.set_margin_end(beside_end(at, width(page)));
         }
         self.show(page);
         if !self.window.is_visible() {
@@ -262,6 +269,7 @@ impl Panel {
 
     fn empty(&self) {
         self.kept.take();
+        self.notes.take();
         self.listed.take();
         ui::clear(&self.body);
     }
@@ -269,6 +277,7 @@ impl Panel {
     fn show(self: &Rc<Self>, page: Page) {
         self.empty();
         self.page.set(Some(page));
+        self.sheet.set_size_request(width(page), -1);
         self.back.set_visible(self.from.get().is_some());
         let name = |key| {
             let item = self.status.item(key);
@@ -294,6 +303,12 @@ impl Panel {
                 }
                 .to_owned()
             }
+            Page::Notes => {
+                let list = List::new(&self.status.notes);
+                self.body.append(list.root());
+                *self.notes.borrow_mut() = Some(list);
+                "Notifications".to_owned()
+            }
             Page::Menu(key) => {
                 let Some(item) = self.status.item(key) else {
                     return self.close();
@@ -314,6 +329,20 @@ impl Panel {
             }
         };
         self.sheet.update_property(&[Property::Label(&title)]);
+    }
+
+    /// Shows the notifications as they are now, if the page is about them.
+    pub fn notes_changed(self: &Rc<Self>) {
+        let panel = Rc::downgrade(self);
+        // Not under the press that changed them.
+        glib::idle_add_local_once(move || {
+            let list = panel
+                .upgrade()
+                .and_then(|panel| panel.notes.borrow().clone());
+            if let Some(list) = list {
+                list.fill();
+            }
+        });
     }
 
     /// Shows what changed, if the page is about it.
@@ -459,6 +488,7 @@ impl Panel {
                     }
                 }
             },
+            (Opens::Notes, _) => self.open(Page::Notes, at),
             (Opens::App { .. }, Id::Own(_)) => (),
         }
     }
@@ -469,8 +499,16 @@ impl Panel {
     }
 }
 
+/// How wide the panel is with `page`.
+fn width(page: Page) -> i32 {
+    match page {
+        Page::Notes => WIDE,
+        _ => WIDTH,
+    }
+}
+
 /// How far the panel's end is from the monitor's, so that it ends where the entry does and is all on it.
-fn beside_end(at: &gtk::Widget) -> i32 {
+fn beside_end(at: &gtk::Widget, width: i32) -> i32 {
     let bar = at.root().map(|root| root.upcast::<gtk::Widget>());
     let Some((bar, bounds)) = bar.and_then(|bar| {
         let bounds = at.compute_bounds(&bar)?;
@@ -479,7 +517,7 @@ fn beside_end(at: &gtk::Widget) -> i32 {
         return GAP;
     };
     let end = bar - (bounds.x() + bounds.width()) as i32;
-    end.min(bar - WIDTH - GAP).max(GAP)
+    end.min(bar - width - GAP).max(GAP)
 }
 
 /// One line of words that come from elsewhere: never markup, and cut where the panel ends.

@@ -154,6 +154,7 @@ fn switched(key: &str) -> Option<(&'static str, &'static str)> {
         "wallpaper" => (SHELL, "wallpaper"),
         "hand-pointer" => (SHELL, "hand-everywhere"),
         "agent-pointer" => (SHELL, "agent-pointer"),
+        "do-not-disturb" => (SHELL, "do-not-disturb"),
         _ => return None,
     })
 }

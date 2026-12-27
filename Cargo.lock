@@ -3878,6 +3878,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "skyarch-notify"
+version = "0.0.1"
+dependencies = [
+ "async-channel",
+ "png",
+ "serde",
+ "skyarch-tray",
+ "zbus",
+]
+
+[[package]]
 name = "skyarch-nvidia"
 version = "0.0.1"
 
@@ -3989,6 +4000,7 @@ dependencies = [
  "skyarch-hypr",
  "skyarch-icons",
  "skyarch-links",
+ "skyarch-notify",
  "skyarch-nvidia",
  "skyarch-own",
  "skyarch-pages",

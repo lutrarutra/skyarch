@@ -35,6 +35,7 @@ use super::develop::Develops;
 use super::quick::{NAMES_MAX, Quick};
 use super::view::{Ask, BODY_LEAST, BODY_MAX, ChatView, LIST_ONE, ModelChip, header_button};
 use crate::cover::{self, Going, Look, Places};
+use crate::notes;
 use crate::password;
 use crate::picture;
 use crate::question;
@@ -407,7 +408,11 @@ impl Card {
     /// that asks for it anew.
     pub fn take_keyboard(&self) {
         self.window.set_keyboard_mode(
-            if password::is_up() || picture::is_veiled() || question::has_keyboard() {
+            if password::is_up()
+                || picture::is_veiled()
+                || question::has_keyboard()
+                || notes::has_keyboard()
+            {
                 KeyboardMode::None
             } else {
                 KeyboardMode::Exclusive
@@ -985,7 +990,7 @@ pub fn free_area(connector: Option<&str>) -> Option<(i32, i32)> {
 }
 
 /// The size of the monitor's free area (what bars and docks don't keep), in layout pixels.
-fn free_size(monitor: &Monitor) -> (i32, i32) {
+pub fn free_size(monitor: &Monitor) -> (i32, i32) {
     let [left, top, right, bottom] = monitor.reserved;
     let (mut width, mut height) = (monitor.width, monitor.height);
     if monitor.transform % 2 == 1 {

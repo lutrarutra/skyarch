@@ -24,5 +24,6 @@ mod words;
 pub use item::{Icon, Item, Key, Status};
 pub use menu::{Kind, Level, MenuItem, NoMenu};
 pub use picture::Picture;
+pub use program::of as program_of;
 pub use watcher::{Axis, Clicked, Tray};
-pub use words::plain;
+pub use words::{is_mark, is_unseen, plain};

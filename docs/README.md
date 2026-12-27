@@ -68,6 +68,7 @@ Many of these were written while skyarch was being built. Each says its date or 
 | `crates/skyarch-links` | Opens a link in the default browser on the workspace where it was clicked |
 | `crates/skyarch-model` | Model interfaces and the OpenAI-compatible chat client |
 | `crates/skyarch-models` | The models skyarch can use: local GGUF files, Hugging Face downloads, hosted APIs and their keys |
+| `crates/skyarch-notify` | The notifications of programs (org.freedesktop.Notifications), read as untrusted, and when each shows |
 | `crates/skyarch-own` | A person's own build of skyarch, beside the official one |
 | `crates/skyarch-packages` | Arch's packages without libalpm: pacman's settings, what a job comes to, who may ask for it, and the service that has it done |
 | `crates/skyarch-pages` | The frame and the questions that the installer, onboarding and the first start share, in GTK |

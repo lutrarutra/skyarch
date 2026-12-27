@@ -56,7 +56,7 @@ mod standing;
 mod view;
 
 pub use away::Elsewhere;
-pub use card::free_area;
+pub use card::{free_area, free_size};
 pub use progress::{Progress, by_name, pass_through};
 pub use view::short_model;
 /// For the gallery (`usage::gallery`).

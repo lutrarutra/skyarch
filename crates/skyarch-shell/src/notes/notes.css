@@ -1,0 +1,159 @@
+/* The notifications of programs (notes/): cards in the upper right corner, and the list behind the bell.
+   They have the lines of a sheet, never the orange outline of an approval: what they say is a stranger's. */
+window.notices-host {
+  background: none;
+  font-family: Inter, sans-serif;
+  font-size: 9.75pt;
+  color: var(--ink);
+}
+
+.notice-stack {
+  margin-bottom: 10px;
+}
+
+.notice {
+  padding: 12px;
+}
+
+.notices .notice {
+  backdrop-filter: blur(30px);
+  background-color: var(--glass-strong);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.28);
+}
+
+.notices .notice.urgent {
+  border-color: var(--red-line);
+}
+
+/* What lies behind the first, of the same program. */
+.notice-edge {
+  min-height: 6px;
+  margin: 0 12px;
+  background-color: var(--glass);
+  border: 1px solid var(--border);
+  border-top: none;
+  border-radius: 0 0 12px 12px;
+}
+
+.notice-edge.third {
+  margin: 0 24px;
+}
+
+.notice-app,
+.notice-time {
+  color: var(--muted);
+  font-size: 9pt;
+}
+
+.urgent .notice-app {
+  color: var(--destructive);
+}
+
+.notice-more {
+  padding: 0 6px;
+  border-radius: 8px;
+  background-color: var(--bubble);
+  color: var(--muted);
+  font-size: 8.25pt;
+  font-weight: 500;
+}
+
+.notice-title {
+  font-size: 10.5pt;
+  font-weight: 600;
+}
+
+.notice-text {
+  color: var(--ink);
+}
+
+.notice-text link {
+  color: var(--blue);
+}
+
+.notice-face {
+  border-radius: 8px;
+}
+
+.notice-badge {
+  margin: 0 -5px -5px 0;
+}
+
+button.notice-close {
+  min-width: 24px;
+  min-height: 24px;
+  margin: -4px -4px 0 0;
+  padding: 0;
+  color: var(--muted);
+}
+
+button.notice-close image {
+  -gtk-icon-size: 14px;
+}
+
+/* The other look: all on one sheet, with a line between them. */
+.notices.one-sheet {
+  backdrop-filter: blur(30px);
+  background-color: var(--glass-strong);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.28);
+}
+
+.notices.one-sheet .notice-stack {
+  margin: 0;
+}
+
+.notices.one-sheet .notice {
+  backdrop-filter: none;
+  background: none;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.notices.one-sheet revealer:not(:first-child) .notice {
+  border-top: 1px solid var(--border);
+}
+
+.notices.one-sheet .notice-edge {
+  min-height: 0;
+  border: none;
+  background: none;
+}
+
+/* The list. */
+.notices-list .notice {
+  padding: 10px 12px;
+  background-color: var(--input-fill);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.notices-list .notice-title {
+  font-size: 9.75pt;
+}
+
+.notices-list .notices-of {
+  padding: 0 8px 0 8px;
+}
+
+.notices-list .notices-quiet {
+  padding: 4px 8px;
+}
+
+/* New and not seen is blue, as with agents; urgent orange, as what needs the person. */
+.status-entry.notifications .status-dot {
+  background-color: var(--unread);
+}
+
+.status-entry.notifications.warning .status-dot {
+  opacity: 1;
+  background-color: var(--needs-dot);
+}
+
+.status-entry.notifications.warning {
+  color: var(--ink);
+}

@@ -1,6 +1,6 @@
 /* The bar's end: the system's parts and background apps (status/). Each entry has the class
    status-entry and its own name: microphone, network, bluetooth, sound,
-   battery, background-app, arrow. */
+   battery, notifications, background-app, arrow. */
 .status-entry {
   min-width: 26px;
   min-height: 26px;
@@ -45,6 +45,7 @@
 .status-entry.bluetooth,
 .status-entry.sound,
 .status-entry.battery,
+.status-entry.notifications,
 .status-entry.background-app {
   margin: 0;
 }

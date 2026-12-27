@@ -3063,6 +3063,7 @@ mod tests {
             "skyarch-approval",
             "skyarch-bar",
             "skyarch-dock",
+            "skyarch-notification",
             "skyarch-overview",
             "skyarch-panel",
             "skyarch-password",

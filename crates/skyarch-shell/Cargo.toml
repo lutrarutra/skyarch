@@ -21,6 +21,7 @@ skyarch-hypr = { version = "0.0.1", path = "../skyarch-hypr" }
 skyarch-draw = { version = "0.0.1", path = "../skyarch-draw" }
 skyarch-icons = { version = "0.0.1", path = "../skyarch-icons" }
 skyarch-links = { version = "0.0.1", path = "../skyarch-links" }
+skyarch-notify = { version = "0.0.1", path = "../skyarch-notify" }
 skyarch-nvidia = { version = "0.0.1", path = "../skyarch-nvidia" }
 skyarch-own = { version = "0.0.1", path = "../skyarch-own" }
 skyarch-pages = { version = "0.0.1", path = "../skyarch-pages" }

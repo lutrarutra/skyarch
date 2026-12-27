@@ -36,6 +36,7 @@ mod load;
 mod lock_look;
 mod login;
 mod login_look;
+mod notes;
 mod onboarding;
 mod overview;
 mod password;
@@ -84,6 +85,7 @@ use crate::cover::{Goes, Over, Screen};
 use crate::dock::Docks;
 use crate::drops::Drops;
 use crate::lock_look::LockLook;
+use crate::notes::Notes;
 use crate::onboarding::{Desk, Onboarding};
 use crate::overview::{News, Overview};
 use crate::password::Password;
@@ -103,7 +105,8 @@ const THEME: &str = concat!(
     include_str!("theme.css"),
     include_str!("status/status.css"),
     include_str!("power/power.css"),
-    include_str!("load/load.css")
+    include_str!("load/load.css"),
+    include_str!("notes/notes.css")
 );
 
 /// Whether the desktop is dark, as it is where nothing is said: the sky's, which would light up the
@@ -447,9 +450,15 @@ fn activate(app: &Application) {
     let shown: Rc<RefCell<Shown>> = Rc::default();
     let tasks = Tasks::new();
     let docks = Docks::new(app, &tasks);
-    let status = status::Status::new(&tasks);
-    let power = Power::new(app, &tasks);
     let settings = settings();
+    // What programs tell the person.
+    let notes = Notes::new(
+        app,
+        &tasks,
+        settings.clone().filter(|s| has_key(s, notes::QUIET)),
+    );
+    let status = status::Status::new(&tasks, &notes);
+    let power = Power::new(app, &tasks);
     let city = settings
         .as_ref()
         .filter(|s| has_key(s, "sky-city"))
@@ -832,15 +841,28 @@ fn activate(app: &Application) {
     {
         let conversation = conversation.clone();
         let cards = conversation.clone();
-        asker.connect_keyboard(move || conversation.keyboard_changed());
+        let told = conversation.clone();
+        asker.connect_keyboard(move || told.keyboard_changed());
         let take = gio::SimpleAction::new("answer-question", None);
         let taking = asker.clone();
         take.connect_activate(move |_, _| taking.take());
         app.add_action(&take);
+        // One at a time: an answer to a notification, or to the agent.
+        {
+            let (asks, cards) = (asker.clone(), conversation.clone());
+            notes.connect_keyboard(move |takes| {
+                if takes {
+                    asks.let_go();
+                }
+                cards.keyboard_changed();
+            });
+        }
         // The power menu has it too, and comes up in the place of all of them.
         let (map, under) = (overview.clone(), bars.clone());
         let asks = asker.clone();
+        let answers = notes.clone();
         power.connect_room(move || {
+            answers.popups().let_go();
             map.make_room();
             cards.make_room();
             asks.let_go();
@@ -865,7 +887,9 @@ fn activate(app: &Application) {
             &show_install,
         ] {
             let (asker, power) = (asker.clone(), power.clone());
+            let answers = notes.clone();
             other.connect_activate(move |_, _| {
+                answers.popups().let_go();
                 asker.let_go();
                 power.make_room();
             });
@@ -901,6 +925,7 @@ fn activate(app: &Application) {
         kept.going().connect(goes.clone());
         sign.going().connect(goes.clone());
         prompt.going().connect(goes.clone());
+        notes.popups().going().connect(goes.clone());
         conversation.connect_goes(goes);
         let uncovered = prompt.clone();
         conversation.connect_uncovered(move || uncovered.uncovered());
@@ -975,7 +1000,12 @@ fn activate(app: &Application) {
         let frozen = screenshots.clone();
         let menu = power.clone();
         let tour = onboarding.clone();
+        let popups = notes.clone();
         password.connect_changed(move |up| {
+            if up {
+                popups.popups().let_go();
+            }
+            popups.look_again();
             menu.password_changed(up);
             if up {
                 tour.let_go();
@@ -1001,7 +1031,7 @@ fn activate(app: &Application) {
             let (sheet, kept, sign) = (sheet.clone(), kept.clone(), sign.clone());
             let (pictures, password) = (pictures.clone(), password.clone());
             let (asker, screenshots) = (asker.clone(), screenshots.clone());
-            let menu = power.clone();
+            let (menu, notes) = (power.clone(), notes.clone());
             move |look: Option<&cover::Look>| {
                 // All of it goes, not only what comes first.
                 let ours = conversation.uncover(look)
@@ -1010,7 +1040,8 @@ fn activate(app: &Application) {
                     | pictures.uncover(look)
                     | screenshots.uncover(look)
                     | asker.uncover(look)
-                    | menu.uncover(look);
+                    | menu.uncover(look)
+                    | notes.uncover(look);
                 let bars: Vec<Over> = bars.borrow().iter().map(|bar| bar.uncover(look)).collect();
                 let stays = [password.covers(look), sign.uncover(look)];
                 let over = [ours.into(), docks.uncover(look)].into_iter().chain(stays);
@@ -1108,7 +1139,9 @@ fn activate(app: &Application) {
         });
         let (locked, frozen) = (overview.clone(), screenshots.clone());
         let menu = power.clone();
+        let popups = notes.clone();
         password.connect_locked(move || {
+            popups.locked();
             menu.make_room();
             frozen.leave();
             locked.close();
@@ -1132,11 +1165,13 @@ fn activate(app: &Application) {
                     prompt.show_workspace(&workspaces.current);
                     asker.show_workspace(&workspaces.current);
                     overview.show_workspaces(&workspaces);
+                    notes.show_workspaces(&workspaces);
                     pointers.look();
                 }
                 Update::Windows(windows) => {
                     tasks.show_windows(windows);
                     overview.windows_changed();
+                    notes.look_again();
                     pointers.look();
                 }
                 Update::Pointed(place) => pointers.show(place.map(|place| *place)),
@@ -1150,6 +1185,7 @@ fn activate(app: &Application) {
                 Update::Open(id) => tasks.open(&id),
                 Update::Elsewhere(what) => {
                     asker.elsewhere(&what);
+                    notes.elsewhere(&what);
                     conversation.elsewhere(&what);
                 }
                 // Hyprland's side of it leaves these alone too, but may be a moment behind.
@@ -1175,6 +1211,7 @@ fn activate(app: &Application) {
                     screenshots.room_changed();
                     prompt.room_changed();
                     asker.look_again();
+                    notes.look_again();
                 }
                 Update::Request(request) => {
                     match &request {

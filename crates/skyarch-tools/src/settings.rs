@@ -449,6 +449,18 @@ pub const SETTINGS: &[Setting] = &[
         ..PLAIN
     },
     Setting {
+        key: "do-not-disturb",
+        title: "do not disturb: the notifications of apps don't come up, and wait behind the bell in the bar",
+        names: &[
+            "do not disturb",
+            "dnd",
+            "quiet notifications",
+            "mute notifications",
+        ],
+        values: Values::Switch,
+        ..PLAIN
+    },
+    Setting {
         key: "icons",
         title: "the set of app icons, for the light and the dark theme",
         names: &["icons", "icon set", "app icons", "icon theme"],

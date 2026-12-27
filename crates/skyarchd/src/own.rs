@@ -805,6 +805,7 @@ mod tests {
         let mut names = vec![
             CARD,
             "skyarch-approval",
+            "skyarch-notification",
             "skyarch-panel",
             "skyarch-password",
             "skyarch-power",
