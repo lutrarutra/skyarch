@@ -211,13 +211,14 @@ pub struct Profile {
 }
 
 impl Profile {
-    /// The profile for a model by name: Qwen3-VL gives positions in thousandths; others are
-    /// assumed to give pixels until measured.
+    /// The profile for a model by name: Qwen3-VL, Qwen3.5, Qwen4 and Muse Glimmer give positions in
+    /// thousandths; others are assumed to give pixels until measured.
     pub fn for_model(model: &str) -> Profile {
         let name = model.to_lowercase();
-        // Measured (docs/reports/model-timing.md, and a dot test on Qwen4 with reasoning off). Names
-        // vary by who made the file: `Qwen3-VL-8B-Instruct`, `Qwen3VL-8B-Instruct-Q8_0.gguf`.
-        let thousandths = ["qwen3-vl", "qwen3vl", "qwen4"];
+        // Measured (docs/reports/model-timing.md, and a dot test on Qwen4 with reasoning off;
+        // Qwen3.5 and Muse Glimmer 1.5 by asking for both on skyarch's own screens). Names vary by
+        // who made the file: `Qwen3-VL-8B-Instruct`, `Qwen3VL-8B-Instruct-Q8_0.gguf`.
+        let thousandths = ["qwen3-vl", "qwen3vl", "qwen3.5", "qwen4", "muse-glimmer"];
         let coordinates = if thousandths.iter().any(|family| name.contains(family)) {
             Coordinates::Thousandths
         } else {
@@ -869,7 +870,9 @@ mod tests {
         assert_eq!(qwen.coordinates, Coordinates::Thousandths);
         for name in [
             r"G:\models\qwen3-vl-8b\Qwen3VL-8B-Instruct-Q8_0.gguf",
+            "Qwen3.5-4B-Q4_K_M.gguf",
             "Qwen4-35B-A3B",
+            "Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf",
         ] {
             assert_eq!(
                 Profile::for_model(name).coordinates,
