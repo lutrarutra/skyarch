@@ -6,6 +6,7 @@ package systemd-boot-efi).
     beside.py ISO OUT windows [--encrypt]    into the free space next to Windows' partitions
     beside.py ISO OUT data [--encrypt]       in place of the partition "Data", Windows' stay
     beside.py ISO OUT linux [--encrypt]      into the free space next to another Linux
+    beside.py ISO OUT windows-elsewhere      into the free space of a drive that Windows only starts from: its own is another
         --cut                                the virtual PC goes off in the middle of a first try
 
 Checked are: every other partition and its line in the drive's table, byte by byte, after each step; that the new system
@@ -22,7 +23,7 @@ import subprocess
 import time
 
 import trial
-from trial import DISK, HERE, TARGET, Machine, Stop, say
+from trial import BESIDE, DISK, HERE, TARGET, Machine, Stop, say
 
 ESP = 1
 # Of the drives that disks.sh makes: the other system's start file, how the firmware lists it, where skyarch goes, and the
@@ -31,6 +32,7 @@ KINDS = {
     # The firmware has forgotten this one, so the menu's entry has to add it again.
     "windows": ("/EFI/Microsoft/Boot/bootmgfw.efi", None, "free", None),
     "data": ("/EFI/Microsoft/Boot/bootmgfw.efi", "Windows Boot Manager", "Data", 4),
+    "windows-elsewhere": ("/EFI/Microsoft/Boot/bootmgfw.efi", None, "free", None),
     "linux": ("/EFI/other/loader.efi", "Other Linux", "free", None),
 }
 OFF = "timeout 0\nauto-poweroff yes\ndefault auto-poweroff\n"
@@ -47,12 +49,17 @@ class Beside(trial.Trial):
         self.file, self.listed, self.place, self.number = KINDS[self.kind]
         self.image = self.out / "target.img"
         self.drives = [(self.image, "raw", TARGET)]
+        self.elsewhere = self.out / "elsewhere.img" if self.kind == "windows-elsewhere" else None
+        if self.elsewhere:
+            self.drives.append((self.elsewhere, "raw", BESIDE))
 
     # The drive.
 
     def make(self):
         quiet(HERE / "disks.sh", self.kind, self.image)
-        esp = json.loads(quiet("sfdisk", "--json", self.image))["partitiontable"]["partitions"][ESP - 1]
+        parts = json.loads(quiet("sfdisk", "--json", self.image))["partitiontable"]["partitions"]
+        self.stay = [number for number in range(1, len(parts) + 1) if number != self.number]
+        esp = parts[ESP - 1]
         self.esp = esp["start"] * 512, esp["size"] * 512
         files = f"{self.image}@@{self.esp[0]}"
         if self.kind != "linux":
@@ -63,6 +70,10 @@ class Beside(trial.Trial):
         self.sums = self.out / "before.sums"
         self.sums.write_bytes(quiet(HERE / "disks.sh", "sums", self.image))
         self.whole = self.start_partition()
+        if self.elsewhere:
+            quiet(HERE / "disks.sh", "windows-only", self.elsewhere)
+            self.other_sums = self.out / "elsewhere.sums"
+            self.other_sums.write_bytes(quiet(HERE / "disks.sh", "sums", self.elsewhere))
 
     def start_partition(self):
         """disks.sh compares its files; nothing of it at all may be written to."""
@@ -77,6 +88,9 @@ class Beside(trial.Trial):
         same = subprocess.run([HERE / "disks.sh", "same", self.sums, self.image, *but], stderr=subprocess.PIPE, text=True)
         good = same.returncode == 0 and self.start_partition() == self.whole
         self.check(f"{when}: all of the other system is as it was", good, same.stderr or "its start partition was written to")
+        if self.elsewhere:
+            same = subprocess.run([HERE / "disks.sh", "same", self.other_sums, self.elsewhere], stderr=subprocess.PIPE, text=True)
+            self.check(f"{when}: Windows' own drive is as it was", same.returncode == 0, same.stderr)
 
     # The installer.
 
@@ -87,6 +101,17 @@ class Beside(trial.Trial):
             path = self.file.replace("/", "\\")
             tell = f"efibootmgr | grep -q '{self.listed}' || efibootmgr -q -c -d {DISK} -p {ESP} -l '{path}' -L '{self.listed}'"
             self.check("the firmware is told of the other system", self.machine.run(tell) is not None, self.machine.said)
+
+    def review_page(self):
+        if self.kind != "linux":
+            said = "Windows stays on this computer"
+            self.check("the window warns of Secure Boot and BitLocker", self.has(said), self.words())
+
+    def done_page(self):
+        there = json.loads(self.machine.run(f"busctl --json=short get-property {trial.INSTALLER} Menu") or '{"data": []}')["data"]
+        self.check("the installer names what is in the start menu", len(there) == 1, there or self.machine.said)
+        said = f"choose between skyarch and {' and '.join(there)}."
+        self.check("the window's last page names it too", self.has(said), self.words())
 
     def cut(self):
         """A first try, without the window, and the power goes while packages are being written."""
@@ -113,8 +138,7 @@ class Beside(trial.Trial):
         self.check("the picture of the start menu has both systems", bool(title) and title in self.start_menu, f"{title!r} / {self.start_menu}")
         if self.listed:
             self.check("the firmware still knows the other system", self.listed in there, there)
-        # Of each of these drives the first three partitions stay.
-        used = m.run(f"for n in 1 2 3; do lsblk -nro NAME,MOUNTPOINTS {DISK}$n; done | awk 'NF > 1'")
+        used = m.run(f"for n in {' '.join(map(str, self.stay))}; do lsblk -nro NAME,MOUNTPOINTS {DISK}$n; done | awk 'NF > 1'")
         self.check("no swap or folder of the other system is in use", used == "", used or m.said)
         # As if it were chosen in the menu, for the next start only.
         self.check("the menu takes a choice", m.run("bootctl set-oneshot 00-other-1.conf") is not None, m.said)

@@ -4,6 +4,10 @@
 #
 #   disks.sh windows FILE     48 GiB as Windows 11 has it, its C: made smaller by 28 GiB, which are free
 #   disks.sh data FILE        the same, but another NTFS partition ("Data") has that room
+#   disks.sh windows-elsewhere FILE
+#                             48 GiB that Windows only starts from: ESP, an NTFS partition ("Games"), and 28 GiB free
+#   disks.sh windows-only FILE
+#                             32 GiB with Windows' own partition, and none to start from
 #   disks.sh linux FILE       48 GiB with another Linux: ESP, ext4, a btrfs home, and 28 GiB free
 #   disks.sh sums FILE        what is on it: a line for each partition, and for each file on an ESP
 #   disks.sh same SUMS FILE [NUMBER…]
@@ -70,6 +74,29 @@ windows() {
   ntfs "$1" 48117 1000 "Windows RE tools"
 }
 
+windows-elsewhere() {
+  rm -f "$1"
+  truncate -s 48G "$1"
+  sfdisk --quiet "$1" <<END
+label: gpt
+start=1MiB, size=512MiB, type=$esp, name="EFI system partition"
+start=513MiB, size=19000MiB, type=$basic, name="Basic data partition"
+END
+  fat "$1" 1 512 Microsoft Boot
+  ntfs "$1" 513 19000 Games
+}
+
+windows-only() {
+  rm -f "$1"
+  truncate -s 32G "$1"
+  sfdisk --quiet "$1" <<END
+label: gpt
+start=1MiB, size=16MiB, type=$reserved, name="Microsoft reserved partition", attrs="GUID:63"
+start=17MiB, size=32000MiB, type=$basic, name="Basic data partition"
+END
+  ntfs "$1" 17 32000 Windows
+}
+
 linux() {
   rm -f "$1"
   truncate -s 48G "$1"
@@ -129,6 +156,7 @@ same() {
 case ${1:-} in
   windows) windows "$2" ;;
   data) windows "$2" data ;;
+  windows-elsewhere | windows-only) "$1" "$2" ;;
   linux) linux "$2" ;;
   sums) sums "$2" ;;
   same) same "${@:2}" ;;

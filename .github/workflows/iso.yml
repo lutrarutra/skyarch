@@ -19,7 +19,7 @@ on:
         description: For another medium of the same packages, 2 or more (skyarch-pc-VERSION-2.iso); empty for the first
       trials:
         description: What to try in virtual PCs; [] for nothing
-        default: '["start", "erase", "erase-encrypted", "beside-windows", "in-place-of-data", "beside-linux"]'
+        default: '["start", "erase", "erase-encrypted", "clock-ahead", "beside-windows", "windows-elsewhere", "in-place-of-data", "beside-linux"]'
       graphics:
         description: The virtual PCs' graphics; virgl has 3D
         type: choice
@@ -154,7 +154,9 @@ jobs:
             start) trial=(trial.py start) ;;
             erase) trial=(trial.py erase) ;;
             erase-encrypted) trial=(trial.py erase --encrypt) ;;
+            clock-ahead) trial=(trial.py erase --clock 60) ;;
             beside-windows) trial=(beside.py windows --cut) ;;
+            windows-elsewhere) trial=(beside.py windows-elsewhere) ;;
             in-place-of-data) trial=(beside.py data --encrypt) ;;
             beside-linux) trial=(beside.py linux) ;;
             *) echo "There is no trial $TRIAL" >&2 && exit 1 ;;

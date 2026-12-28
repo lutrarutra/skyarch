@@ -5,6 +5,8 @@ x86_64 Linux with KVM, QEMU and OVMF. Needs no root; every drive is a file in th
     trial.py ISO OUT start                 the medium starts, to the installer's window
     trial.py ISO OUT erase [--encrypt]     and installs on an empty drive, which starts then: start picture, login
                                            screen, signing in, desktop, updates. A Windows-like drive beside stays as it is
+        --clock 60                         the clock is this many minutes ahead, as where it has local time, and the
+                                           network comes only after the medium has started
         --graphics virgl                   with 3D (needs a render node here); otherwise the processor draws
 
 It goes through the window with keys only, as a person would, and reads there which control has the keyboard (`skyarch
@@ -18,6 +20,7 @@ next to another system are in beside.py.
 
 import argparse
 import base64
+import datetime
 import json
 import pathlib
 import re
@@ -124,6 +127,9 @@ class Machine:
 
         command = ["qemu-system-x86_64", "-machine", "q35,accel=kvm", "-cpu", "host", "-smp", "4", "-m", "8G"]
         command += ["-no-reboot", "-vga", "none"]
+        if trial.clock:
+            now = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=trial.clock)
+            command += ["-rtc", f"base={now:%Y-%m-%dT%H:%M:%S}"]
         if trial.graphics == "virgl":
             command += ["-device", "virtio-vga-gl", "-display", "egl-headless"]
         else:
@@ -131,7 +137,7 @@ class Machine:
         command += ["-drive", f"if=pflash,format=raw,readonly=on,file={trial.firmware}"]
         command += ["-drive", f"if=pflash,format=raw,file={out / 'firmware.fd'}"]
         command += ["-qmp", f"unix:{self.sockets[0]},server=on,wait=off"]
-        command += ["-nic", "user,model=virtio-net-pci", "-device", "virtio-rng-pci", "-device", "qemu-xhci"]
+        command += ["-nic", "user,id=net,model=virtio-net-pci", "-device", "virtio-rng-pci", "-device", "qemu-xhci"]
         command += ["-device", "virtio-serial-pci", "-chardev", f"socket,id=port,path={self.sockets[1]},server=on,wait=off"]
         command += ["-device", "virtserialport,chardev=port,name=skyarch-trial"]
         for number, (path, kind, model) in enumerate(drives):
@@ -160,6 +166,8 @@ class Machine:
         self.qmp = self.connect(self.sockets[0]).makefile("rw")
         self.qmp.readline()
         self.ask("qmp_capabilities")
+        if trial.clock and stick:
+            self.ask("set_link", name="net", up=False)
         self.port = self.connect(self.sockets[1])
         self.heard = b""
         self.number = 0
@@ -273,6 +281,7 @@ class Trial:
     def __init__(self, options):
         self.iso, self.out = options.iso.resolve(), options.out.resolve()
         self.graphics = options.graphics
+        self.clock = options.clock
         self.out.mkdir(parents=True, exist_ok=True)
         self.failed = []
         self.pictures = 0
@@ -507,6 +516,7 @@ class Trial:
             self.to("Type …")
             m.type(re.match(r"Type (\S+) ", self.focused())[1])
         self.picture("window-review")
+        self.review_page()
         self.button("Install" if place == "free" else "Erase and install")
 
     def through_the_bus(self, drive, encrypt, place):
@@ -588,6 +598,10 @@ class Trial:
                       "'arch-chroot-[0-9]+_mnt.service|^Failed to run|^Error generating initramfs' || true")
         self.check("nothing went wrong on the way", wrong == "", wrong or m.said)
         self.firmware_list()
+        if self.clock:
+            self.was_put_right()
+        if by_window:
+            self.done_page()
         self.logs("medium")
         try:
             if by_window:
@@ -617,6 +631,43 @@ class Trial:
             f"{ours}\n{said}",
         )
         self.check("it has one line for skyarch, and none that leads nowhere", len(lines) == 1 and "00000000-0000" not in said, said)
+
+    def review_page(self):
+        """What else a trial looks at on the window's last page before the install."""
+
+    def done_page(self):
+        """And on the one after it."""
+
+    def went_ahead(self):
+        """The kernel took the time from the clock of the virtual PC, which is wrong. Then the network comes."""
+        m = self.machine
+        said = m.run("journalctl -b -k -o cat | grep -oP 'setting system clock to .*\\(\\K[0-9]+'; "
+                     "date +%s; cut -d. -f1 /proc/uptime")
+        words = [int(word) for word in (said or "").split()]
+        if len(words) == 3:
+            # When it started, by the clock of this computer.
+            ahead = (words[0] - (time.time() - words[2])) / 60
+            self.check(f"the medium started with a clock that is {ahead:.0f} minutes ahead", abs(ahead - self.clock) < 3)
+        else:
+            self.check("the medium says what its clock was", False, said or m.said)
+        self.check("no keyring was made with that clock", m.run("[[ ! -e /etc/pacman.d/gnupg/trustdb.gpg ]]") is not None, m.said)
+        m.ask("set_link", name="net", up=True)
+        online = self.wait("online", 90, lambda: m.run("nmcli -g CONNECTIVITY general") == "full", "medium", every=2)
+        self.check("the medium is online after it started", online, m.said)
+
+    def was_put_right(self):
+        """After the install: the keyring is of the right time, or the clock stood, where no time is to be had."""
+        m = self.machine
+        said = m.run("timedatectl show -p NTPSynchronized --value; date +%s; stat -c %Y /etc/pacman.d/gnupg/pubring.gpg")
+        words = (said or "").split()
+        if not self.check("the clock and the keyring say their time", len(words) == 3, said or m.said):
+            return
+        off = (int(words[1]) - time.time()) / 60
+        if words[0] == "yes":
+            self.check("the clock was put right", abs(off) < 2, f"it is {off:.0f} minutes off")
+        else:
+            say(f"no time server can be reached from here, and the clock stayed {off:.0f} minutes ahead")
+        self.check("the keyring isn't from the future", int(words[2]) <= int(words[1]), said)
 
     # The installed system.
 
@@ -771,6 +822,8 @@ class Trial:
 def medium(trial, drives, name="medium"):
     trial.start(name, drives, stick=trial.iso)
     trial.desktop(name, "live")
+    if trial.clock:
+        trial.went_ahead()
     there = trial.wait("the installer's window", 60, lambda: trial.has("Welcome to skyarch"), name, every=1)
     trial.picture("window")
     return trial.check("the medium opens the installer's window", there, trial.machine.said)
@@ -816,6 +869,7 @@ def arguments(description, name, choices):
     parser.add_argument("out", type=pathlib.Path)
     parser.add_argument(name, choices=choices)
     parser.add_argument("--encrypt", action="store_true")
+    parser.add_argument("--clock", type=int, default=0, metavar="MINUTES")
     parser.add_argument("--graphics", choices=["software", "virgl"], default="software")
     return parser
 
@@ -828,7 +882,7 @@ def carry_out(trial, go):
         trial.stopped(error)
     finally:
         trial.end()
-        for name in ("screen.ppm", "firmware.fd", "qmp", "port", "empty.qcow2", "target.qcow2", "target.img", "beside.img"):
+        for name in ("screen.ppm", "firmware.fd", "qmp", "port", "empty.qcow2", "target.qcow2", "target.img", "beside.img", "elsewhere.img"):
             (trial.out / name).unlink(missing_ok=True)
     say(f"{len(trial.failed)} NOT OK: {'; '.join(trial.failed)}" if trial.failed else "all is well")
     sys.exit(bool(trial.failed))
