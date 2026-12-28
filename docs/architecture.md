@@ -2801,9 +2801,9 @@ waits, a spoken "yes" is refused, but after a reply it is the chat's next reques
   history. Prompts stay small and fast to prefill.
 - **Prompt order for caching:** system prompt and tool schemas first (stable across turns), then the
   observation, then the user's words last, so the observation can be prefilled while the user speaks.
-- **Model profiles:** a small data file per model family: image size limit, coordinate convention
-  (some families use 0–1000 normalized coordinates, others pixels), prompt quirks. Facts about the
-  model, not code around it.
+- **Model profiles:** what differs between models, such as how they give positions. Local models are asked for
+  thousandths of the image (0–1000), whatever they are called: they answer so even when asked for pixels. OpenAI's and
+  Anthropic's models are asked for pixels, at their own services and at OpenRouter.
 - **Two provider interfaces,** both defined by us: `TurnModel` (send an observation, stream back text
   and actions) and `RealtimeSession` (continuous audio and frames in, actions out). The OpenAI-compatible
   chat API is the first `TurnModel`: `llama-server` by default, or any server that speaks it. Each other provider is one small module speaking that provider's protocol.

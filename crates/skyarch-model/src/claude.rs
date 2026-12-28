@@ -63,7 +63,7 @@ impl ClaudeClient {
             server,
             client,
             runtime,
-            profile: Profile::for_model(model),
+            profile: Profile::in_pixels(model),
             longest: None,
             meter: None,
         })

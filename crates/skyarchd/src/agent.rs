@@ -10866,7 +10866,7 @@ mod tests {
                 check(&value["items"], &format!("{at}/items"));
             }
         }
-        let profile = Profile::for_model("gpt-6-luna");
+        let profile = Profile::in_pixels("gpt-6-luna");
         let observation = observation();
         let controls = controls();
         let lookups = [("apps", "the installed apps")];

@@ -1,6 +1,6 @@
 //! A live check of a hosted OpenAI model through skyarch's own client: the request skyarchd sends
 //! (an image, a strict JSON schema, OpenAI's token limit), and where the model says a mark is, to
-//! see that `Profile::for_model` reads its positions right. It costs a request, so it is ignored by
+//! see that its client reads its positions right. It costs a request, so it is ignored by
 //! default:
 //!
 //! ```sh
@@ -10,7 +10,7 @@
 //! `SKYARCH_LIVE_MODEL` names another model (gpt-6-luna by default).
 
 use serde_json::json;
-use skyarch_model::{ChatClient, Coordinates, Profile, Style, Turn, TurnModel};
+use skyarch_model::{ChatClient, Coordinates, Style, Turn, TurnModel};
 
 const WIDTH: u32 = 800;
 const HEIGHT: u32 = 600;
@@ -71,7 +71,7 @@ fn a_hosted_openai_model_answers_and_places_a_mark() {
         .unwrap_or_else(|e| panic!("{model}: {e}"));
     let x = reply.value["x"].as_f64().expect("x");
     let y = reply.value["y"].as_f64().expect("y");
-    let profile = Profile::for_model(&model);
+    let profile = client.profile();
     let (fx, fy) = (profile.fraction(x, WIDTH), profile.fraction(y, HEIGHT));
     println!(
         "{model}: ({x}, {y}) in {:.1?}, {:?} prompt and {:?} reply tokens; read as {:?}: \
