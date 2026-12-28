@@ -55,6 +55,8 @@ pub struct Partition {
     /// What it is for (`space.rs`): `windows`, `start`, `reserved`, `repair`, `locked`, `linux`, `swap`, `files`,
     /// `empty`, `set`, `other` or `unfinished`. Empty when the drive's table can't be used.
     pub what: &'static str,
+    /// Whether Windows' start program is on it. Windows itself may be on another drive.
+    pub starts_windows: bool,
     /// Whether skyarch can go in its place.
     pub room: Room,
     #[serde(skip)]
@@ -155,6 +157,7 @@ fn read(name: &str, dir: &Path, from: &Sources) -> Option<Disk> {
                 .and_then(|n| n.try_into().ok())
                 .unwrap_or(0),
             what: "",
+            starts_windows: false,
             room: Room::default(),
             fs: get("ID_FS_TYPE"),
             label: get("ID_FS_LABEL"),

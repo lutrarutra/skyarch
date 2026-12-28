@@ -200,6 +200,12 @@ impl Install1 {
         self.progress.get().message.clone()
     }
 
+    /// The other systems in skyarch's start menu, for the state `done`. None on a whole disk.
+    #[zbus(property)]
+    fn menu(&self) -> Vec<String> {
+        self.progress.get().menu.clone()
+    }
+
     /// A line of what is going on.
     #[zbus(signal)]
     async fn progress(emitter: &SignalEmitter<'_>, stage: &str, line: &str) -> zbus::Result<()>;
@@ -289,6 +295,7 @@ pub fn announce(connection: &Connection) {
             let i = install.get();
             i.stage_changed(emitter).await?;
             i.message_changed(emitter).await?;
+            i.menu_changed(emitter).await?;
             i.confirm_changed(emitter).await?;
             i.holding_changed(emitter).await?;
             i.state_changed(emitter).await
@@ -355,10 +362,15 @@ mod tests {
 
     /// As the window does it: the first disk, its name typed as `erase`.
     fn start(window: &Proxy, erase: &str) -> zbus::Result<()> {
+        start_at(window, erase, "disk")
+    }
+
+    fn start_at(window: &Proxy, erase: &str, place: &str) -> zbus::Result<()> {
         let disks: String = window.call("Disks", &())?;
         let disks: serde_json::Value = serde_json::from_str(&disks).unwrap();
         let answers = serde_json::json!({
             "disk": disks[0]["name"], "disk_id": disks[0]["id"], "erase": erase,
+            "place": place, "layout": disks[0]["layout"],
             "encrypt": false, "user": "ada", "host": "skyarch", "locale": "en_US.UTF-8",
             "keyboard": {"layout": "de", "variant": ""}, "timezone": "UTC",
         });
@@ -460,6 +472,19 @@ mod tests {
         assert!(ok, "{message}");
         assert_eq!(window.get_property::<String>("State").unwrap(), "done");
         assert_eq!(window.get_property::<String>("Stage").unwrap(), "finishing");
+        let menu: Vec<String> = window.get_property("Menu").unwrap();
+        assert!(menu.is_empty(), "nothing else is left on the disk");
+    }
+
+    #[test]
+    fn the_start_menus_other_systems_are_told() {
+        let (_service, connection) = pretending(false);
+        let window = proxy(&connection);
+        start_at(&window, "", "free").unwrap();
+        confirm(&connection, &window);
+        wait_for(&window, "done");
+        let menu: Vec<String> = window.get_property("Menu").unwrap();
+        assert_eq!(menu, ["Windows"]);
     }
 
     #[test]
@@ -467,6 +492,7 @@ mod tests {
         let (_service, connection) = pretending(true);
         let window = proxy(&connection);
         let mut finished = window.receive_signal("Finished").unwrap();
+        let mut lines = window.receive_signal("Progress").unwrap();
         for _ in 0..2 {
             start(&window, "nvme0n1").unwrap();
             confirm(&connection, &window);
@@ -475,6 +501,12 @@ mod tests {
             assert!(!ok);
             assert_eq!(window.get_property::<String>("State").unwrap(), "failed");
             assert_eq!(window.get_property::<String>("Message").unwrap(), message);
+            // Under Details too.
+            let last = message.lines().last().unwrap();
+            assert!(lines.any(|line| {
+                let (_, line): (String, String) = line.body().deserialize().unwrap();
+                line == last
+            }));
         }
     }
 

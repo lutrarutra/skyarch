@@ -62,7 +62,7 @@ confirmation the computer can be left alone.
 | Time zone | `timezone` | a zone | `zone.tab` by city: `zone1970.tab` has no Stockholm, only Berlin. Suggested: the one this system is set to, if somebody has set one, or else the language's country's if it has only one. Not guessed from the network: that would tell a server where the person is |
 | Review | `review` | the name of what is erased, typed; nothing for the free space | `Install1.Start(…)`. Each line leads to its page, and *Done* there back here. With an NVIDIA card also a switch for its driver ([nvidia.md](nvidia.md)) |
 | Installing | `progress` | | `Install1`'s `Stage`, `Progress`, `Finished` |
-| Done | `done` | | Restart: `org.freedesktop.login1.Manager.Reboot` |
+| Done | `done` | | Restart: `org.freedesktop.login1.Manager.Reboot`. Beside other systems it says which of them skyarch's start menu has (`Install1`'s `Menu`), or that there is none |
 
 The keyboard comes before the passwords, or the password typed here isn't the one typed at the login.
 
@@ -139,6 +139,7 @@ when first called). It exists only on the medium: the package `skyarch-installer
   "removable": false, "usable": true, "why": "", "fs": "", "label": "",
   "partitions": [{"name": "nvme0n1p1", "size": …, "fs": "ntfs", "label": "Windows", "what": "windows",
   "room": {"size": …, "usable": false, "why": "Windows is on it"}}], "free": {"size": …, "usable": true, "why": ""}, "layout": "…"}`.
+  A partition with `"starts_windows": true` has Windows' start program, also when Windows itself is on another disk.
   `free` is the largest free stretch, `room` whether skyarch can go in place of that partition, each with `why` not, and what to do. `what` is
   `start`, `reserved`, `windows`, `locked` (BitLocker), `repair`, `files`, `linux`, `swap`, `set` (LVM, RAID), `empty`, `unfinished` (a try of ours that was cut off) or
   `other`. `layout` stands for the table of partitions as it was read. `fs` and `label`
@@ -171,8 +172,9 @@ when first called). It exists only on the medium: the package `skyarch-installer
   - `Stage` (s): `checking`, `disk`, `base`, `desktop`, `settings`, `finishing`; says something while `installing`.
     `disk` is told before anything is written, so `checking` means that the disk is as it was.
   - `Message` (s): why it failed, or wasn't begun, in words.
+  - `Menu` (as): in the state `done`, the names of the other systems in skyarch's start menu.
 - Signals: `Progress(stage: s, line: s)`, a line of what is going on, for a details view;
-  `Finished(ok: b, message: s)`.
+  `Finished(ok: b, message: s)`. What `Message` says of a failure comes as lines too.
 
 An install has no time limit, since a slow mirror can take very long. When `archinstall` says nothing, a
 `Progress` line says so once a minute ("Nothing new from archinstall for 3 minutes"), for the window to show.

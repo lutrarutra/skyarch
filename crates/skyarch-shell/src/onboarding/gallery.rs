@@ -45,6 +45,7 @@ fn disks() -> Vec<Disk> {
         fs: fs.into(),
         label: label.into(),
         what: what.into(),
+        starts_windows: what == "start",
         room: Room {
             size,
             usable: why.is_empty(),
@@ -162,7 +163,10 @@ fn installs() -> Vec<(String, InstallPage, Status, Option<Place>)> {
             confirm.room = room;
         }
         installs.push((format!("{keys}-{name}"), page, status, Some(place.clone())));
-        let (done, page, status, _) = service("done", State::Done, "finishing", "", false);
+        let (done, page, mut status, _) = service("done", State::Done, "finishing", "", false);
+        if place == Place::Free {
+            status.menu = vec!["Windows".into()];
+        }
         installs.push((format!("{done}-{name}"), page, status, Some(place)));
     }
     installs

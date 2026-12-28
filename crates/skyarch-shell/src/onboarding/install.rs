@@ -16,7 +16,9 @@ use gtk::{Align, Application, ApplicationWindow, Label, Orientation, glib};
 use skyarch_nvidia::Card;
 use skyarch_pages::{Lists, Questions};
 use skyarch_settings::network::NetworkList;
-use skyarch_setup::install::{Disk, InstallPage, Place, STAGES, Way, made, said, stage, suggested};
+use skyarch_setup::install::{
+    Disk, InstallPage, Place, STAGES, Way, after, made, said, stage, suggested,
+};
 use skyarch_setup::install1::{Confirm, Install1, State, Status, Told};
 use skyarch_setup::system;
 use skyarch_ui::{self as ui, Field, RadioCards, Ring, Row, Tone, Variant};
@@ -30,11 +32,6 @@ use crate::later::later;
 const WINDOWS: &str = "Windows stays on this computer. skyarch needs Secure Boot off, and Windows may then ask for \
                        its BitLocker recovery key at its next start. Have the key at hand before you go on: \
                        aka.ms/myrecoverykey shows it.";
-
-/// What comes after an install beside another system.
-const BESIDE: &str = "At the start a menu lets you choose between skyarch and the other system. If the other one starts \
-                      without asking, as after a large Windows update, choose skyarch in the computer's own start menu \
-                      (often F12, F11 or Esc), or put \u{201c}Linux Boot Manager\u{201d} first in its settings.";
 
 /// How many of the installer's lines the details keep.
 const LINES: usize = 200;
@@ -196,7 +193,7 @@ impl Install {
             "Restart the computer, and take the USB stick or disc out when the screen goes \
              dark. After you log in, a second window sets up your agents, a model and speech.",
         );
-        let beside = ui::muted(BESIDE);
+        let beside = ui::muted("");
         done.append(&beside);
         let back_from_nvidia = ui::muted(way_back(true));
         done.append(&back_from_nvidia);
@@ -615,6 +612,7 @@ impl Install {
         };
         self.windows.set_visible(keeps_windows);
         self.beside.set_visible(is_beside);
+        self.beside.set_text(&after(&self.status.borrow().menu));
         self.frame
             .set_destructive(page == InstallPage::Review && erases);
         self.frame

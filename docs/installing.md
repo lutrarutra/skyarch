@@ -99,7 +99,8 @@ the skyarch desktop as the user `live`; the installer is a window there.
 - **The user `live`** has no password, isn't an administrator, and can't become root; root is locked. Nothing
   locks the screen there, since no password would open it again: `skyarch-idle` and `skyarch-lock` are masked. It
   may ask for an install (which then takes keys held on a real keyboard), set the keyboard, language and time zone, and add networks (polkit rule). No SSH server.
-- **Nothing private:** pacman's keyring and the machine id are made at each start. `cargo xtask iso` builds
+- **Nothing private:** the machine id is made at each start, and pacman's keyring by the installer, in memory, for each try (for `pacman` by hand:
+  `systemctl restart pacman-init` as root). `cargo xtask iso` builds
   from the last commit, never from the working tree, and stops if it finds a file like `.env`, a private key or
   `authorized_keys`, or the builder's home folder inside a package.
 
@@ -171,7 +172,10 @@ The window, with the disclaimer that comes before the first question, and its an
 1. checks the answers: the disk is still the one shown, isn't in use, and its name was typed; UEFI; online. Then
    it waits for Super+Y to be held for 2 s on a real keyboard (`keys.rs`: `/dev/input/event*` read as root, without
    devices made by software; what that doesn't stop is in onboarding.md). After 30 s without it, it is back at the start and has touched nothing;
-2. waits for the clock (45 s at most) and pacman's keyring;
+2. waits for the clock to be set from the network (90 s at most), and then makes pacman's keyring anew (`keyring.rs`). A computer that also has Windows mostly
+   keeps local time in its clock, which Linux takes for UTC, so the medium may start hours ahead: a key made then lies in the future once the clock
+   is right, and nothing it signed counts. Where the time can't be had, nothing sets the clock until the install has ended. An empty battery's clock
+   begins at the day of the medium's commit (`/usr/lib/clock-epoch`);
 3. makes sure of the disk (`device.rs`). It is opened and compared by the kernel's own number for it, and stays
    open to the end, since the kernel doesn't give the name of an open disk to another one. **Every other disk is
    covered** for this install, in mounts of its own, with systemd's node that can't be opened (as
@@ -259,9 +263,11 @@ gives them their final names, and then they are a system like any other.
 - It writes `PARTUUID=None` for a partition it didn't make (`lib/installer.py`, `_get_kernel_params_partition`). We put the right one there.
 
 **The start menu.** systemd-boot (263) finds Windows only on the partition it is on itself, and its `efi-next-boot` entries can't point to
-another one either. So the other systems that the firmware knows on this disk, and Windows in any case, get an entry with our own kernel and
+another one either. So the other systems that the firmware knows on this disk get an entry, and Windows also where the firmware has forgotten it: if its start program
+(`EFI/Microsoft/Boot/bootmgfw.efi`) is on a start partition of this disk, wherever Windows itself is. `fat.rs` looks for it without mounting anything. An
+entry has our own kernel and
 `skyarch.start=…`. A hook in the initramfs (`config/installer/start/`) then has the firmware start that system next, once, and restarts:
-two short starts instead of one, before any passphrase. Windows is started by the firmware as ever, so its BitLocker key, which is bound to
+two short starts instead of one, before any passphrase. Where the firmware has no line for that system, the hook adds one, and changes no other. Windows is started by the firmware as ever, so its BitLocker key, which is bound to
 that, isn't asked for because of the menu.
 
 - **A Windows update may put Windows first again.** Nothing is lost: choose skyarch in the computer's start menu, or put `Linux Boot Manager` first
@@ -274,11 +280,12 @@ that, isn't asked for because of the menu.
 It is cut off after each write and in the middle of one, and tried again; the sums of all that isn't ours, the lines of the table and the first
 sector are compared each time. Taking skyarch away again gives the old table to the byte.
 
-What only a computer shows is in `dev/iso/beside.py`, for a virtual one, with `trial.py` and `disks.sh` beside it. The workflow runs these three ([Trials](#trials)); all three passed on 2026-12-26:
+What only a computer shows is in `dev/iso/beside.py`, for a virtual one, with `trial.py` and `disks.sh` beside it. The workflow runs these four ([Trials](#trials)); all but `windows-elsewhere`, which is newer, passed on 2026-12-26:
 
 ```sh
 dev/iso/beside.py ISO OUT windows --cut       # free space next to Windows; the power goes in the middle of a first try
 dev/iso/beside.py ISO OUT data --encrypt      # in place of the partition "Data", encrypted
+dev/iso/beside.py ISO OUT windows-elsewhere   # free space of a drive that Windows only starts from: its own is another
 dev/iso/beside.py ISO OUT linux               # free space next to a Linux
 ```
 
@@ -295,7 +302,9 @@ these side by side, each with its pictures of the screen, journals and `archinst
 | `start` | the start picture, the desktop, the installer's window, no failed units, online |
 | `erase` | the same, then installs on an empty drive with *Erase the whole drive*, beside a drive laid out like Windows'; compares that one before and after; starts the new system: start picture, login screen, signing in, desktop, no failed units, encryption or none, nothing of the medium left, updates from our address; and once more with firmware that has forgotten everything |
 | `erase --encrypt` | the same with encryption: a wrong passphrase at the start picture, then the right one |
+| `erase --clock 60` (`clock-ahead`) | the same with a clock that is an hour ahead, as where it has local time, and a network that comes only after the medium has started |
 | `beside.py … windows --cut` | next to Windows, in the free space: the power goes in the middle of a first try, then it installs. Compares all of the others' partitions after each step; the start menu's entry starts the other system, once |
+| `beside.py … windows-elsewhere` | in the free space of a drive with Windows' start partition and files, while Windows itself is on a second drive and the firmware has forgotten it: the same without the cut, and the window warns of Secure Boot and BitLocker and names Windows on its last page |
 | `beside.py … data --encrypt` | in place of the partition "Data", encrypted: the same without the cut, and the firmware still knows the other system |
 | `beside.py … linux` | next to a Linux, in the free space: the same |
 
@@ -318,7 +327,7 @@ of that run is tried again: for a change of the trials themselves.
 - **Its way into the system** is a small script that the virtual firmware hands to systemd (`dev/iso/guest.sh`); nothing
   of it is on the medium. The system's journal also goes to a serial port, `medium-serial.log` and `installed-serial.log`: there also when that way is silent.
 - **Drives for more trials**: `dev/iso/disks.sh` makes files with partitions as Windows makes them (`windows`, with free room; `data`, with a second NTFS
-  partition in its place) or a Linux (`linux`), and compares them (`sums`, `same`): the boot partition file by file, as an install may add
+  partition in its place; `windows-elsewhere` and `windows-only`, a drive to start from and Windows' own) or a Linux (`linux`), and compares them (`sums`, `same`): the boot partition file by file, as an install may add
   to it, all others byte by byte, but for those that are named. A new trial is a function in `trial.py`, or a kind in `beside.py`, and a line and a name in the workflow.
 
 ## Not checked yet
