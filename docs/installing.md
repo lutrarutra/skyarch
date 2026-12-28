@@ -175,7 +175,7 @@ The window, with the disclaimer that comes before the first question, and its an
 2. waits for the clock to be set from the network (90 s at most), and then makes pacman's keyring anew (`keyring.rs`). A computer that also has Windows mostly
    keeps local time in its clock, which Linux takes for UTC, so the medium may start hours ahead: a key made then lies in the future once the clock
    is right, and nothing it signed counts. Where the time can't be had, nothing sets the clock until the install has ended. An empty battery's clock
-   begins at the day of the medium's commit (`/usr/lib/clock-epoch`);
+   begins at the time the medium was made (`/usr/lib/clock-epoch`);
 3. makes sure of the disk (`device.rs`). It is opened and compared by the kernel's own number for it, and stays
    open to the end, since the kernel doesn't give the name of an open disk to another one. **Every other disk is
    covered** for this install, in mounts of its own, with systemd's node that can't be opened (as
