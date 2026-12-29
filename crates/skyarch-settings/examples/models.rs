@@ -2,7 +2,7 @@
 //! They are the app's own; only what the daemon would say is made up.
 //!
 //! `GALLERY_PNG=folder cargo run -p skyarch-settings --example models` (`GALLERY_ONLY=program` for llama.cpp on the
-//! page "Local model" alone, `GALLERY_SCHEME=light` for one look) with any display, such as
+//! page "Local model" alone, `clicks` for how a model clicks, `GALLERY_SCHEME=light` for one look) with any display, such as
 //! `gtk4-broadwayd :5` and `GDK_BACKEND=broadway BROADWAY_DISPLAY=:5`.
 
 use std::path::{Path, PathBuf};
@@ -19,7 +19,8 @@ use skyarch_settings::local::LocalPage;
 use skyarch_settings::usage;
 use skyarch_system::agents::{
     About, AgentModel, AgentOption, Agents, Busy, Ended, InTerminal, Listed, Loaded, MadeUp, Needs,
-    Offered, Pretended, Price, Program, Service, ServiceModel, Told, Wrong,
+    Offered, Positions, Pretended, Price, Program, Service, ServiceModel, Told, Unit, UnitBy,
+    Wrong,
 };
 use skyarch_ui::{self as ui, Theme, picture};
 
@@ -789,6 +790,84 @@ fn draw_program(app: &gtk::Application, scheme: &str, folder: &Path) {
     }
 }
 
+/// How a model clicks: tested, not tested, chosen by the person, and checked.
+fn draw_clicks(app: &gtk::Application, scheme: &str, folder: &Path) {
+    let with = |change: fn(&mut Positions)| {
+        let mut pretended = pretended(true);
+        for service in &mut pretended.services {
+            for model in &mut service.models {
+                change(&mut model.positions);
+            }
+        }
+        pretended
+    };
+    let page = |name, title, change| {
+        let page = alone(app, name, title, (560, 640), with(change));
+        page.present();
+        wait();
+        page
+    };
+    let tested = |known: &mut Positions| known.tested = Some("Q8_0".into());
+    let front = page("local", "Local model", tested);
+    let main = take(&front, scheme, folder, "part");
+    let ask =
+        |front: &gtk::Window| opened(app, &button_about(front.upcast_ref(), "How ").expect("one"));
+    let mut others = vec![(
+        "Tested, on this computer",
+        take(&ask(&front), scheme, folder, "part"),
+    )];
+    let api = page("api", "API models", |_| {});
+    let dialog = ask(&api);
+    others.push((
+        "Not tested, of a service",
+        take(&dialog, scheme, folder, "part"),
+    ));
+    button_named(dialog.upcast_ref(), "Check now")
+        .expect("its button")
+        .emit_clicked();
+    wait();
+    others.push(("Checked", take(&dialog, scheme, folder, "part")));
+    let chosen = page("api", "API models", |known| {
+        known.tested = Some("API".into());
+        known.automatic = Unit::Pixels;
+        (known.used, known.by) = (Unit::Thousandths, UnitBy::Person);
+    });
+    others.push(("Chosen", take(&ask(&chosen), scheme, folder, "part")));
+    others.push(("API models", take(&api, scheme, folder, "part")));
+    let file = folder.join(format!("skyarch-models-clicks-{scheme}.png"));
+    board(
+        ("The page", &main),
+        &others,
+        front.upcast_ref(),
+        scheme == "dark",
+        &file,
+    );
+    for window in gtk::Window::list_toplevels() {
+        if let Ok(window) = window.downcast::<gtk::Window>() {
+            window.destroy();
+        }
+    }
+}
+
+/// The first button in `widget` whose tooltip begins so.
+fn button_about(widget: &gtk::Widget, about: &str) -> Option<gtk::Button> {
+    if let Some(button) = widget.downcast_ref::<gtk::Button>()
+        && button
+            .tooltip_text()
+            .is_some_and(|text| text.starts_with(about))
+    {
+        return Some(button.clone());
+    }
+    let mut child = widget.first_child();
+    while let Some(inside) = child {
+        if let Some(found) = button_about(&inside, about) {
+            return Some(found);
+        }
+        child = inside.next_sibling();
+    }
+    None
+}
+
 /// The fields to type into, in their order.
 fn entries(widget: &gtk::Widget) -> Vec<gtk::Editable> {
     let mut all = Vec::new();
@@ -830,8 +909,14 @@ fn draw_all(app: &gtk::Application, theme: &Theme, folder: &Path) {
             continue;
         }
         theme.scheme(scheme);
-        draw_program(app, scheme, folder);
-        if std::env::var_os("GALLERY_ONLY").is_some_and(|only| only == "program") {
+        let only = std::env::var("GALLERY_ONLY").ok();
+        if only.as_ref().is_none_or(|only| only == "clicks") {
+            draw_clicks(app, scheme, folder);
+        }
+        if only.as_ref().is_none_or(|only| only == "program") {
+            draw_program(app, scheme, folder);
+        }
+        if only.is_some() {
             continue;
         }
         draw_adding(app, scheme, folder);

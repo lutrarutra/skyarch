@@ -27,7 +27,7 @@ use serde_json::{Value, json};
 use skyarch_a11y::{A11y, Focus, Info, Node, PASSWORD, States};
 use skyarch_apps::Apps;
 use skyarch_hypr::{Address, Event, EventStream, Instance, Window};
-use skyarch_model::{Coordinates, Profile, Reply, Turn};
+use skyarch_model::{Profile, Reply, Turn};
 use skyarch_tools::control::{self, Call, Question};
 use skyarch_tools::grammar::{self, Expect, Step};
 use skyarch_tools::{Action, Arrange, MAX_WORKSPACE, MouseButton, Point, Spot, web};
@@ -5203,16 +5203,7 @@ fn instructions(
         (false, true, false) => return format!("{introduction} {SEE_TERMINAL} {reply}"),
         (false, _, _) => {}
     }
-    let positions = match profile.coordinates {
-        Coordinates::Thousandths => "Positions are x and y in thousandths of the screenshot's \
-            width and height: 0,0 is the top left corner, 1000,1000 the bottom right."
-            .to_owned(),
-        Coordinates::Pixels => format!(
-            "Positions are x and y in pixels of the screenshot, which is {}x{}: 0,0 is the top \
-             left corner.",
-            observation.width, observation.height
-        ),
-    };
+    let positions = profile.told(observation.width, observation.height);
     format!(
         "{introduction} {SEE_SCREEN} {reply} {positions} To click something, give the middle of it."
     )

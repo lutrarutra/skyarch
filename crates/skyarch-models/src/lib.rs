@@ -12,7 +12,7 @@
 //!   their own.
 //! - **The catalog** (`~/.config/skyarch/models.json`) holds what a folder can't: the active
 //!   model, the servers added by hand, the hosted models chosen from them, and the agent
-//!   ([`agents`]) when it isn't skyarch's own.
+//!   ([`agents`]) when it isn't skyarch's own, and how the models give positions ([`positions`]).
 //!
 //! A model is named `server/model`: `local/Qwen4-35B-A3B-Q4_K_M`,
 //! `anthropic/claude-sonnet-5-5`, `openrouter/qwen/qwen3-vl-235b`.
@@ -30,6 +30,7 @@ pub mod local;
 pub mod opencode;
 pub mod own;
 pub mod pi;
+pub mod positions;
 pub mod prices;
 pub mod services;
 pub mod shared;
@@ -46,7 +47,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 pub use effort::{efforts, efforts_told};
-pub use skyarch_model::{About, Effort, Offered, Unlisted};
+pub use skyarch_model::{About, Coordinates, Effort, Offered, Unlisted};
 
 /// What went wrong.
 #[derive(Debug)]
@@ -371,6 +372,10 @@ pub struct Catalog {
     /// What their services call them for people, by `server/model`: only of those that say it.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub titles: std::collections::BTreeMap<String, String>,
+    /// How models give positions on a screenshot, by `server/model`: what the person chose and what a check found
+    /// ([`positions`]).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub positions: std::collections::BTreeMap<String, positions::Kept>,
     /// The harness that answers requests instead of skyarch's own loop ([`agents`]). None:
     /// skyarch's own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -521,6 +526,9 @@ impl Catalog {
         }
         let (hosted, titles) = (&self.hosted, &mut self.titles);
         titles.retain(|name, _| hosted.iter().any(|h| h.name() == *name));
+        let local = |name: &str| name.split_once('/').is_some_and(|(of, _)| of == LOCAL);
+        self.positions
+            .retain(|name, _| local(name) || hosted.iter().any(|h| h.name() == *name));
         before != (self.hosted.len(), self.servers.len())
     }
 }
@@ -545,6 +553,8 @@ pub struct Entry {
     /// Bytes on disk, for a local model.
     pub size: Option<u64>,
     pub active: bool,
+    /// How it is asked for positions.
+    pub positions: positions::Positions,
 }
 
 /// What skyarch calls the models it suggests (skyarch-setup's `SUGGESTIONS`), by the names their downloads get.
@@ -576,6 +586,7 @@ pub fn list(paths: &Paths, catalog: &Catalog) -> Result<Vec<Entry>> {
     let mut entries: Vec<Entry> = locals
         .into_iter()
         .map(|m| Entry {
+            positions: catalog.positions_of(&format!("{LOCAL}/{}", m.id)),
             about: told.about(&here, &m.id, None),
             gone: false,
             name: format!("{LOCAL}/{}", m.id),
@@ -600,6 +611,7 @@ pub fn list(paths: &Paths, catalog: &Catalog) -> Result<Vec<Entry>> {
                 .clone()
         };
         entries.push(Entry {
+            positions: catalog.positions_of(&hosted.name()),
             name: hosted.name(),
             server: hosted.server.clone(),
             model: hosted.model.clone(),
@@ -715,6 +727,8 @@ pub struct Choice {
     pub model: String,
     /// What is known of it.
     pub about: About,
+    /// How it is asked for positions.
+    pub coordinates: Coordinates,
 }
 
 /// The active model and its server. None: there are no models in the list.
@@ -741,6 +755,7 @@ fn choice(paths: &Paths, catalog: &Catalog, name: &str) -> Option<Choice> {
     Some(Choice {
         name: name.to_owned(),
         about: told::Told::load(paths).about(&server, model, window),
+        coordinates: catalog.positions_of(name).used,
         server,
         model: model.to_owned(),
     })
@@ -875,7 +890,8 @@ pub fn connect(
                 key.as_deref().unwrap_or_default(),
             )
             .map_err(|e| Error::Invalid(e.to_string()))?
-            .with_longest(choice.about.longest);
+            .with_longest(choice.about.longest)
+            .with_coordinates(choice.coordinates);
             if let Some(meter) = meter {
                 client = client.with_meter(meter);
             }
@@ -897,6 +913,7 @@ pub fn connect(
             if choice.server.id == OPENAI {
                 client = client.with_style(skyarch_model::Style::OpenAi);
             }
+            client = client.with_coordinates(choice.coordinates);
             if let Some(meter) = meter {
                 client = client.with_meter(meter);
             }

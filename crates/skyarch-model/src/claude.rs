@@ -81,6 +81,12 @@ impl ClaudeClient {
         self
     }
 
+    /// The same client, for a model that gives positions so.
+    pub fn with_coordinates(mut self, coordinates: crate::Coordinates) -> ClaudeClient {
+        self.profile.coordinates = coordinates;
+        self
+    }
+
     /// The request for `turn`.
     fn params(&self, turn: &Turn<'_>) -> MessageCreateParams {
         // The image before the text, as for the other servers: requests with the same screenshot

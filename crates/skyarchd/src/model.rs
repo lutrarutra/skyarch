@@ -18,7 +18,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use skyarch_model::{ChatClient, Effort, Error, Profile, Reply, Turn, TurnModel};
-use skyarch_models::{Choice, LOCAL, Paths};
+use skyarch_models::{Choice, LOCAL, Paths, positions};
 
 use crate::meter;
 use crate::route::Own;
@@ -312,6 +312,37 @@ pub fn start_local(id: &str) -> Result<(), String> {
         }
     };
     skyarch_models::load_local(id).map_err(|e| e.to_string())
+}
+
+/// The longest a check of how a model gives positions may take.
+const CHECK_WITHIN: Duration = Duration::from_secs(600);
+
+/// Has the model `name` click known places, asked in thousandths and in pixels, and keeps what it hits: how it is asked
+/// from then on, unless the person chose. A local one is loaded for it; not while a chat works with another.
+pub fn check_positions(name: &str) -> Result<(), String> {
+    let paths = Paths::user().map_err(|e| e.to_string())?;
+    crate::startup::models_agreed(&paths.catalog)?;
+    let choice = skyarch_models::named(&paths, name)
+        .map_err(|e| format!("the model list: {e}"))?
+        .ok_or_else(|| format!("{name} isn't in the model list"))?;
+    let mut _kept = None;
+    if choice.server.id == LOCAL {
+        match DAEMONS.get().and_then(Weak::upgrade) {
+            Some(models) => _kept = Some(models.keep_local(name)?),
+            None => wake_local()?,
+        }
+    }
+    let asked = |coordinates| {
+        let choice = Choice {
+            coordinates,
+            ..choice.clone()
+        };
+        connect(Some(&choice)).map_err(skyarch_models::Error::Invalid)
+    };
+    let began = Instant::now();
+    let checked = positions::check(asked, |_| began.elapsed() < CHECK_WITHIN);
+    let checked = checked.map_err(|e| format!("{name}: {e}"))?;
+    positions::found(&paths, name, checked).map_err(|e| e.to_string())
 }
 
 /// The model on this computer that a chat works with now.

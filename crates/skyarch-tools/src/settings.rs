@@ -1343,6 +1343,24 @@ pub const THEIRS: &[Theirs] = &[
         ],
     },
     Theirs {
+        key: "model-clicks",
+        names: &[
+            "how a model clicks",
+            "click positions",
+            "calibrate the model",
+            "thousandths or pixels",
+        ],
+        page: "local",
+        why: "in the wrong one the agent clicks beside everything, and a check may cost money",
+        press: "Press the mouse at a model, here or in API models; Check now finds which numbers it gives.",
+        rows: &[
+            "positions: What it gives",
+            "positions: <&format!>",
+            "positions: Check now",
+            "positions: Done",
+        ],
+    },
+    Theirs {
         key: "new-network",
         names: &[
             "wifi password",
