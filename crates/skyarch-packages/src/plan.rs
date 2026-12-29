@@ -9,8 +9,8 @@ use crate::config::Config;
 pub const MAX_NAMES: usize = 40;
 /// The longest name: Arch's longest are under 60.
 const MAX_NAME: usize = 128;
-/// Arch's own repositories.
-const ARCHS: [&str; 3] = ["core", "extra", "multilib"];
+/// Arch's own repositories, and the one list that has all of them with skyarch's packages (docs/arch-copy.md).
+const ARCHS: [&str; 4] = ["core", "extra", "multilib", "tested"];
 
 /// Whether `name` can be a package's name. Nothing that is one can be taken for an option, a file,
 /// an address, a repository's package or a version.
@@ -121,6 +121,16 @@ impl Plan {
         self.changes.sort();
         self.removals.sort();
         self.held.sort();
+        // Where two repositories have a package, libalpm names it for each.
+        for choice in &mut self.choices {
+            let mut seen = vec![choice.taken.clone()];
+            choice.others.retain(|other| {
+                let new = !seen.contains(other);
+                seen.push(other.clone());
+                new
+            });
+        }
+        self.choices.retain(|choice| !choice.others.is_empty());
         self.choices.sort();
         self.present.sort();
         self.unsigned.sort();
@@ -551,6 +561,27 @@ pub(crate) mod tests {
             "v4l2loopback-dkms",
         ];
         assert_eq!(plan.wants_its_hooks(), hooks);
+    }
+
+    #[test]
+    fn a_package_that_two_repositories_have_is_no_choice() {
+        let choice = |others: &[&str]| Choice {
+            needed: "jack".into(),
+            taken: "pipewire-jack".into(),
+            others: others.iter().map(|&other| other.into()).collect(),
+        };
+        let sorted = |choices: Vec<Choice>| {
+            let plan = Plan {
+                choices,
+                ..Plan::default()
+            };
+            plan.sorted().choices
+        };
+        assert_eq!(sorted(vec![choice(&["pipewire-jack"])]), []);
+        assert_eq!(
+            sorted(vec![choice(&["jack2", "pipewire-jack", "jack2", "jack"])]),
+            [choice(&["jack2", "jack"])]
+        );
     }
 
     #[test]
