@@ -14,6 +14,8 @@ on:
           - Go back to an earlier list of tested Arch
           - Hold the tested Arch as it is
           - Let the tested Arch go on
+          - Show what the copy of Arch doesn't need any more
+          - Delete what the copy of Arch doesn't need any more
           - Show the sign to wait
           - Put up the sign to wait
           - Take the sign down
@@ -30,11 +32,19 @@ on:
       days:
         description: For how many days, 1 to 7
         default: "2"
+      count:
+        description: To delete, the number of files that was shown
 
 permissions:
   contents: read
 
-concurrency: published-${{ inputs.computers }}
+# Reading waits for nobody. What writes the lists waits for releases and the daily look, and the sign is one file for all.
+concurrency:
+  group: >-
+    ${{ startsWith(inputs.task, 'Show') && format('show-{0}', github.run_id)
+    || contains(inputs.task, 'sign') && 'sign'
+    || format('published-{0}', inputs.computers) }}
+  queue: max
 
 jobs:
   change:
@@ -62,6 +72,7 @@ jobs:
           PACKAGES: ${{ inputs.packages }}
           WHY: ${{ inputs.why }}
           DAYS: ${{ inputs.days }}
+          COUNT: ${{ inputs.count }}
         run: |
           case $TASK in
             "Show the earlier lists") dev/release/in-arch.sh lists "$ARCH" ;;
@@ -70,6 +81,10 @@ jobs:
             "Go back to an earlier list of tested Arch") dev/release/in-arch.sh arch back "$ARCH" "$LIST" ;;
             "Hold the tested Arch as it is") dev/release/in-arch.sh arch hold "$ARCH" "$WHY" ;;
             "Let the tested Arch go on") dev/release/in-arch.sh arch go-on "$ARCH" ;;
+            "Show what the copy of Arch doesn't need any more") dev/release/in-arch.sh arch tidy "$ARCH" ;;
+            "Delete what the copy of Arch doesn't need any more")
+              [[ $COUNT ]] || { echo "::error::Which number of files was shown?"; exit 1; }
+              dev/release/in-arch.sh arch tidy "$ARCH" "$COUNT" ;;
             "Show the sign to wait") dev/release/in-arch.sh wait show "$PACKAGES" "$ARCH" "$DAYS" "$WHY" ;;
             "Put up the sign to wait") dev/release/in-arch.sh wait put "$PACKAGES" "$ARCH" "$DAYS" "$WHY" ;;
             "Take the sign down") dev/release/in-arch.sh wait end ;;

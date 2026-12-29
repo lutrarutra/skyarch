@@ -86,6 +86,7 @@ pub fn publish(from: &Path, new_list: bool) -> Result {
         if from.is_dir() {
             let work = work.0.join(arch);
             make_folder(&work)?;
+            mended(&store, &keyring, &Place::own(arch), &work)?;
             releases.push(look(
                 &store,
                 &keyring,
@@ -205,12 +206,34 @@ pub fn look<'a>(
     })
 }
 
-/// The present list, into `work`/list, by its signature. One whose upload was broken off is made whole first.
+/// The present list, into `work`/list, by its signature. One that is half there, as its upload is under way or was broken
+/// off, is taken whole from where it is saved. Nothing is written: whoever only reads doesn't wait for those that write
+/// (`concurrency` in the workflows), and could put it over a newer one.
 pub fn present(
     store: &Store,
     keyring: &Keyring,
     place: &Place,
     work: &Path,
+) -> Result<Option<BTreeMap<String, Package>>> {
+    present_or(store, keyring, place, work, false)
+}
+
+/// The same for who is about to change the list, alone: finishes an upload that was broken off.
+pub fn mended(
+    store: &Store,
+    keyring: &Keyring,
+    place: &Place,
+    work: &Path,
+) -> Result<Option<BTreeMap<String, Package>>> {
+    present_or(store, keyring, place, work, true)
+}
+
+fn present_or(
+    store: &Store,
+    keyring: &Keyring,
+    place: &Place,
+    work: &Path,
+    mend: bool,
 ) -> Result<Option<BTreeMap<String, Package>>> {
     let folder = work.join("list");
     make_folder(&folder)?;
@@ -225,8 +248,10 @@ pub fn present(
     if check_list(keyring, place, &folder).is_err() {
         let whole = half_way(store, keyring, place, &folder, &work.join("saved"))?
             .ok_or_else(|| format!("{here}: the list isn't signed by us"))?;
-        println!("{here}: the last upload was broken off, and is finished now");
-        swap(store, place, &whole)?;
+        if mend {
+            println!("{here}: the last upload was broken off, and is finished now");
+            swap(store, place, &whole)?;
+        }
         for name in place.files() {
             fs::copy(whole.join(&name), folder.join(&name)).map_err(|e| at(&folder, e))?;
         }

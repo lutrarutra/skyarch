@@ -32,15 +32,14 @@ defaults:
     shell: bash
 
 jobs:
-  # With secrets, as the next but one. What it fetches from others it only reads.
+  # With secrets, as the next but one. What it fetches from others it only reads. In no group, as fetching may take hours
+  # and nobody should wait for it to go back to an earlier list: it changes nothing that computers read, and a candidate isn't
+  # taken if the tested list has become another one since, or a package.
   candidate:
     name: To be tried
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     environment: release
-    # Not while somebody goes back to an earlier list. Never one group for both kinds of computer: of two that wait, GitHub
-    # cancels one.
-    concurrency: published-${{ inputs.arch }}
     outputs:
       time: ${{ steps.candidate.outputs.time }}
     env:
@@ -118,7 +117,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     environment: release
-    concurrency: published-${{ inputs.arch }}
+    # All that write the lists of a kind of computer, one after the other. Without `max` GitHub cancels all that wait but
+    # the last.
+    concurrency:
+      group: published-${{ inputs.arch }}
+      queue: max
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

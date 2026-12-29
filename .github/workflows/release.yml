@@ -66,6 +66,7 @@ jobs:
           [[ -e packaging/arch/skyarch-keyring/skyarch.gpg ]] || stop "there is no key yet: dev/release/make-key.sh"
           # Once computers are told of an address, it has to be this one.
           for said in $(sed -n 's/^Server = //p' config/pacman/skyarch.conf) \
+            $(sed -n '/^\[skyarch\]/,/^$/s/^Server = //p' config/pacman/plain-*.conf) \
             $(sed -n 's/^pub const ADDRESS: &str = "\(.*\)";/\1/p' crates/skyarchd/src/updates/hold.rs); do
             [[ $said == "${ADDRESS%/}/"* ]] || stop "$said isn't at the address where this publishes"
           done
@@ -165,7 +166,9 @@ jobs:
     timeout-minutes: 60
     environment: release
     # Also not while somebody goes back to an earlier list.
-    concurrency: published-${{ matrix.arch }}
+    concurrency:
+      group: published-${{ matrix.arch }}
+      queue: max
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -866,7 +866,7 @@ pub fn promote(arch: &str, id: &str) -> Result {
     let (base, kind) = (of("base ").unwrap_or_default(), of("kind "));
 
     let now = folder.join("now");
-    let before = present(&store, &keyring, &place, &now)?;
+    let before = publish::mended(&store, &keyring, &place, &now)?;
     let is_now = match before {
         None => "none".into(),
         Some(_) => sha256(&now.join("list").join(place.db()))?,
@@ -1062,26 +1062,69 @@ impl Copy<'_> {
         Ok(Named { named, old })
     }
 
-    /// Deletes lists that are older than some weeks, and what only they named.
-    fn tidy(&self, id: &str) -> Result {
+    /// What no list needs any more: lists that are older than some weeks, and what only they named. `id` is a candidate
+    /// that stays, as others do that are young.
+    fn superfluous(&self, id: Option<&str>) -> Result<Superfluous> {
         let there = self.store.all(&format!("{}/", self.place.here))?;
-        let Named { named, old } = self.named(Some(id))?;
+        let Named { named, old } = self.named(id)?;
         if named.is_empty() {
             return Err("there is no list".into());
         }
         let before = time(KEEP, "%Y-%m-%dT%H:%M:%S")?;
-        let unnamed = superfluous(&self.place, &there, &named, &before)
-            .ok_or("more than a third of the packages would go, which can't be right")?;
-        let count = old.len() + unnamed.len();
+        let (packages, of) = unnamed(&self.place, &there, &named, &before);
+        Ok(Superfluous {
+            lists: old,
+            packages,
+            of,
+        })
+    }
+
+    /// Deletes that after a promotion, unless it is so much that something may be wrong with the lists.
+    fn tidy(&self, id: &str) -> Result {
+        let old = self.superfluous(Some(id))?;
+        if old.is_too_much() {
+            return Err(format!(
+                "{} of {} files of packages would go. That is right after months without a new list, and else it isn't: \
+                 look at it by hand (`arch tidy {}`; docs/arch-copy.md)",
+                old.packages.len(),
+                old.of,
+                self.arch
+            ));
+        }
+        self.delete_all(&old)
+    }
+
+    fn delete_all(&self, old: &Superfluous) -> Result {
         // The packages last: a list never names what is gone.
-        for key in old.iter().chain(unnamed.iter().map(|object| &object.key)) {
+        for key in old.keys() {
             self.delete(key)?;
         }
         println!(
-            "{}: {count} files that no list needs any more are deleted",
-            self.arch
+            "{}: {} files that no list needs any more are deleted",
+            self.arch,
+            old.keys().count()
         );
         Ok(())
+    }
+}
+
+/// What can go.
+struct Superfluous {
+    /// Files of old lists and candidates.
+    lists: Vec<String>,
+    /// Packages and their signatures.
+    packages: Vec<String>,
+    /// How many of those there are in all.
+    of: usize,
+}
+
+impl Superfluous {
+    fn is_too_much(&self) -> bool {
+        self.packages.len() * 3 > self.of
+    }
+
+    fn keys(&self) -> impl Iterator<Item = &String> {
+        self.lists.iter().chain(&self.packages)
     }
 }
 
@@ -1111,14 +1154,13 @@ fn name_all(named: &mut BTreeSet<String>, list: BTreeMap<String, Package>) {
     }
 }
 
-/// What can go: packages that no list names and that are older than `before`. None if that would be more than a third,
-/// as then something is wrong with the lists.
-fn superfluous<'a>(
+/// The packages that no list names and that are older than `before`, and how many there are in all.
+fn unnamed(
     place: &Place,
-    there: &'a [Object],
+    there: &[Object],
     named: &BTreeSet<String>,
     before: &str,
-) -> Option<Vec<&'a Object>> {
+) -> (Vec<String>, usize) {
     let packages = there.iter().filter(|object| {
         let name = object.key.strip_prefix(&place.here);
         let name = name.and_then(|name| name.strip_prefix('/'));
@@ -1129,10 +1171,10 @@ fn superfluous<'a>(
         all += 1;
         let name = object.key.rsplit('/').next().unwrap_or_default();
         if !named.contains(name) && object.time.as_str() < before {
-            old.push(object);
+            old.push(object.key.clone());
         }
     }
-    (old.len() * 3 <= all).then_some(old)
+    (old, all)
 }
 
 // ------------------------------------------------------------------------------------------------------- by hand
@@ -1198,6 +1240,53 @@ pub fn lists(arch: &str) -> Result {
     if let Some(why) = why_held(&store, arch, &work.0)? {
         println!("Held: {why}");
     }
+    Ok(())
+}
+
+/// Says what tidying up would delete; and with that number of files, as a person has read it there, deletes it, however
+/// much it is. What a list names stays also then.
+pub fn tidy(arch: &str, count: Option<&str>) -> Result {
+    known_arch(arch)?;
+    let store = Store::open()?;
+    let keyring = Keyring::open()?;
+    let work = Temporary::large()?;
+    let place = tested(arch);
+    let there = match count {
+        Some(_) => publish::mended(&store, &keyring, &place, &work.0)?,
+        None => present(&store, &keyring, &place, &work.0)?,
+    };
+    if there.is_none() {
+        return Err(format!("there is no tested list for {arch}"));
+    }
+    let copy = Copy {
+        store: &store,
+        keyring: &keyring,
+        arch,
+        place,
+    };
+    let old = copy.superfluous(None)?;
+    let files = old.keys().count();
+    if let Some(count) = count {
+        if count != files.to_string() {
+            return Err(format!(
+                "it is {files} files now, not {count}: look at them again"
+            ));
+        }
+        return copy.delete_all(&old);
+    }
+    for key in old.keys().filter(|key| !key.ends_with(".sig")) {
+        println!("{key}");
+    }
+    println!(
+        "{arch}: {files} files would go, {} of the {} of packages, with their signatures. No list needs them.{}",
+        old.packages.len(),
+        old.of,
+        match old.is_too_much() {
+            true => " It is more than a third, so it doesn't happen by itself.",
+            false => "",
+        }
+    );
+    println!("To delete them: arch tidy {arch} {files}");
     Ok(())
 }
 
@@ -1300,12 +1389,21 @@ mod tests {
         let mut named = BTreeSet::new();
         name_all(&mut named, BTreeMap::from([("a".into(), package("1-1"))]));
         let gone = |named: &BTreeSet<String>| {
-            superfluous(&place, &there, named, "2026-12-01T00:00:00")
-                .map(|all| all.iter().map(|o| o.key.clone()).collect::<Vec<_>>())
+            let (packages, of) = unnamed(&place, &there, named, "2026-12-01T00:00:00");
+            let lists = vec![];
+            Superfluous {
+                lists,
+                packages,
+                of,
+            }
         };
-        assert_eq!(gone(&named).unwrap(), ["arch/x86_64/a-2-1-any.pkg.tar.zst"]);
+        let old = gone(&named);
+        assert_eq!(old.packages, ["arch/x86_64/a-2-1-any.pkg.tar.zst"]);
+        assert!(!old.is_too_much());
         // With empty lists nearly all would go.
-        assert_eq!(gone(&BTreeSet::new()), None);
+        let old = gone(&BTreeSet::new());
+        assert_eq!((old.packages.len(), old.of), (3, 4));
+        assert!(old.is_too_much());
     }
 
     #[test]

@@ -52,6 +52,7 @@ Usage: skyarch-release <task>
   arch back ARCH TIME           make the one of that time the present one again, and hold it
   arch hold ARCH WHY            take no new day's list
   arch go-on ARCH               take them again
+  arch tidy ARCH [COUNT]        what no list needs any more; with the number of those files, delete them
 
 Environment:
   R2_ACCOUNT_ID, R2_BUCKET      where to upload
@@ -111,6 +112,9 @@ fn main() -> ExitCode {
         ["arch", "back", arch, time] => arch::back(arch, time),
         ["arch", "hold", arch, why] => arch::hold(arch, why),
         ["arch", "go-on", arch] => arch::go_on(arch),
+        ["arch", "tidy", arch, count @ ..] if count.len() < 2 => {
+            arch::tidy(arch, count.first().copied())
+        }
         _ => Err(USAGE.into()),
     };
     match result {
