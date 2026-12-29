@@ -98,6 +98,11 @@ pub fn iso(args: &[String]) -> Result {
     make_dir(&profile)?;
     extract_profile(&root, commit, &profile)?;
     fill_in(&profile, &dir, &repo)?;
+    if takes_tested(&repo)? {
+        let conf = profile.join("airootfs/etc/pacman.conf");
+        let all = fs::read_to_string(&conf).map_err(|e| format!("{}: {e}", conf.display()))?;
+        write(&conf, without_archs(&all)?.as_bytes())?;
+    }
     check_leftovers(&profile, &repo)?;
     if options.profile_only {
         eprintln!("xtask: the profile is in {}", profile.display());
@@ -332,6 +337,41 @@ fn fill_in(profile: &Path, dir: &Path, repo: &Path) -> Result {
         }
     }
     Ok(())
+}
+
+/// Whether skyarch-config among these packages has pacman take all of Arch from the list that skyarch was tried with.
+fn takes_tested(repo: &Path) -> Result<bool> {
+    let all = files(repo)?;
+    let config = all
+        .iter()
+        .find(|file| is_package(file) && name(file).starts_with("skyarch-config-"))
+        .ok_or("there is no skyarch-config among the packages")?;
+    let said = Command::new("bsdtar")
+        .arg("-xOf")
+        .arg(config)
+        .arg("etc/pacman.d/skyarch.conf")
+        .output()
+        .map_err(|e| format!("could not start bsdtar: {e}"))?;
+    if !said.status.success() {
+        return Err(format!("{}: no skyarch.conf in it", config.display()));
+    }
+    Ok(String::from_utf8_lossy(&said.stdout)
+        .lines()
+        .any(|line| line == "[tested]"))
+}
+
+/// The medium's `pacman.conf`, which installed systems get, without Arch's own lists. Beside the tested one pacman would take
+/// from them what that hasn't yet, and with it libraries that nobody tried (docs/arch-copy.md).
+fn without_archs(conf: &str) -> Result<String> {
+    let (ours, archs) = conf
+        .split_once("\n[core]\n")
+        .ok_or("the medium's pacman.conf has no [core]")?;
+    // What comes there later isn't to go unnoticed.
+    let mut others = archs.lines().filter(|line| line.starts_with('['));
+    match others.find(|line| *line != "[extra]") {
+        None => Ok(format!("{}\n", ours.trim_end())),
+        Some(other) => Err(format!("{other} in the medium's pacman.conf isn't Arch's")),
+    }
 }
 
 /// Files that never belong on a medium, by name.
@@ -692,6 +732,20 @@ mod tests {
             include < copied.find("\n[core]").unwrap(),
             "ours come first"
         );
+    }
+
+    /// An installed system takes Arch from one list: the tested one, once skyarch-config says so.
+    #[test]
+    fn beside_the_tested_list_there_is_no_other() {
+        let copied = read("iso/airootfs/etc/pacman.conf");
+        let alone = without_archs(&copied).unwrap();
+        assert!(copied.starts_with(alone.trim_end()));
+        let sections: Vec<&str> = alone.lines().filter(|l| l.starts_with('[')).collect();
+        assert_eq!(sections, ["[options]"]);
+        let last = alone.lines().last().unwrap();
+        assert_eq!(last, "Include = /etc/pacman.d/skyarch*.conf");
+        assert!(without_archs(&alone).is_err());
+        assert!(without_archs(&format!("{copied}\n[other]\n")).is_err());
     }
 
     /// Its user has no password, so a lock screen there would never open again.

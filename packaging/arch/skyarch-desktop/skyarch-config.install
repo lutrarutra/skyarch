@@ -4,3 +4,17 @@ post_install() {
   systemctl preset greetd.service NetworkManager.service bluetooth.service \
     power-profiles-daemon.service skyarch-first-start.service
 }
+
+# Computers from before the copy of Arch have Arch's own lists in their pacman.conf too, below ours. That file is theirs, so
+# nothing here changes it. skyarch's updates pass those lists over; pacman in a terminal doesn't.
+post_upgrade() {
+  local lists
+  lists=$(pacman-conf --repo-list 2>/dev/null) || return 0
+  if grep -qx tested <<<"$lists" && grep -qxE 'core|extra' <<<"$lists"; then
+    cat <<'END'
+==> Arch now comes from a list that skyarch was tried with, but /etc/pacman.conf also names Arch's own lists.
+==> pacman takes from them what is brand new, and with it libraries that may not fit skyarch. To put a # before them:
+    sudo sed -i.before-skyarch -E '/^\[(core|extra|multilib|asahi-alarm|alarm|aur)\]/,/^$/s/^/#/' /etc/pacman.conf
+END
+  fi
+}

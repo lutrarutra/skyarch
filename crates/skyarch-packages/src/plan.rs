@@ -10,7 +10,7 @@ pub const MAX_NAMES: usize = 40;
 /// The longest name: Arch's longest are under 60.
 const MAX_NAME: usize = 128;
 /// Arch's own repositories, and the one list that has all of them with skyarch's packages (docs/arch-copy.md).
-const ARCHS: [&str; 4] = ["core", "extra", "multilib", "tested"];
+const ARCHS: [&str; 4] = ["core", "extra", "multilib", crate::config::TESTED];
 
 /// Whether `name` can be a package's name. Nothing that is one can be taken for an option, a file,
 /// an address, a repository's package or a version.

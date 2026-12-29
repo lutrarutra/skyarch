@@ -742,7 +742,7 @@ pub fn said(line: &str) -> Option<String> {
         .or_else(|| step.strip_suffix(" downloading"));
     if let Some(file) = downloaded.map(str::trim).filter(|file| one(file)) {
         return Some(match file {
-            "core" | "extra" | "multilib" => "Downloading the list of packages".into(),
+            "core" | "extra" | "multilib" | "tested" => "Downloading the list of packages".into(),
             _ => format!("Downloading {}{count}", package(file)),
         });
     }

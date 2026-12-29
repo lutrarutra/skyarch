@@ -136,8 +136,8 @@ check_system() {
   done
 
   say "Packages"
-  # Ours is the list with all of Arch (docs/arch-copy.md), or the one before that.
-  try "pacman's sources are ours, Asahi's, Arch Linux ARM's" grep -qxE '(tested|skyarch) asahi-alarm core extra alarm aur' \
+  # The list with all of them alone (docs/arch-copy.md), or as it was before that.
+  try "pacman's sources are ours, Asahi's, Arch Linux ARM's" grep -qxE 'tested|skyarch asahi-alarm core extra alarm aur' \
     <<<"$(pacman-conf --sysroot "$root" --repo-list | paste -sd' ')"
   try "pacman asks for signed packages" grep -qx PackageRequired <<<"$(pacman-conf --sysroot "$root" SigLevel)"
   none "packages whose signature wasn't checked" "$(for package in "$db"/*/desc; do

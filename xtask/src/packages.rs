@@ -11,7 +11,7 @@ use super::workspace_root;
 /// that matches nothing stays as it is, which is no file.
 const LOOK: &str = r#"
 set -euo pipefail
-srcdir=$2 pkgdir=/nonexistent/pkg
+srcdir=$2 pkgdir=/nonexistent/pkg CARCH=$(uname -m)
 source "$1"
 cd() { if [[ $1 == skyarch || $1 == skyarch/* ]]; then builtin cd "$srcdir/${1#skyarch}"; else builtin cd "$1"; fi; }
 look() {

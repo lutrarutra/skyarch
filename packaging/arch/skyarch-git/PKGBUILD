@@ -163,6 +163,8 @@ repository $repository
 commit $(git rev-parse HEAD)
 version $pkgver
 END
+  # Arch without the copy that skyarch was tried with, for who wants that: /etc/pacman.d/skyarch.conf says how.
+  install -Dm644 "config/pacman/plain-$CARCH.conf" "$pkgdir/usr/share/skyarch/pacman/plain.conf"
   # The local model server: started by skyarchd when the model it asks is a local one.
   install -Dm644 config/systemd/skyarch-llama.service "$pkgdir/usr/lib/systemd/user/skyarch-llama.service"
   install -Dm644 config/hypr/skyarch.lua "$pkgdir/usr/share/skyarch/hypr/skyarch.lua"

@@ -4,12 +4,20 @@
 //! same files with the same rules, so that a system set up for pacman is the same one here, its
 //! signature settings above all. Where pacman only warns of a setting it doesn't know, this refuses:
 //! as root, and with nobody watching, a setting that isn't understood isn't passed over.
+//!
+//! One thing is other than with pacman: where Arch comes from the copy that skyarch was tried with (`TESTED`), Arch's own
+//! repositories are left out, should the file still name them. pacman would take from them what the copy doesn't have
+//! yet, and with it a newer library that nobody tried (docs/arch-copy.md).
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 /// Where pacman's configuration is.
 pub const PACMAN_CONF: &str = "/etc/pacman.conf";
+/// The list that has all of Arch, as skyarch was tried with it.
+pub const TESTED: &str = "tested";
+/// What that list has the packages of: Arch's repositories, and on Macs Arch Linux ARM's and Asahi's.
+const IN_TESTED: [&str; 6] = ["core", "extra", "multilib", "alarm", "aur", "asahi-alarm"];
 /// How deep files may include others, as in pacman.
 const MAX_DEPTH: usize = 10;
 /// pacman's own default.
@@ -250,7 +258,8 @@ impl Reading {
         if name.is_empty() || name.starts_with('.') || name.contains('/') || name == "local" {
             return Err(format!("{name:?} can't be a repository's name"));
         }
-        if self.repos.iter().any(|repo| repo.name == name) {
+        // skyarch.conf may name Arch's too, for plain Arch, above those of the person's own pacman.conf.
+        if self.repos.iter().any(|repo| repo.name == name) && !IN_TESTED.contains(&name) {
             return Err(format!("the repository {name} is there twice"));
         }
         self.repos.push(RepoRead {
@@ -361,8 +370,12 @@ impl Reading {
         let base = SigLevel::PACKAGE | SigLevel::DATABASE;
         let base = (base & !self.levels.mask) | (self.levels.level & self.levels.mask);
         let arch = self.architectures.first().cloned();
-        let mut repos = Vec::new();
+        let mut repos: Vec<Repo> = Vec::new();
         for repo in self.repos {
+            // As with pacman, which complains of it: the first counts.
+            if repos.iter().any(|before| before.name == repo.name) {
+                continue;
+            }
             let levels = repo.levels;
             let mut servers = Vec::new();
             for server in &repo.servers {
@@ -380,6 +393,9 @@ impl Reading {
         }
         if repos.is_empty() {
             return Err("no repositories are set up".into());
+        }
+        if repos.iter().any(|repo| repo.name == TESTED) {
+            repos.retain(|repo| !IN_TESTED.contains(&repo.name.as_str()));
         }
         Ok(Config {
             db_path: db_path.into(),
@@ -574,6 +590,60 @@ mod tests {
     }
 
     #[test]
+    fn beside_the_tested_list_arch_s_own_are_left_out() {
+        let names = |conf: &str| -> Vec<String> {
+            let config = read(conf).unwrap();
+            config.repos.into_iter().map(|repo| repo.name).collect()
+        };
+        let conf = format!(
+            "{ARCH}\n[asahi-alarm]\n[alarm]\n[aur]\n[multilib]\n[own]\nServer = file:///srv/own\n"
+        );
+        let all = [
+            "core",
+            "extra",
+            "asahi-alarm",
+            "alarm",
+            "aur",
+            "multilib",
+            "own",
+        ];
+        assert_eq!(names(&conf), all);
+        let copy = "[tested]\nServer = https://r2.example/arch/$arch\n[core]";
+        assert_eq!(names(&conf.replace("[core]", copy)), ["tested", "own"]);
+        // Also if that one has no server: then nothing is installed, and nothing untried either.
+        assert_eq!(names(&format!("{ARCH}\n[tested]\n")), ["tested"]);
+    }
+
+    #[test]
+    fn of_arch_s_own_named_twice_the_first_count() {
+        let conf =
+            format!("[core]\nServer = https://first.example\n{ARCH}\n[own]\nServer = file:///x");
+        let config = read(&conf).unwrap();
+        let names: Vec<&str> = config.repos.iter().map(|r| r.name.as_str()).collect();
+        assert_eq!(names, ["core", "extra", "own"]);
+        assert_eq!(config.repos[0].servers, ["https://first.example"]);
+    }
+
+    /// What the files say that a computer gets.
+    #[test]
+    fn plain_arch_has_the_repositories_that_the_copy_is_made_of() {
+        let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../config/pacman");
+        for (arch, of_arch) in [
+            ("x86_64", &["core", "extra", "multilib"][..]),
+            ("aarch64", &["asahi-alarm", "core", "extra", "alarm", "aur"]),
+        ] {
+            let plain = fs::read_to_string(here.join(format!("plain-{arch}.conf"))).unwrap();
+            let sections = plain
+                .lines()
+                .filter_map(|l| l.strip_prefix('[')?.strip_suffix(']'));
+            let sections: Vec<&str> = sections.collect();
+            assert_eq!(sections[0], "skyarch");
+            assert_eq!(sections[1..], *of_arch);
+            assert!(of_arch.iter().all(|name| IN_TESTED.contains(name)));
+        }
+    }
+
+    #[test]
     fn a_repository_s_signature_settings_change_only_what_they_name() {
         let level = |own: &str| {
             let conf = format!("{ARCH}\n[own]\n{own}\nServer = file:///srv/own");
@@ -625,7 +695,8 @@ mod tests {
                 .unwrap_err()
                 .contains("no repositories")
         );
-        let twice = read(&format!("{ARCH}\n[core]\n")).unwrap_err();
+        let own = "[own]\nServer = file:///srv/own\n";
+        let twice = read(&format!("{ARCH}\n{own}{own}")).unwrap_err();
         assert!(twice.contains("twice"), "{twice}");
         for name in ["../x", ".hidden", "", "local"] {
             assert!(read(&format!("{ARCH}\n[{name}]\n")).is_err(), "{name}");

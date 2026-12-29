@@ -173,9 +173,16 @@ settle() {
   say "Settings"
   enter
 
-  # pacman: ours first, then Asahi's, then Arch Linux ARM's.
-  sed -i '0,/^\[core\]/s||Include = /etc/pacman.d/skyarch*.conf\n\n[asahi-alarm]\nInclude = /etc/pacman.d/mirrorlist.asahi-alarm\n\n[core]|' \
-    "$root/etc/pacman.conf"
+  # pacman: the one list that skyarch was tried with (docs/arch-copy.md), and nothing beside it, as pacman would take from there
+  # what that hasn't yet. Without it: ours first, then Asahi's, then Arch Linux ARM's.
+  if grep -qx '\[tested\]' "$root/etc/pacman.d/skyarch.conf"; then
+    sed -i '/^\[core\]/,$d' "$root/etc/pacman.conf"
+    printf '# All packages. How to take them from the mirrors instead, untried, is said there.\nInclude = /etc/pacman.d/skyarch*.conf\n' \
+      >>"$root/etc/pacman.conf"
+  else
+    sed -i '0,/^\[core\]/s||Include = /etc/pacman.d/skyarch*.conf\n\n[asahi-alarm]\nInclude = /etc/pacman.d/mirrorlist.asahi-alarm\n\n[core]|' \
+      "$root/etc/pacman.conf"
+  fi
   printf '# asahi-alarm, the packages for Apple Silicon Macs: https://asahi-alarm.org\nServer = %s\n' "$ASAHI_PACKAGES" |
     file /etc/pacman.d/mirrorlist.asahi-alarm
 

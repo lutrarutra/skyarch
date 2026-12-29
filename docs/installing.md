@@ -96,7 +96,7 @@ the skyarch desktop as the user `live`; the installer is a window there.
 - **`/etc/pacman.conf`** is copied to the new system by `archinstall`. It includes `/etc/pacman.d/skyarch*.conf`:
   on the medium that is the carried repository, on an installed system only `skyarch-config`'s
   file. So nothing of the medium stays behind, and a public repository later needs no change on installed
-  systems.
+  systems. Once `skyarch-config` takes all of Arch from the [tested copy](arch-copy.md), `[core]` and `[extra]` aren't in it.
 - **The user `live`** has no password, isn't an administrator, and can't become root; root is locked. Nothing
   locks the screen there, since no password would open it again: `skyarch-idle` and `skyarch-lock` are masked. It
   may ask for an install (which then takes keys held on a real keyboard), set the keyboard, language and time zone, and add networks (polkit rule). No SSH server.

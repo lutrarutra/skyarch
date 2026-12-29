@@ -680,6 +680,9 @@ class Trial:
         m = self.machine
         # The list with all of Arch (docs/arch-copy.md), or the one before that.
         ours = (m.run("pacman-conf --repo-list | grep -xm1 -e tested -e skyarch") or "skyarch").strip()
+        if ours == "tested":
+            # Beside it pacman would take from Arch's own lists what nobody tried.
+            self.check("all packages come from the tested list", m.run('[[ $(pacman-conf --repo-list) == tested ]]') is not None, m.said)
         servers = m.run(f"pacman-conf --repo {ours} Server")
         self.check("its updates come from r2.skyarch.ai", (servers or "").startswith("https://r2.skyarch.ai/"), m.said)
         # The list has to be signed by our key, which has to be in its keyring.
