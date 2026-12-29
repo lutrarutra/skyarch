@@ -180,6 +180,8 @@ pub fn fetch(arch: &str, work: &Path, minutes: Option<&str>) -> Result<bool> {
         for name in &unsigned {
             all.lists.entries.remove(name);
         }
+        // Ours win in the list that is made of it, and their files' names in the copy are for ours.
+        all.lists.split_off(list::ours(arch));
         keep_what_is_there(&copy, &mut all, &ours, &vouched, &mut there, &folder)?;
         let missing = all.lists.entries.values();
         let missing = missing.filter(|entry| !there.contains(&entry.package.file));
@@ -864,10 +866,10 @@ pub fn promote(arch: &str, id: &str) -> Result {
     let (base, kind) = (of("base ").unwrap_or_default(), of("kind "));
 
     let now = folder.join("now");
-    let is_first = present(&store, &keyring, &place, &now)?.is_none();
-    let is_now = match is_first {
-        true => "none".into(),
-        false => sha256(&now.join("list").join(place.db()))?,
+    let before = present(&store, &keyring, &place, &now)?;
+    let is_now = match before {
+        None => "none".into(),
+        Some(_) => sha256(&now.join("list").join(place.db()))?,
     };
     if is_now == sha256(&folder.join("list").join(place.db()))? {
         println!("{arch}: {id} is the tested list already");
@@ -889,6 +891,7 @@ pub fn promote(arch: &str, id: &str) -> Result {
 
     bring_in(&store, &keyring, &place, &from, &list, folder)?;
     all_there(&store, &place, &list)?;
+    as_listed(&store, &place, &list, &before.unwrap_or_default())?;
     publish::put_list(&store, &place, &folder.join("list"))?;
     publish::see_list(&store, &keyring, &place, folder)?;
     println!("{arch}: {id} is the tested list now");
@@ -950,6 +953,37 @@ fn all_there(store: &Store, place: &Place, list: &BTreeMap<String, Package>) -> 
             "{} packages of the list aren't in the copy, such as {}",
             some.len(),
             some[0]
+        )),
+    }
+}
+
+/// Whether the packages that are new since the list `before` are in the copy with the content that this list says: another
+/// run may have fetched one again meanwhile, that Arch has made anew under the same version.
+fn as_listed(
+    store: &Store,
+    place: &Place,
+    list: &BTreeMap<String, Package>,
+    before: &BTreeMap<String, Package>,
+) -> Result {
+    let new: Vec<&Package> = list
+        .iter()
+        .filter(|(name, package)| before.get(*name) != Some(package))
+        .map(|(_, package)| package)
+        .collect();
+    let keys: Vec<String> = new
+        .iter()
+        .map(|package| format!("{}/{}", place.here, package.file))
+        .collect();
+    let sums = store.sums(&keys)?;
+    match new
+        .iter()
+        .zip(sums)
+        .find(|(package, sum)| sum.as_deref() != Some(&package.sha256))
+    {
+        None => Ok(()),
+        Some((package, _)) => Err(format!(
+            "{} is in the copy with other content than the list says. Make a new candidate, and try that",
+            package.file
         )),
     }
 }

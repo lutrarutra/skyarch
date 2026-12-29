@@ -302,6 +302,31 @@ works "is finished by doing it again" copy promote "$arch" "$id"
 works "and computers go on" user -Syyu
 is "with the new one" "$(has tool)" 12-1
 
+# Two runs at once, and Arch makes a package anew in between: the one deletes what the other has just fetched and not
+# listed yet, and brings the new one.
+next_state eight eight-a
+arch_has eight-a core tool 12-2
+now eight-a
+works "a package that one run fetches" copy fetch "$arch" "$box/today"
+rm "$copied/tool-12-2-"*
+next_state eight-a eight-b
+WORDS="made anew" arch_has eight-b core tool 12-2
+now eight-b
+works "and another run in its other content" copy fetch "$arch" "$box/today-too"
+before=$(sums "$copied")
+to_try
+refused "a list that says something else of it than is there isn't taken" "other content than the list says" copy promote "$arch" "$id"
+is "and the tested list stays" "$(sums "$copied")" "$before"
+rm "$copied/tool-12-2-"*
+# Arch may get a package of the same name as one of ours.
+next_state eight eight-c
+arch_has eight-c extra skyarch-git 99-1
+now eight-c
+works "a package of Arch's with a name of ours" copy fetch "$arch" "$box/today"
+is "doesn't take the place of ours in the copy" "$(find "$copied" -name 'skyarch-git-99-1*' | wc -l)" 0
+now eight
+works "the Arch of before" copy fetch "$arch" "$box/today"
+
 # ------------------------------------------------------------------------------------------------------ back, by hand
 
 # times FOLDER: the lists in it by their times, the oldest first.

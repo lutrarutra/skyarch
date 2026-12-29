@@ -25,7 +25,8 @@ and a skyarch that don't fit. One file is replaced at one moment. So a new libra
   own keyring. Whoever can write into the storage can put nothing into it that a computer takes; at worst an old list, and pacman never goes back by itself.
 - **Computers keep what they have.** Who has a newer package than the list, from before the copy, keeps it ("is newer than tested") until the list is further.
 - **Arch's own repositories stay in `/etc/pacman.conf`, below.** pacman takes a package from the first list that has it, so they only matter for what is brand new
-  in Arch: that can be installed a day early, and may want a newer library than is there; then pacman refuses.
+  in Arch: that can be installed a day early. If it wants something newer than the list has, pacman takes that from Arch too, untried, and it stays until the
+  list is further. Only where an installed package says that it needs the older one, pacman refuses.
 - **PCs and Macs go on by themselves.** They are different distributions (Arch, and Arch Linux ARM with Asahi's), with other versions on other days. A
   failure on one is no reason to hold up the other's security updates.
 - **Asahi's packages are in the Macs' copy.** Their kernel and graphics are built for the Arch Linux ARM of the day, their old versions are deleted there, and
@@ -45,7 +46,7 @@ from there to the copy again, change it back.
    signature are checked before it is uploaded. A package that the mirror has replaced meanwhile: the lists are read again. One that pacman wouldn't take is left out, with a warning.
 2. **A candidate:** a list of that Arch and of the skyarch that people have (`arch candidate`), signed, where no computer looks. A mirror that shows an older Arch than the tested list is found out here.
 3. **It is tried** ([release.md](release.md), Every day).
-4. **Only if that passes** it becomes the tested list (`arch promote`). All its packages are asked for by their public address first. The list there was is kept for going back.
+4. **Only if that passes** it becomes the tested list (`arch promote`). First it is looked whether all its packages are in the storage, and those that are new with the content that the list says. The list there was is kept for going back.
 
 If it fails, nothing changes for anybody, and GitHub sends a mail. Look at the log:
 
@@ -117,7 +118,7 @@ In this order. Until step 4 no computer notices anything, and each step can be u
 2. **The first fill:** *Actions*, *First fill*, for `aarch64`, and for `x86_64`. The storage's key of [release.md](release.md) is enough. It looks at the sums and signatures of 180 GB
    and may take several hours; it goes on by itself in up to three parts, and can be started again. It begins with packages that have `+` or `:` in their names, and stops at once if the
    storage gives those out differently.
-3. **The variable** `ARCH_COPY` (*Settings*, *Secrets and variables*, *Actions*, *Variables*): `aarch64 x86_64`, or one of them. Then start *Daily* by hand. If it passes, there is the first tested list. If it fails because of a
+3. **The variable** `ARCH_COPY` (*Settings*, *Secrets and variables*, *Actions*, *Variables*): `aarch64 x86_64`, or one of them. Then start *Daily* by hand, on `main`, for the same computers (only `aarch64` is chosen at first) and without *build*. If it passes, there is the first tested list. If it fails because of a
    library, start *Release* with *the newest, which hasn't passed*.
 4. **The last commit on `main`**, and a release for both. It brings computers the new `skyarch.conf`. A release refuses if there is no copy for one of its computers. Who has changed that file by hand gets a `.pacnew`.
 

@@ -367,7 +367,7 @@ impl Store {
             let before = objects.len();
             objects.extend(listed(&said));
             // A thousand at a time.
-            if !said.contains("<IsTruncated>true<") || objects.len() == before {
+            if !goes_on(&said, objects.len() - before)? {
                 return Ok(objects);
             }
         }
@@ -469,6 +469,15 @@ fn between<'a>(text: &'a str, start: &str, end: &str) -> Option<&'a str> {
     Some(text.split_once(start)?.1.split_once(end)?.0)
 }
 
+/// Whether there is more after this answer of S3's, which has `files`. What is deleted goes by such lists, so half of one
+/// never passes for all of it.
+fn goes_on(answer: &str, files: usize) -> Result<bool> {
+    match answer.contains("<IsTruncated>true<") {
+        true if files == 0 => Err("the store breaks off its list of files".into()),
+        more => Ok(more),
+    }
+}
+
 /// The files in S3's answer. Their names are ours, so nothing in them is escaped.
 fn listed(answer: &str) -> Vec<Object> {
     let of = |part: &str, tag: &str| {
@@ -510,5 +519,9 @@ mod tests {
         assert_eq!(objects[1].time, "2026-12-26T10:00:00.000Z");
         assert_eq!(listed("<ListBucketResult/>"), []);
         assert_eq!(escaped("lists/a b"), "lists%2Fa%20b");
+        assert_eq!(goes_on(answer, 2), Ok(false));
+        let more = "<ListBucketResult><IsTruncated>true</IsTruncated></ListBucketResult>";
+        assert_eq!(goes_on(more, 1000), Ok(true));
+        assert!(goes_on(more, 0).is_err());
     }
 }
