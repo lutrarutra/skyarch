@@ -111,10 +111,33 @@ computer() {
   rooted pacman --root "$as/root" --dbpath "$as/db" --cachedir "$as/cache" --hookdir "$box/pacman/hooks" --logfile "$as/log" \
     --config "$box/$2.conf" --gpgdir "$box/pacman/gnupg" --noconfirm "${@:3}"
 }
-# What config/pacman/skyarch.conf says, but for the address.
+# The files of config/pacman and the medium, with the addresses and folders of this trial.
+here() {
+  sed -E "s|https://r2.skyarch.ai|$R2_BUCKET_URL|; s|/etc/pacman.d|$box/etc|; s|/usr/share/skyarch/pacman|$box/etc/share|
+    s|https://github.com/asahi-alarm/.*|$SKYARCH_UPSTREAM/\$arch/\$repo|; s|^Architecture.*|&\nDisableSandbox|; /^(CheckSpace|DownloadUser)/d"
+}
+mkdir -p "$box/etc/share"
 # shellcheck disable=SC2016 # pacman's own
-printf '%s\n' '[options]' "Architecture = $arch" DisableSandbox 'SigLevel = Required DatabaseOptional' '[tested]' \
-  'SigLevel = Required' "Server = $R2_BUCKET_URL/arch/"'$arch' >"$box/user.conf"
+echo "Server = $SKYARCH_UPSTREAM/"'$arch/$repo' >"$box/etc/mirrorlist"
+here <"$root/config/pacman/plain-$arch.conf" >"$box/etc/share/plain.conf"
+# As it is from the commit on that turns the copy on; before that, what that will say.
+skyarch_conf() {
+  if grep -qx '\[tested\]' "$root/config/pacman/skyarch.conf"; then
+    cat "$root/config/pacman/skyarch.conf"
+    return
+  fi
+  cat <<'END'
+[tested]
+SigLevel = Required
+Server = https://r2.skyarch.ai/arch/$arch
+
+#Include = /usr/share/skyarch/pacman/plain.conf
+END
+}
+skyarch_conf | here >"$box/etc/skyarch.conf"
+# An installed system's, from before the copy, and as it is now.
+here <"$root/iso/airootfs/etc/pacman.conf" >"$box/before.conf"
+sed '/^\[core\]/,$d' "$box/before.conf" >"$box/user.conf"
 user() { computer "${who:-somebody}" user "$@"; }
 has() { user -Q "$1" 2>/dev/null | cut -d' ' -f2; }
 # try_out TIME: what the daily look does, as far as it goes without a system: skyarch is installed anew from a candidate.
@@ -185,6 +208,42 @@ is "and keeps what works" "$(has libgraph) $(has tool)" "1-1 1-1"
 who=new
 works "a new one is installed from the same" user -Sy hyprland-skyarch tool
 unset who
+
+# Arch's own lists beside the tested one: pacman takes from them what that hasn't, and a library that nobody tried with it.
+next_state two two-new
+arch_has two-new core brandnew 1-1 "depend = tool>=2"
+now two-new
+versions() { computer "$1" "$2" -Q | tr '\n' ' '; }
+works "a computer whose pacman.conf is from before the copy" computer before before -Sy hyprland-skyarch tool
+works "takes a brand-new package from Arch" computer before before -S brandnew
+is "and with it what nobody tried" "$(versions before before)" "brandnew 1-1 hyprland-skyarch 8-1 libgraph 1-1 tool 2-1 "
+works "one that was installed since" computer since user -Sy hyprland-skyarch tool
+refused "gets it when the tested list has it" "target not found: brandnew" computer since user -S brandnew
+is "and has what was tried" "$(versions since user)" "hyprland-skyarch 8-1 libgraph 1-1 tool 1-1 "
+# The line that skyarch-config says to who has the file of before.
+line=$(sed -n 's|^ *sudo \(sed .*\) /etc/pacman.conf$|\1|p' "$root/packaging/arch/skyarch-desktop/skyarch-config.install")
+cp "$box/before.conf" "$box/put-right.conf"
+eval "$line \"\$box/put-right.conf\""
+is "the line for that puts the file right" "$(pacman-conf --config "$box/put-right.conf" --repo-list | tr '\n' ' ')" "tested "
+is "and keeps the one of before" "$(cat "$box/put-right.conf.before-skyarch")" "$(<"$box/before.conf")"
+works "there" computer put-right put-right -Sy hyprland-skyarch tool
+refused "it is as with a new one" "target not found: brandnew" computer put-right put-right -S brandnew
+
+# And back to plain Arch, also when the tested list is gone.
+mv "$copied/tested.db" "$box/away"
+refused "without the tested list there is nothing to update from" "failed to synchronize all databases" computer since user -Syy
+cp "$box/etc/skyarch.conf" "$box/tested-only"
+sed -i '/^\[tested\]/,/^$/s/^./#&/; s/^#Include/Include/' "$box/etc/skyarch.conf"
+is "plain Arch is one other line in skyarch.conf" "$(pacman-conf --config "$box/user.conf" --repo-list | tr '\n' ' ')" \
+  "skyarch ${repositories[*]} "
+works "which takes Arch from its mirrors" computer since user -Sy brandnew
+is "as before the copy" "$(versions since user)" "brandnew 1-1 hyprland-skyarch 8-1 libgraph 1-1 tool 2-1 "
+works "where the file of before is, it goes as well" computer before before -Sy
+grep -q "already registered" "$box/said" || fail "pacman said nothing of what is named twice"
+mv "$box/tested-only" "$box/etc/skyarch.conf"
+mv "$box/away" "$copied/tested.db"
+works "and forth again" computer since user -Syu
+now two
 
 # The release that puts it right is built for the candidate, and tried with it.
 ours rebuilt 8-1.1 8
@@ -372,6 +431,34 @@ rm "${store:?}/arch/lists/$arch/$kept/tested.db"
 works "a list that can't be read" copy promote "$arch" "$id"
 grep -q "nothing old was deleted" "$box/said" || fail "it was tidied up without that list"
 is "keeps every package where it is" "$(packages_there)" "$packages"
+# After months without a promotion much of it is old. That needs a person.
+rm -rf "${store:?}" && cp -a "$box/before-tidying" "$store"
+for n in {1..200}; do echo old >"$copied/old-$n-1-any.pkg.tar.zst"; done
+touch -d '60 days ago' "$copied"/old-*
+packages=$(packages_there)
+works "when much would go" copy promote "$arch" "$id"
+grep -q "of packages would go" "$box/said" || fail "it was tidied up by itself"
+works "it is shown on demand" copy tidy "$arch"
+grep -q "^arch/$arch/old-200-1-any.pkg.tar.zst$" "$box/said" || fail "what would go"
+if grep -q "^arch/$arch/\(tool-1[023]-1-\|skyarch-git\)" "$box/said"; then fail "what stays was shown too"; fi
+count=$(sed -n "s/^To delete them: arch tidy $arch //p" "$box/said")
+refused "and nothing goes with another number" "look at them again" copy tidy "$arch" "$((count - 1))"
+is "or without one" "$(packages_there)" "$packages"
+mkdir "$box/away" && mv "$copied"/tested.* "$box/away/"
+refused "nor without a tested list" "there is no tested list" copy tidy "$arch" "$count"
+mv "$box"/away/tested.* "$copied/"
+# As while another job puts up a list. Who only reads waits for nobody, so it mustn't write there.
+mv "$copied/tested.db" "$box/away/"
+works "it is shown also while a list is half there" copy tidy "$arch"
+[[ ! -e $copied/tested.db ]] || fail "reading put up a list"
+works "and a candidate is made" copy candidate "$arch" "$box/today"
+[[ ! -e $copied/tested.db ]] || fail "a candidate put up a list"
+mv "$box/away/tested.db" "$copied/"
+count=$(copy tidy "$arch" | sed -n "s/^To delete them: arch tidy $arch //p")
+works "with the number it goes" copy tidy "$arch" "$count"
+is "but for what lists name" "$(cd "$copied" && echo old-* tool-*.zst)" \
+  "old-* tool-10-1-$arch.pkg.tar.zst tool-12-1-$arch.pkg.tar.zst tool-13-1-$arch.pkg.tar.zst"
+is "and for all that isn't the copy's" "$(rest)" "$before"
 rm -rf "${store:?}" && cp -a "$box/before-tidying" "$store"
 works "with all lists it is tidied up" copy promote "$arch" "$id"
 grep -q "are deleted" "$box/said" || fail "it wasn't tidied up"

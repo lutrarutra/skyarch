@@ -24,9 +24,9 @@ and a skyarch that don't fit. One file is replaced at one moment. So a new libra
 - **The signatures stay Arch's.** The list is signed with skyarch's key, and each package still has its packager's signature, which pacman checks with Arch's
   own keyring. Whoever can write into the storage can put nothing into it that a computer takes; at worst an old list, and pacman never goes back by itself.
 - **Computers keep what they have.** Who has a newer package than the list, from before the copy, keeps it ("is newer than tested") until the list is further.
-- **Arch's own repositories stay in `/etc/pacman.conf`, below.** pacman takes a package from the first list that has it, so they only matter for what is brand new
-  in Arch: that can be installed a day early. If it wants something newer than the list has, pacman takes that from Arch too, untried, and it stays until the
-  list is further. Only where an installed package says that it needs the older one, pacman refuses.
+- **There is no other list beside it.** Arch's own repositories (`core`, `extra`, `multilib`; on Macs those of Arch Linux ARM and Asahi) aren't in `/etc/pacman.conf`
+  any more. Beside the tested list pacman would take from them what is brand new, and with that a newer library that nobody tried. So a brand-new package comes a day later, with the list.
+  Commands that name a repository, such as `pacman -S extra/vlc`, are said without it.
 - **PCs and Macs go on by themselves.** They are different distributions (Arch, and Arch Linux ARM with Asahi's), with other versions on other days. A
   failure on one is no reason to hold up the other's security updates.
 - **Asahi's packages are in the Macs' copy.** Their kernel and graphics are built for the Arch Linux ARM of the day, their old versions are deleted there, and
@@ -34,9 +34,28 @@ and a skyarch that don't fit. One file is replaced at one moment. So a new libra
 
 ### Back to plain Arch
 
-In `/etc/pacman.d/skyarch.conf` put a `#` before the three lines of `[tested]`, and take it away before those of `[skyarch]`. Then `sudo pacman -Syu`. That is Arch from its mirrors, with
-skyarch's packages from a list of their own, as before the copy. pacman keeps the changed file with later updates (the new one comes as `skyarch.conf.pacnew`). For the way
-from there to the copy again, change it back.
+In `/etc/pacman.d/skyarch.conf` put a `#` before the three lines of `[tested]`, and take it away before the line `Include`. Then `sudo pacman -Syu`. That one line is all of Arch from its mirrors, with
+skyarch's packages from a list of their own, as before the copy (`/usr/share/skyarch/pacman/plain.conf`). For the way back to the copy change the lines back; what is newer by then stays until the list is further, or goes back with `sudo pacman -Syuu`.
+pacman keeps the changed file with later updates, and puts the new one beside it as `skyarch.conf.pacnew`.
+
+**This is also the way out if the tested list can't be had** ("failed to synchronize all databases"): it needs nothing from the copy. What is installed goes on working meanwhile.
+
+### Computers from before the copy
+
+Their `/etc/pacman.conf` names Arch's repositories itself, below ours. It is a file of the person's, who may have changed it, so no package changes it, and nothing is refused because of it.
+
+- **Settings, the agent and all else of skyarch** go through `skyarch-pkgd`. Once there is `[tested]` it passes Arch's own repositories over, whatever the file says.
+- **`pacman` in a terminal** still takes from them what the tested list doesn't have. Each update of `skyarch-config` says so there, with the line that puts a `#` before them and keeps the file of before:
+
+  ```sh
+  sudo sed -i.before-skyarch -E '/^\[(core|extra|multilib|asahi-alarm|alarm|aur)\]/,/^$/s/^/#/' /etc/pacman.conf
+  ```
+
+  It goes from each of those names to the next empty line: if something of your own follows without one, put one there first.
+  After going back to plain Arch such a file names Arch twice. pacman complains of it ("already registered") and goes by the first; the same line ends that.
+- If Arch's `pacman` package brings a `pacman.conf.pacnew`, it names them again: don't take those lines over.
+
+New installations have it right from the start: the medium for PCs and the image for Macs leave them out as soon as the `skyarch-config` in them has `[tested]`.
 
 ## Each day
 
@@ -82,6 +101,8 @@ don't wait for us.
 - *Hold the tested Arch as it is*, with a reason: the same without going back. A release still goes out.
 - *Let the tested Arch go on* ends that.
 
+Showing never waits. What changes a list waits for the one that is at it, some minutes, and not for the hours of fetching; and nothing that waits is dropped (`queue: max`).
+
 ## Where it is
 
 ```text
@@ -93,8 +114,12 @@ arch/candidates/x86_64/newest   arch/held/x86_64    the time of the newest; why 
 ```
 
 A package goes when it is over 30 days old there and no list names it: neither the tested one, nor one that was tested in the last 30 days, nor a candidate. So
-who hasn't looked for a month still gets what their list says. If one of those lists can't be read, or more than a third would go, nothing is deleted. The program deletes only under
+who hasn't looked for a month still gets what their list says. If one of those lists can't be read, nothing is deleted. The program deletes only under
 `arch/`, and only what looks like a package or one of these lists; skyarch's own packages and images are elsewhere.
+
+**If more than a third would go**, it doesn't happen by itself, as then something may be wrong with the lists; the day's run has a warning. After months without a new list it is right. Then *Actions*, *What is published*:
+*Show what the copy of Arch doesn't need any more* names all of it and says how many files that is. If it looks right, *Delete what the copy of Arch doesn't need any more* with that number. With another number, or if it has changed since, nothing
+goes. What a list names stays also then.
 
 If Arch makes a package anew under the same version, the copy stays with the one it has, as files with a name never change. There is a warning.
 
@@ -120,9 +145,14 @@ In this order. Until step 4 no computer notices anything, and each step can be u
    storage gives those out differently.
 3. **The variable** `ARCH_COPY` (*Settings*, *Secrets and variables*, *Actions*, *Variables*): `aarch64 x86_64`, or one of them. Then start *Daily* by hand, on `main`, for the same computers (only `aarch64` is chosen at first) and without *build*. If it passes, there is the first tested list. If it fails because of a
    library, start *Release* with *the newest, which hasn't passed*. Until there is a tested list, the images for PCs and Macs can't be made.
-4. **The last commit on `main`**, and a release for both. It brings computers the new `skyarch.conf`. A release refuses if there is no copy for one of its computers. Who has changed that file by hand gets a `.pacnew`.
+4. **Soon after, the day a list has passed: the last commit on `main`**, and a release for both. It brings computers the new `skyarch.conf`. A release refuses if there is no copy for one of its computers. Who has changed that file by hand gets a `.pacnew`.
+   Then make new images for PCs and Macs, as the ones there are install computers "from before the copy".
 
-To turn it off: take the commit of step 4 back and release that; some days later empty the variable. Leave `arch/` in the bucket for months: a computer
+**Why soon:** from step 3 on, releases are built for the tested list, while computers still have the Arch of the mirrors. As long as the two are alike, that is well. The longer it lasts, the likelier Arch has a library in
+between that the release doesn't fit; then computers refuse it, and with it the very update that would bring them the copy. If that has happened, make that release with *the newest, which hasn't passed*.
+
+**To turn it off** don't take the commit of step 4 back: computers installed since have Arch in no other file. Instead put the `#` before the lines of `[tested]` in `config/pacman/skyarch.conf` and take
+it away before `Include`, as one computer does it (above), and release that; some days later empty the variable. Leave `arch/` in the bucket for months: a computer
 that hasn't been updated since asks for the tested list first, and where that is gone pacman refuses every update, also the one that brings the other `skyarch.conf`.
 
 **The signing key is used each day then**, as the list is signed each day, by a job that has read Arch's lists before. That is why fetching has no signing key, and why the
@@ -134,10 +164,10 @@ environment `release` can't ask a person each time.
 
 - `dev/release/try-arch-copy.sh`, a part of `try-publish.sh`: a made-up Arch, the stand-in for the storage, and real pacmans with roots of their own. A first fill that is broken off and
   goes on; a changed library, the candidate that fails and the list that stays the same byte for byte; both going out at once, while a computer asks all the time; a package that is replaced while it is
-  read; computers with newer packages; packages of strangers, with other content or made anew; an old mirror; a list that somebody changed; going back and holding; and tidying up after two months.
+  read; Arch's own lists beside the tested one, the line that puts that right, and plain Arch and back; computers with newer packages; packages of strangers, with other content or made anew; an old mirror; a list that somebody changed; going back and holding; and tidying up after two months, by itself and by hand.
+- `skyarch-pkgd` with the real libalpm and a `pacman.conf` from before the copy: it takes nothing from Arch's own lists.
 - Real lists of that day, with 136 real packages of all repositories (460 MB): all signatures were right.
-- Where Asahi's installer is unpacked `try-publish.sh` ended, for want of a second user there; what comes after wasn't tried again.
-- The workflows with actionlint, the scripts with shellcheck.
+- The workflows with actionlint, which doesn't know `queue` yet, and the scripts with shellcheck.
 
 **Only GitHub and R2 can show:** how long the first fill takes; how R2 gives out names with `+`; whether the containers build and try with the tested list. Of those scripts only the
 beginning was run, with the real lists: pacman goes by the list, and finds all it needs in it.
