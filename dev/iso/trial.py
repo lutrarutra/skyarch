@@ -678,11 +678,13 @@ class Trial:
 
     def updates(self):
         m = self.machine
-        servers = m.run("pacman-conf --repo skyarch Server")
+        # The list with all of Arch (docs/arch-copy.md), or the one before that.
+        ours = (m.run("pacman-conf --repo-list | grep -xm1 -e tested -e skyarch") or "skyarch").strip()
+        servers = m.run(f"pacman-conf --repo {ours} Server")
         self.check("its updates come from r2.skyarch.ai", (servers or "").startswith("https://r2.skyarch.ai/"), m.said)
         # The list has to be signed by our key, which has to be in its keyring.
         self.check("the lists can be looked up", m.run("pacman -Sy", 180) is not None, m.said)
-        good = m.run("d=$(mktemp -d) && chmod 755 $d && pacman -Sw --noconfirm --cachedir $d skyarch/skyarch-keyring", 120)
+        good = m.run(f"d=$(mktemp -d) && chmod 755 $d && pacman -Sw --noconfirm --cachedir $d {ours}/skyarch-keyring", 120)
         self.check("a package of ours can be had, with its signature", good is not None, m.said)
         try:
             good, why = self.updates_page()
