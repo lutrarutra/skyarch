@@ -1,0 +1,68 @@
+name: First fill
+
+# Brings all of Arch into the copy for the first time, or after a long time without: docs/arch-copy.md. By hand, once for
+# each kind of computer. It is more than one job may take, so there are some, one after the other: each goes on where the
+# last one ended, and those that find everything there end after some minutes. No computer sees anything of it.
+on:
+  workflow_dispatch:
+    inputs:
+      arch:
+        description: For which computers
+        type: choice
+        options: [aarch64, x86_64]
+
+permissions:
+  contents: read
+
+concurrency: fill-${{ inputs.arch }}
+
+jobs:
+  fill:
+    name: Part ${{ matrix.part }}
+    if: github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        part: [1, 2, 3]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    environment: release
+    env:
+      ARCH: ${{ inputs.arch }}
+      SKYARCH_WORK: ${{ github.workspace }}/target/work
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Make room
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup
+          df -h /
+
+      - run: cargo build --release --locked -p skyarch-release
+
+      - name: Whom Arch trusts
+        run: |
+          mkdir -p "$SKYARCH_WORK"
+          dev/release/in-arch.sh keys "$ARCH"
+
+      # Without the signing key, as nothing is signed.
+      - name: Fetch
+        env:
+          PART: ${{ matrix.part }}
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ vars.R2_BUCKET }}
+          R2_BUCKET_URL: ${{ vars.R2_BUCKET_URL }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          code=0
+          dev/release/in-arch.sh arch fetch "$ARCH" /work/list 310 || code=$?
+          case $code in
+            0) echo "All of Arch for $ARCH is there. Next: docs/arch-copy.md, Turning it on" >>"$GITHUB_STEP_SUMMARY" ;;
+            # The time was up, and the next part goes on.
+            75) ((PART < 3)) || { echo "::error::Not all is there yet: start this again"; exit 1; } ;;
+            *) exit "$code" ;;
+          esac

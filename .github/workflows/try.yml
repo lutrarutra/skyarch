@@ -1,0 +1,116 @@
+name: Try skyarch
+
+# Installs skyarch on Arch in a container, and looks whether it works: docs/release.md, Every day. For daily.yml and
+# tested.yml. No secrets.
+on:
+  workflow_call:
+    inputs:
+      arch:
+        description: x86_64 or aarch64
+        type: string
+        required: true
+      list:
+        description: The list of the copy of Arch to try, such as arch/candidates/x86_64/20261229T041700Z; empty for Arch's mirrors
+        type: string
+        default: ""
+      build:
+        description: Whether this run has built packages to try in place of the published ones
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read # for the versions of the last good day
+
+jobs:
+  try:
+    name: ${{ inputs.arch }}
+    runs-on: ${{ inputs.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.build
+        with:
+          name: packages-${{ inputs.arch }}
+          path: target/packages
+
+      - name: The versions of the last good day
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARCH: ${{ inputs.arch }}
+        run: |
+          mkdir -p target/last target/out "target/packages/$ARCH"
+          # Not a pull request's, which can bring a daily.yml of its own. The versions are there if this kind of computer
+          # passed, whatever came of the other.
+          for run in $(gh run list --workflow daily.yml --branch main --status completed --limit 50 --json databaseId,event \
+            --jq '[.[] | select(.event == "schedule" or .event == "workflow_dispatch")][:5][].databaseId'); do
+            if gh run download "$run" --name "versions-$ARCH" --dir target/last; then break; fi
+          done
+
+      - name: Make room, and a graphics device if this kernel can make one up
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup
+          sudo modprobe vkms ||
+            { sudo apt-get update -qq && sudo apt-get install -qq "linux-modules-extra-$(uname -r)" && sudo modprobe vkms; } ||
+            echo "No vkms: the desktop won't be tried."
+          ls -l /dev/dri || true
+
+      - run: dev/release/arch-image.sh
+
+      - name: Try it
+        env:
+          ARCH: ${{ inputs.arch }}
+          PUBLISHED: ${{ vars.R2_BUCKET_URL }}
+          ARCH_LIST: ${{ inputs.list }}
+        run: |
+          devices=()
+          if [[ -e /dev/dri ]]; then devices=(--device /dev/dri --volume /run/udev:/run/udev:ro); fi
+          docker run --rm "${devices[@]}" --env PUBLISHED --env ARCH_LIST --volume "$PWD:/source:ro" --volume "$PWD/target/out:/out" \
+            --volume "$PWD/target/packages/$ARCH:/packages:ro" --volume "$PWD/target/last:/last:ro" \
+            arch-today bash /source/dev/release/try-system.sh
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: versions-${{ inputs.arch }}
+          path: target/out/versions
+          retention-days: 30
+
+      - name: What to put up, should people wait
+        if: failure()
+        env:
+          ARCH: ${{ inputs.arch }}
+          LIST: ${{ inputs.list }}
+        run: |
+          suspects=$(paste -sd' ' target/out/suspects 2>/dev/null || true)
+          {
+            echo "### skyarch doesn't work with this Arch ($ARCH), or the test doesn't"
+            echo "Look at the log first."
+            if [[ $LIST ]]; then
+              echo "**Nobody gets this Arch:** computers stay with the list that passed last. If a library has changed, start"
+              echo "*Release* with *the newest, which hasn't passed*: it builds what needs it, tries both, and puts both out at once"
+              echo "(docs/arch-copy.md). Who has plain Arch can be told to wait: Actions, *What is published*, *Put up the sign to wait*,"
+              echo "with computers \`$ARCH\` and of these packages, which are new since the last good day, the one that breaks it:"
+            else
+              echo "If people should wait: Actions, *What is published*, *Put up the sign to wait*, with"
+              echo "computers \`$ARCH\` and of these packages, which are new since the last good day, the one that breaks it:"
+            fi
+            echo '```'
+            echo "${suspects:-none is known: there was no good day yet, or nothing is new}"
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+          if [[ $suspects ]]; then
+            cargo run --quiet --release --locked -p skyarch-release -- wait show "$suspects" "$ARCH" 2 \
+              "skyarch doesn't work with it yet. A corrected version is on its way." | tee target/out/wait.json
+          fi
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: wait-${{ inputs.arch }}
+          path: target/out/wait.json
+          if-no-files-found: ignore
+          retention-days: 7

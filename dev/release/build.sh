@@ -7,6 +7,7 @@
 #   RECIPES      which of packaging/arch, in the order they are built
 #   PUBLISHED    the address of skyarch's own packages (without the kind of computer). What is published there, signed by
 #                us, isn't built again if that would make the same: see is_current. Empty: everything is built
+#   ARCH_LIST    the list of the copy of Arch to build for (container.sh); empty: Arch's mirrors
 #   SKYARCH_REPOSITORY   where the source can be had by everybody, for the package to say; empty: it says nothing
 set -euo pipefail
 
@@ -123,7 +124,7 @@ build() {
     needs | xargs -r sudo pacman -S --noconfirm --needed --asdeps mesa pipewire-jack
     # llama.cpp goes with the very ggml it was built with.
     if is_current && ! [[ $recipe == llama-cpp && $ggml_is_new ]]; then
-      echo "What is published is of this recipe and fits today's Arch: it stays."
+      echo "What is published is of this recipe and fits this Arch: it stays."
       # llama.cpp is built with it, or looked at beside it.
       [[ $recipe != ggml ]] || sudo pacman -S --noconfirm skyarch/ggml
       continue

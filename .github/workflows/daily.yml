@@ -1,8 +1,9 @@
 name: Daily
 
 # Tries skyarch as it is published with today's Arch: docs/release.md, Every day. A failure changes nothing for anybody:
-# it is a failed run, of which GitHub sends a mail, with what to put up as the sign to wait. A person looks at it and
-# puts it up (published.yml), so that a test that fails by itself never makes anybody wait.
+# it is a failed run, of which GitHub sends a mail. Where there is a copy of Arch (docs/arch-copy.md), computers stay with
+# the list that passed last. Else a person looks at it and puts up the sign to wait (published.yml), so that a test that
+# fails by itself never makes anybody wait.
 on:
   schedule:
     - cron: "17 4 * * *" # not on the hour, when GitHub is busiest
@@ -31,94 +32,59 @@ jobs:
       commit: ${{ github.sha }}
       computers: ${{ inputs.computers }}
 
-  try:
-    name: Try it on ${{ matrix.arch }}
-    needs: packages
-    # Also where nothing was to be built.
-    if: ${{ !cancelled() && needs.packages.result != 'failure' }}
+  # For which of them there is a copy of Arch (docs/arch-copy.md): the variable ARCH_COPY names them, as "x86_64 aarch64".
+  which:
+    name: Which Arch
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      copied: ${{ steps.which.outputs.copied }}
+      others: ${{ steps.which.outputs.others }}
+    steps:
+      - id: which
+        env:
+          # By the clock there are no inputs.
+          COMPUTERS: ${{ inputs.computers || '["aarch64", "x86_64"]' }}
+          # Packages that were just built are tried with what the mirrors have, and nothing comes of it.
+          COPIED: ${{ !inputs.build && vars.ARCH_COPY || '' }}
+        run: |
+          jq -rn --argjson all "$COMPUTERS" --arg copied "$COPIED" '
+            ($copied | split(" ")) as $copied
+            | "copied=\($all | map(select(IN($copied[]))) | tojson)",
+              "others=\($all | map(select(IN($copied[]) | not)) | tojson)"' | tee -a "$GITHUB_OUTPUT"
+
+  # Today's Arch is brought into the copy, tried, and only then given to computers. Each kind by itself, as one may pass
+  # and the other not.
+  tested:
+    name: Arch for ${{ matrix.arch }}
+    needs: which
+    if: needs.which.outputs.copied != '[]'
     strategy:
       fail-fast: false
       matrix:
-        # By the clock there are no inputs.
-        arch: ${{ fromJSON(inputs.computers || '["aarch64", "x86_64"]') }}
-    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
-    timeout-minutes: 45
+        arch: ${{ fromJSON(needs.which.outputs.copied) }}
     permissions:
       contents: read
       actions: read # for the versions of the last good day
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+    uses: ./.github/workflows/tested.yml
+    with:
+      arch: ${{ matrix.arch }}
+    secrets: inherit
 
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: inputs.build
-        with:
-          name: packages-${{ matrix.arch }}
-          path: target/packages
-
-      - name: The versions of the last good day
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ARCH: ${{ matrix.arch }}
-        run: |
-          mkdir -p target/last target/out "target/packages/$ARCH"
-          # Not a pull request's, which can bring a daily.yml of its own.
-          for run in $(gh run list --workflow daily.yml --branch main --status success --limit 50 --json databaseId,event \
-            --jq '[.[] | select(.event == "schedule" or .event == "workflow_dispatch")][:5][].databaseId'); do
-            if gh run download "$run" --name "versions-$ARCH" --dir target/last; then break; fi
-          done
-
-      - name: Make room, and a graphics device if this kernel can make one up
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup
-          sudo modprobe vkms ||
-            { sudo apt-get update -qq && sudo apt-get install -qq "linux-modules-extra-$(uname -r)" && sudo modprobe vkms; } ||
-            echo "No vkms: the desktop won't be tried."
-          ls -l /dev/dri || true
-
-      - run: dev/release/arch-image.sh
-
-      - name: Try it
-        env:
-          ARCH: ${{ matrix.arch }}
-          PUBLISHED: ${{ vars.R2_BUCKET_URL }}
-        run: |
-          devices=()
-          if [[ -e /dev/dri ]]; then devices=(--device /dev/dri --volume /run/udev:/run/udev:ro); fi
-          docker run --rm "${devices[@]}" --env PUBLISHED --volume "$PWD:/source:ro" --volume "$PWD/target/out:/out" \
-            --volume "$PWD/target/packages/$ARCH:/packages:ro" --volume "$PWD/target/last:/last:ro" \
-            arch-today bash /source/dev/release/try-system.sh
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: versions-${{ matrix.arch }}
-          path: target/out/versions
-          retention-days: 30
-
-      - name: What to put up, should people wait
-        if: failure()
-        env:
-          ARCH: ${{ matrix.arch }}
-        run: |
-          suspects=$(paste -sd' ' target/out/suspects 2>/dev/null || true)
-          {
-            echo "### skyarch doesn't work with today's Arch ($ARCH), or the test doesn't"
-            echo "Look at the log first. If people should wait: Actions, *What is published*, *Put up the sign to wait*, with"
-            echo "computers \`$ARCH\` and of these packages, which are new since the last good day, the one that breaks it:"
-            echo '```'
-            echo "${suspects:-none is known: there was no good day yet, or nothing is new}"
-            echo '```'
-          } >>"$GITHUB_STEP_SUMMARY"
-          if [[ $suspects ]]; then
-            cargo run --quiet --release --locked -p skyarch-release -- wait show "$suspects" "$ARCH" 2 \
-              "skyarch doesn't work with it yet. A corrected version is on its way." | tee target/out/wait.json
-          fi
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure()
-        with:
-          name: wait-${{ matrix.arch }}
-          path: target/out/wait.json
-          if-no-files-found: ignore
-          retention-days: 7
+  # Without a copy, computers have today's Arch already, whatever comes of this.
+  try:
+    name: Try it on ${{ matrix.arch }}
+    needs: [which, packages]
+    # Also where nothing was to be built.
+    if: ${{ !cancelled() && needs.packages.result != 'failure' && needs.which.result == 'success' && needs.which.outputs.others != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: ${{ fromJSON(needs.which.outputs.others) }}
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/try.yml
+    with:
+      arch: ${{ matrix.arch }}
+      build: ${{ inputs.build || false }}

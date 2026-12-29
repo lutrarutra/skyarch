@@ -665,7 +665,7 @@ class Trial:
         self.more()
         for what, script in {
             "root's password is locked": "[[ $(passwd -S root) == 'root L '* ]]",
-            "nothing of the medium is left": "for of in /etc/pacman.d/skyarch-medium.conf /usr/share/skyarch-medium "
+            "nothing of the medium is left": "for of in /etc/pacman.d/skyarch*-medium.conf /usr/share/skyarch-medium "
             "/etc/greetd/live.toml /home/live; do if [[ -e $of ]]; then echo $of; exit 1; fi; done; "
             "! id live 2>/dev/null && ! pacman -Q skyarch-installer 2>/dev/null",
             "its name is skyarch": "readlink /etc/os-release; cat /etc/os-release; grep -qx ID=skyarch /etc/os-release",

@@ -15,6 +15,7 @@
 #   WORK         a folder for the build, on a disk with 15 GB free (/work)
 #   OUT          gets skyarch-mac-VERSION.zip and .json (sizes and sum, for the installer's list) (/out)
 #   PUBLISHED    the address of skyarch's own packages (without the kind of computer)
+#   ARCH_LIST    the list of the copy of Arch to take the system from (container.sh); empty: the mirrors
 #   BUILD        a number for an image that is built again from the same skyarch, else empty
 #
 # How the parts fit together was read in asahi-alarm's builder (https://github.com/asahi-alarm/asahi-alarm-builder).
@@ -128,14 +129,21 @@ CONF
   printf 'KEYMAP=us\nXKBLAYOUT=us\n' >"$root/etc/vconsole.conf"
 
   local repository mirror
+  # shellcheck source=dev/release/container.sh
+  source "$SOURCE/dev/release/container.sh"
   {
     printf '[options]\nArchitecture = aarch64\nSigLevel = Required DatabaseOptional\nParallelDownloads = 5\nDisableSandbox\n'
-    printf '[skyarch]\nSigLevel = Required\nServer = %s/$arch\n' "$PUBLISHED"
-    printf '[asahi-alarm]\nServer = %s\n' "$ASAHI_PACKAGES"
-    for repository in core extra alarm aur; do
-      echo "[$repository]"
-      for mirror in mirror de.mirror fl.us.mirror; do printf 'Server = http://%s.archlinuxarm.org/$arch/$repo\n' "$mirror"; done
-    done
+    if [[ ${ARCH_LIST:-} ]]; then
+      # skyarch's, Asahi's and Arch Linux ARM's in one.
+      the_copy
+    else
+      printf '[skyarch]\nSigLevel = Required\nServer = %s/$arch\n' "$PUBLISHED"
+      printf '[asahi-alarm]\nServer = %s\n' "$ASAHI_PACKAGES"
+      for repository in core extra alarm aur; do
+        echo "[$repository]"
+        for mirror in mirror de.mirror fl.us.mirror; do printf 'Server = http://%s.archlinuxarm.org/$arch/$repo\n' "$mirror"; done
+      done
+    fi
   } >"$WORK/pacman.conf"
   # With surroundings of its own: update-m1n1, which it starts, takes a SOURCE from them, and has another in mind.
   local pacman=(env -i PATH=/usr/bin LANG=C.UTF-8 HOME=/root pacman --noprogressbar --root "$root" --config "$WORK/pacman.conf" --gpgdir "$WORK/gnupg" --cachedir "$WORK/cache" --noconfirm)

@@ -4,7 +4,8 @@ How skyarch's own packages get to people's computers. The first release, v0.0.1-
 2026-12-26, for Macs and PCs. What was tried is under [What was tried](#what-was-tried). What the Updates page does with it: [updates.md](updates.md).
 
 GitHub Actions builds the packages and signs them. Cloudflare R2 holds them, at an address of ours, as a source for pacman. The
-rest of the system comes to computers straight from Arch (on Macs Arch Linux ARM and Asahi), so security updates never wait for us.
+rest of the system comes to computers straight from Arch (on Macs Arch Linux ARM and Asahi). That is about to change to a copy of Arch, which skyarch was tried
+with before anybody gets it: [arch-copy.md](arch-copy.md). What is said here of "today's Arch" is then the tested list, or the one that is to be tried.
 
 | File | What it does |
 |---|---|
@@ -12,14 +13,15 @@ rest of the system comes to computers straight from Arch (on Macs Arch Linux ARM
 | `.github/workflows/packages.yml` | builds the packages, for a release, or by hand to try them |
 | `.github/workflows/published.yml` | by hand: go back to an earlier list; the sign to wait |
 | `.github/workflows/images.yml` | by hand: publishes what people install skyarch from, for Macs or PCs; goes back to the one before |
-| `.github/workflows/daily.yml` | tries what is published with today's Arch, every day |
+| `.github/workflows/daily.yml`, `try.yml` | tries what is published with today's Arch, every day |
+| `.github/workflows/tested.yml`, `fill.yml` | the copy of Arch: a new list for it, tried and given out; the first fill ([arch-copy.md](arch-copy.md)) |
 | `.github/workflows/mac-image.yml` | by hand: the whole system for a Mac, from what is published ([mac-image.md](mac-image.md)) |
 | `release/` (`skyarch-release`) | signs, uploads, checks, goes back, tidies up |
 | `release/mac/install.sh` | what people start on a Mac. `skyarch-release` fills in the version, sizes and checksums |
 | `dev/release/make-key.sh` | makes the signing key, on your own computer |
 | `dev/release/build.sh`, `try-system.sh`, `try-desktop.sh` | what runs in the containers |
 | `dev/release/entry.sh`, `try-entry.sh` | the entry under *Releases* and its tag; tries that with made-up repositories |
-| `dev/release/try-publish.sh`, `try-images.sh` | tries the whole way with made-up keys, packages and images; two minutes, on any Arch computer |
+| `dev/release/try-publish.sh`, `try-arch-copy.sh`, `try-images.sh` | tries the whole way with made-up keys, packages, a made-up Arch and images; four minutes, on any Arch computer |
 | `packaging/arch/skyarch-keyring` | the package that brings the public key to every computer |
 
 ## Set up once
@@ -81,7 +83,7 @@ the clock in `daily.yml`. Computers that have skyarch already need the keyring o
 
 1. Push to `main`, and wait until CI is green.
 2. *Actions*, *Release*, *Run workflow*. For which computers: Macs at first. The very first time for a kind of computer, tick
-   *The first release for one of them*.
+   *The first release for one of them*. Which Arch matters once there is a copy of it ([arch-copy.md](arch-copy.md), A release).
 3. Wait. A failure on the way leaves everything as it was. If only *Sign and publish* failed, press *Re-run failed jobs* (within
    five days): it goes on from where it was.
 
@@ -161,7 +163,8 @@ Somebody with that key alone can do nothing: they also need the storage, or the 
 1. At Cloudflare, delete the token, and make a new one.
 2. `dev/release/make-key.sh replace FOLDER-ON-THE-STICK`: the old part is revoked. Commit the keyring.
 3. Put the new `for-github.txt` and the new token into GitHub's secrets.
-4. Empty the bucket: all of it was signed by the old part.
+4. Empty the bucket: all of it was signed by the old part. But not `arch/ARCH/`: those packages have their packagers' signatures. There only the lists go
+   (`tested.*`), and `arch/lists` and `arch/candidates`; *Daily* makes the next one.
 5. A release for all computers, with *The first release* ticked.
 6. Say on the website that everybody has to install the keyring by hand, and why. Until then their pacman refuses the new list.
 
@@ -188,7 +191,7 @@ private one ([prices](https://docs.github.com/en/billing/reference/actions-runne
 R2 ([prices](https://developers.cloudflare.com/r2/pricing/)): 10 GB, a million writes and ten million reads a month are free; then $0.0185 per GB and
 month (for older accounts $0.015 until 2027-03-15). Downloads cost nothing. The packages for a Mac are about 100 MB, and
 each release adds about 35, for four weeks after the next. So with weekly releases for both kinds it stays under 1 GB.
-The images come to that: two of each kind, and three while one is uploaded. What is over 10 GB costs some cents a month.
+The copy of Arch is another matter, about $4.90 a month ([arch-copy.md](arch-copy.md)). The images come to that: two of each kind, and three while one is uploaded. What is over 10 GB costs some cents a month.
 
 ## Why it is made this way
 

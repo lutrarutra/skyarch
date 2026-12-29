@@ -1,0 +1,164 @@
+name: A list of Arch
+
+# For one kind of computer: makes a list of Arch and skyarch to be tried, tries it, and makes it the tested list if it
+# passed. If it didn't, nothing changes for anybody. docs/arch-copy.md. The daily look calls it with today's Arch, and a
+# release with the packages it has built.
+on:
+  workflow_call:
+    inputs:
+      arch:
+        description: x86_64 or aarch64
+        type: string
+        required: true
+      list:
+        description: Whose Arch it is; today, for what the mirrors have now; tested; or a candidate's time
+        type: string
+        default: today
+      release:
+        description: Whether this run has built packages of skyarch's to be published with it
+        type: boolean
+        default: false
+      commit:
+        description: The commit to publish; empty for the one the run is of
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  # With secrets, as the next but one. What it fetches from others it only reads.
+  candidate:
+    name: To be tried
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    environment: release
+    # Not while somebody goes back to an earlier list. Never one group for both kinds of computer: of two that wait, GitHub
+    # cancels one.
+    concurrency: published-${{ inputs.arch }}
+    outputs:
+      time: ${{ steps.candidate.outputs.time }}
+    env:
+      ARCH: ${{ inputs.arch }}
+      SKYARCH_WORK: ${{ github.workspace }}/target/work
+      R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+      R2_BUCKET: ${{ vars.R2_BUCKET }}
+      R2_BUCKET_URL: ${{ vars.R2_BUCKET_URL }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.release
+        with:
+          # None, if all of it is published already.
+          pattern: packages-${{ inputs.arch }}
+          path: target/packages
+          merge-multiple: true
+
+      - run: cargo build --release --locked -p skyarch-release
+
+      - name: Whom Arch trusts
+        if: inputs.list == 'today'
+        run: |
+          mkdir -p "$SKYARCH_WORK"
+          dev/release/in-arch.sh keys "$ARCH"
+
+      # It has no signing key.
+      - name: What is new in Arch
+        if: inputs.list == 'today'
+        env:
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: dev/release/in-arch.sh arch fetch "$ARCH" /work/list 150
+
+      - name: The Arch of an earlier list
+        if: inputs.list != 'today'
+        env:
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          LIST: ${{ inputs.list }}
+        run: |
+          mkdir -p "$SKYARCH_WORK"
+          dev/release/in-arch.sh arch base "$ARCH" /work/list "$LIST"
+
+      - name: The list to be tried
+        id: candidate
+        env:
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          SKYARCH_SIGNING_KEY: ${{ secrets.SKYARCH_SIGNING_KEY }}
+          SKYARCH_NEVER: /home/${{ github.repository_owner }} ${{ github.repository_owner }}@ ${{ secrets.SKYARCH_NEVER }}
+          PACKAGES: ${{ inputs.release && 'target/packages' || '' }}
+        run: |
+          mkdir -p target/packages
+          dev/release/in-arch.sh arch candidate "$ARCH" /work/list ${PACKAGES:+"$PACKAGES"} | tee target/said
+          sed -n 's/^candidate=/time=/p' target/said >>"$GITHUB_OUTPUT"
+
+  try:
+    name: Try it
+    needs: candidate
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/try.yml
+    with:
+      arch: ${{ inputs.arch }}
+      list: arch/candidates/${{ inputs.arch }}/${{ needs.candidate.outputs.time }}
+
+  promote:
+    name: Make it the tested one
+    needs: [candidate, try]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: release
+    concurrency: published-${{ inputs.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.release
+        with:
+          pattern: packages-${{ inputs.arch }}
+          path: target/packages
+          merge-multiple: true
+
+      - run: cargo build --release --locked -p skyarch-release
+
+      - name: Arch and skyarch at once
+        env:
+          SKYARCH_WORK: ${{ github.workspace }}/target/work
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ vars.R2_BUCKET }}
+          R2_BUCKET_URL: ${{ vars.R2_BUCKET_URL }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          ARCH: ${{ inputs.arch }}
+          TIME: ${{ needs.candidate.outputs.time }}
+        run: |
+          mkdir -p "$SKYARCH_WORK"
+          dev/release/in-arch.sh arch promote "$ARCH" "$TIME" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # For who has plain Arch, and for computers that don't know of the copy yet.
+      - name: skyarch's packages by themselves
+        if: inputs.release
+        env:
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ vars.R2_BUCKET }}
+          R2_BUCKET_URL: ${{ vars.R2_BUCKET_URL }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          SKYARCH_SIGNING_KEY: ${{ secrets.SKYARCH_SIGNING_KEY }}
+          SKYARCH_NEVER: /home/${{ github.repository_owner }} ${{ github.repository_owner }}@ ${{ secrets.SKYARCH_NEVER }}
+          ARCH: ${{ inputs.arch }}
+        run: |
+          if [[ -d target/packages/$ARCH ]]; then
+            dev/release/in-arch.sh publish target/packages
+          else
+            echo "All of it is published already."
+          fi

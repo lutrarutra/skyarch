@@ -41,6 +41,7 @@ jobs:
       commit: ${{ github.sha }}
       computers: '["x86_64"]'
       published: ${{ vars.R2_BUCKET_URL }}
+      lists: ${{ contains(vars.ARCH_COPY, 'x86_64') && '{"x86_64":"arch/x86_64"}' || '{}' }}
 
   build:
     name: Build
@@ -74,10 +75,12 @@ jobs:
       - name: Build
         env:
           PUBLISHED: ${{ vars.R2_BUCKET_URL }}
+          # The tested Arch, where there is a copy (docs/arch-copy.md).
+          ARCH_LIST: ${{ contains(vars.ARCH_COPY, 'x86_64') && 'arch/x86_64' || '' }}
           NUMBER: ${{ inputs.number }}
         run: |
           # mkarchiso mounts what it makes, so the container has to be allowed to.
-          docker run --rm --privileged --env PUBLISHED --env NUMBER --volume "$PWD:/source:ro" \
+          docker run --rm --privileged --env PUBLISHED --env ARCH_LIST --env NUMBER --volume "$PWD:/source:ro" \
             --volume "$PWD/target/packages/x86_64:/packages:ro" --volume "$PWD/target/iso:/out" \
             arch-today bash /source/dev/iso/build.sh
           cat target/iso/*.sha256 >>"$GITHUB_STEP_SUMMARY"

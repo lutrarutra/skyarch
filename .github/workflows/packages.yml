@@ -17,6 +17,10 @@ on:
         description: The address of what is published, to take from it what needn't be built again
         type: string
         default: ""
+      lists:
+        description: Which list of the copy of Arch to build for, in JSON, as {"x86_64":"arch/x86_64"}; Arch's mirrors for who isn't named
+        type: string
+        default: "{}"
   workflow_dispatch:
     inputs:
       commit:
@@ -57,6 +61,8 @@ jobs:
         env:
           ARCH: ${{ matrix.arch }}
           PUBLISHED: ${{ inputs.published }}
+          # By hand there is none.
+          ARCH_LIST: ${{ fromJSON(inputs.lists || '{}')[matrix.arch] }}
           # Where everybody can get the source, for `skyarch own`: this repository, if nothing else is said.
           SKYARCH_REPOSITORY: ${{ vars.SKYARCH_REPOSITORY || format('{0}/{1}.git', github.server_url, github.repository) }}
         run: |
@@ -66,7 +72,7 @@ jobs:
           # There is none before the key is made.
           if [[ -e packaging/arch/skyarch-keyring/skyarch.gpg ]]; then recipes+=" skyarch-keyring"; fi
           mkdir -p "$RUNNER_TEMP/out/$ARCH"
-          docker run --rm --env RECIPES="$recipes" --env PUBLISHED --env SKYARCH_REPOSITORY \
+          docker run --rm --env RECIPES="$recipes" --env PUBLISHED --env ARCH_LIST --env SKYARCH_REPOSITORY \
             --volume "$PWD:/source:ro" --volume "$RUNNER_TEMP/out/$ARCH:/out" \
             arch-today bash /source/dev/release/build.sh
           cd "$RUNNER_TEMP/out"

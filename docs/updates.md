@@ -7,7 +7,7 @@ What the Updates page in Settings does, and what is needed outside this reposito
 
 | What | From | Now |
 |---|---|---|
-| The system | Arch's mirrors; on Macs Arch Linux ARM and Asahi's packages | works, through `skyarch-pkgd` |
+| The system | Arch's mirrors; on Macs Arch Linux ARM and Asahi's packages. Later a copy that skyarch was tried with ([arch-copy.md](arch-copy.md)) | works, through `skyarch-pkgd` |
 | skyarch's own packages | a signed source of ours (Cloudflare R2) | works, at `r2.skyarch.ai` ([release.md](release.md)), where `/etc/pacman.conf` names it (below, 7) |
 | Apps | Flathub, for the user | works, through `skyarch-flatpak` |
 | The sign to wait | a small file of ours on the web | asked at `r2.skyarch.ai/wait.json`; there is a file only while people should wait |
@@ -44,6 +44,9 @@ no request. It must be an `https` address of our own: `wait.json`, beside the pa
 A file that is missing, too large (over 64 KiB) or can't be read holds nothing. The person can always press "Update anyway". So
 whoever gets hold of the file could at worst have people wait some days; that is why https is enough and it isn't signed. It is
 fetched with each look, without anything about the person or the computer.
+
+With the copy of Arch ([arch-copy.md](arch-copy.md)) what breaks doesn't get to computers in the first place. The sign is then for who has plain Arch, and for what is only found
+out later.
 
 ## skyarch's own package source
 

@@ -6,6 +6,7 @@
 #   /packages    packages of skyarch's just built (packages.yml), to take before the published ones, if there are any
 #   /out         gets skyarch-pc-VERSION.iso and its sum
 #   PUBLISHED    the address of skyarch's own packages (without the kind of computer)
+#   ARCH_LIST    the list of the copy of Arch to take the system from (dev/release/container.sh); empty: Arch's mirrors
 #   NUMBER       which medium this is of the same packages, such as 2; empty for the first
 #
 # Only skyarch-installer is built here, as nobody but the medium needs it. The others are taken as they were published,
@@ -74,6 +75,16 @@ runuser -u build -- env HOME=/home/build SKYARCH_ISO_DIR=/work/iso CARGO_TARGET_
 rm -rf /work/target /work/iso/build
 # As in container.sh, and only while the medium is made: this file isn't on it.
 sed -i '/^\[options\]/a DisableSandbox' /work/iso/profile/pacman.conf
+if [[ ${ARCH_LIST:-} ]]; then
+  # In place of Arch's mirrors, below the packages just built.
+  sed -i '/^\[core\]/,$d' /work/iso/profile/pacman.conf
+  the_copy >>/work/iso/profile/pacman.conf
+  if ! compgen -G '/packages/*.pkg.tar.zst' >/dev/null; then
+    # The medium's packages are the published ones, so installs take those of the tested list, which fit the Arch in it also
+    # when this medium is old. pacman reads the files by their names, and this one comes after skyarch.conf.
+    (cd /work/iso/profile/airootfs/etc/pacman.d && mv skyarch-medium.conf skyarchz-medium.conf)
+  fi
+fi
 
 say "The medium"
 df -h /work /out

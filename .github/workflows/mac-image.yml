@@ -46,9 +46,11 @@ jobs:
         env:
           BUILD: ${{ inputs.build }}
           PUBLISHED: ${{ vars.R2_BUCKET_URL }}
+          # The tested Arch, where there is a copy (docs/arch-copy.md).
+          ARCH_LIST: ${{ contains(vars.ARCH_COPY, 'aarch64') && 'arch/aarch64' || '' }}
         run: |
           mkdir -p target/mac/work target/mac/out
-          docker run --rm --privileged --env BUILD --env PUBLISHED --volume "$PWD:/source:ro" \
+          docker run --rm --privileged --env BUILD --env PUBLISHED --env ARCH_LIST --volume "$PWD:/source:ro" \
             --volume "$PWD/target/mac/work:/work" --volume "$PWD/target/mac/out:/out" arch-today \
             bash -c '/source/dev/release/mac-image.sh && /source/dev/release/check-mac-image.sh /out/skyarch-mac-*.zip'
           {

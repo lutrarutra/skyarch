@@ -91,7 +91,8 @@ the skyarch desktop as the user `live`; the installer is a window there.
 - **The start:** the start-up picture. *Start in text* in the boot menu is the same without it.
 - **The packages:** `skyarch-desktop` with everything it needs, `skyarch-plymouth`, `skyarch-installer`, firmware. skyarch's own
   packages are also carried as a pacman repository (`/usr/share/skyarch-medium/repo`), from which installs
-  take them. Everything else comes from Arch's mirrors, so installing needs a network.
+  take them. Everything else comes from Arch's mirrors, so installing needs a network. With the
+  [copy of Arch](arch-copy.md) all comes from there, skyarch's packages too, as those of an old medium may not fit it.
 - **`/etc/pacman.conf`** is copied to the new system by `archinstall`. It includes `/etc/pacman.d/skyarch*.conf`:
   on the medium that is the carried repository, on an installed system only `skyarch-config`'s
   file. So nothing of the medium stays behind, and a public repository later needs no change on installed

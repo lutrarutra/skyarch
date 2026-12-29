@@ -10,6 +10,12 @@ on:
         description: For which computers
         type: choice
         options: [Macs, Macs and PCs, PCs]
+      arch:
+        description: Which Arch to build for and to give out with it (docs/arch-copy.md)
+        type: choice
+        options:
+          - the tested one, which computers have
+          - the newest, which hasn't passed
       new_list:
         description: The first release for one of them, so there is no list yet
         type: boolean
@@ -31,6 +37,9 @@ jobs:
     outputs:
       commit: ${{ steps.commit.outputs.commit }}
       computers: ${{ steps.commit.outputs.computers }}
+      lists: ${{ steps.arch.outputs.lists }}
+      copied: ${{ steps.arch.outputs.copied }}
+      others: ${{ steps.arch.outputs.others }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -68,6 +77,39 @@ jobs:
           printf 'commit=%s\ncomputers=%s\n' "$commit" "$computers" >>"$GITHUB_OUTPUT"
           git log -1 --format='%h %s' >>"$GITHUB_STEP_SUMMARY"
 
+      # Where there is a copy of Arch, packages are built for one of its lists, tried with it, and given out together with it.
+      - name: Which Arch
+        id: arch
+        env:
+          COMPUTERS: ${{ steps.commit.outputs.computers }}
+          COPIED: ${{ vars.ARCH_COPY }}
+          WHICH: ${{ inputs.arch }}
+          ADDRESS: ${{ vars.R2_BUCKET_URL }}
+        run: |
+          stop() { echo "::error::$1"; exit 1; }
+          lists='{}' copied='[]' others='[]'
+          for arch in $(jq -r '.[]' <<<"$COMPUTERS"); do
+            if [[ " $COPIED " != *" $arch "* ]]; then
+              ! grep -q "^Server = .*/arch/" config/pacman/skyarch.conf ||
+                stop "config/pacman/skyarch.conf names the copy of Arch, and there is none for $arch (the variable ARCH_COPY)"
+              others=$(jq -c --arg arch "$arch" '. + [$arch]' <<<"$others")
+              continue
+            fi
+            list=arch/$arch base=tested
+            if [[ $WHICH != "the newest"* ]]; then
+              curl -fsS --retry 4 --head --output /dev/null "${ADDRESS%/}/arch/$arch/tested.db" ||
+                stop "there is no tested list for $arch yet: Daily makes the first, or this with the newest"
+            else
+              base=$(curl -fsS --retry 4 "${ADDRESS%/}/arch/candidates/$arch/newest")
+              [[ $base =~ ^[0-9]{8}T[0-9]{6}Z$ ]] || stop "the newest candidate for $arch has no name"
+              list=arch/candidates/$arch/$base
+            fi
+            echo "$arch: built for the Arch of $list" | tee -a "$GITHUB_STEP_SUMMARY"
+            lists=$(jq -c --arg arch "$arch" --arg list "$list" '.[$arch] = $list' <<<"$lists")
+            copied=$(jq -c --arg arch "$arch" --arg base "$base" '. + [{arch: $arch, base: $base}]' <<<"$copied")
+          done
+          printf 'lists=%s\ncopied=%s\nothers=%s\n' "$lists" "$copied" "$others" >>"$GITHUB_OUTPUT"
+
       # Before an hour of building: the whole way with made-up keys and packages.
       - name: Try the publishing
         run: |
@@ -87,17 +129,43 @@ jobs:
       commit: ${{ needs.check.outputs.commit }}
       computers: ${{ needs.check.outputs.computers }}
       published: ${{ vars.R2_BUCKET_URL }}
+      lists: ${{ needs.check.outputs.lists }}
 
-  # The only job with secrets. It runs what is in this repository, GitHub's own actions and an image of Arch, the last
+  # Signed, tried with the Arch it was built for, and given out with it in one step. It has secrets, as the next.
+  tested:
+    name: With Arch for ${{ matrix.arch }}
+    needs: [check, packages]
+    if: needs.check.outputs.copied != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.check.outputs.copied) }}
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/tested.yml
+    with:
+      arch: ${{ matrix.arch }}
+      list: ${{ matrix.base }}
+      release: true
+      commit: ${{ needs.check.outputs.commit }}
+    secrets: inherit
+
+  # Where there is no copy of Arch. It runs what is in this repository, GitHub's own actions and an image of Arch, the last
   # two named by their sums. Of the packages it reads what they say, and runs nothing.
   publish:
     name: Sign and publish
     needs: [check, packages]
+    if: needs.check.outputs.others != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: ${{ fromJSON(needs.check.outputs.others) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     environment: release
     # Also not while somebody goes back to an earlier list.
-    concurrency: published
+    concurrency: published-${{ matrix.arch }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -106,7 +174,7 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: packages-*
+          pattern: packages-${{ matrix.arch }}
           path: target/packages
           merge-multiple: true
 
@@ -130,7 +198,9 @@ jobs:
   # by now, and a failure here changes nothing of that. "Re-run failed jobs" does this again and nothing else.
   entry:
     name: Entry under Releases
-    needs: [check, publish]
+    needs: [check, tested, publish]
+    # One of the two may have had nothing to do.
+    if: ${{ !cancelled() && !failure() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     # Two at once could both make it.

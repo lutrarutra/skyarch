@@ -7,6 +7,7 @@
 #   /last        what `pacman -Q` said on the last day that all was well (versions), if there is one
 #   /out         gets `versions` of today, and if something is wrong `suspects`: what is new since then
 #   PUBLISHED    the address of skyarch's own packages (without the kind of computer)
+#   ARCH_LIST    the list of the copy of Arch to try, which has skyarch's packages too; empty: Arch's mirrors (container.sh)
 set -euo pipefail
 
 source=/source
@@ -51,8 +52,10 @@ if compgen -G '/packages/*.pkg.tar.zst' >/dev/null; then
   mkdir /fresh
   cp /packages/*.pkg.tar.zst /fresh/
   repo-add --quiet /fresh/fresh.db.tar.zst /fresh/*.pkg.tar.zst
-  sed -i '0,/^\[core\]/s||[fresh]\nSigLevel = Optional TrustAll\nServer = file:///fresh\n\n[core]|' /etc/pacman.conf
+  sed -i '0,/^\[\(core\|tested\)\]/s||[fresh]\nSigLevel = Optional TrustAll\nServer = file:///fresh\n\n&|' /etc/pacman.conf
   pacman -Sy
+elif [[ ${ARCH_LIST:-} ]]; then
+  echo "skyarch's packages are those of $ARCH_LIST"
 elif ! use_published "$PUBLISHED" "$source/packaging/arch/skyarch-keyring"; then
   echo "Nothing is published for $arch, and nothing was built: there is nothing to try." >&2
   exit 1
@@ -61,6 +64,10 @@ fi
 say "Installing skyarch"
 # A library with a new major version shows here: pacman doesn't install what was built for the old one.
 try "skyarch can be installed" pacman -S --noconfirm "${wanted[@]}" dbus seatd
+if [[ ${ARCH_LIST:-} && $arch == aarch64 ]]; then
+  # A Mac's kernel, start and sound do nothing here. Only whether all that they need is there, in one list.
+  try "what a Mac needs besides fits together" pacman -Sp --print-format '%n %v' skyarch-hw-asahi linux-asahi asahi-scripts
+fi
 end
 pacman -Q >/out/versions
 

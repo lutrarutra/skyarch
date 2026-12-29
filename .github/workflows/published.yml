@@ -10,6 +10,10 @@ on:
         options:
           - Show the earlier lists
           - Go back to an earlier list
+          - Show the earlier lists of tested Arch
+          - Go back to an earlier list of tested Arch
+          - Hold the tested Arch as it is
+          - Let the tested Arch go on
           - Show the sign to wait
           - Put up the sign to wait
           - Take the sign down
@@ -22,7 +26,7 @@ on:
       packages:
         description: To wait with, such as mesa=1:27.1-1; several with spaces between
       why:
-        description: Why to wait, a sentence for everybody in plain words
+        description: Why to wait, a sentence for everybody in plain words; or why to hold
       days:
         description: For how many days, 1 to 7
         default: "2"
@@ -30,7 +34,7 @@ on:
 permissions:
   contents: read
 
-concurrency: published
+concurrency: published-${{ inputs.computers }}
 
 jobs:
   change:
@@ -62,6 +66,10 @@ jobs:
           case $TASK in
             "Show the earlier lists") dev/release/in-arch.sh lists "$ARCH" ;;
             "Go back to an earlier list") dev/release/in-arch.sh back "$ARCH" "$LIST" ;;
+            "Show the earlier lists of tested Arch") dev/release/in-arch.sh arch lists "$ARCH" ;;
+            "Go back to an earlier list of tested Arch") dev/release/in-arch.sh arch back "$ARCH" "$LIST" ;;
+            "Hold the tested Arch as it is") dev/release/in-arch.sh arch hold "$ARCH" "$WHY" ;;
+            "Let the tested Arch go on") dev/release/in-arch.sh arch go-on "$ARCH" ;;
             "Show the sign to wait") dev/release/in-arch.sh wait show "$PACKAGES" "$ARCH" "$DAYS" "$WHY" ;;
             "Put up the sign to wait") dev/release/in-arch.sh wait put "$PACKAGES" "$ARCH" "$DAYS" "$WHY" ;;
             "Take the sign down") dev/release/in-arch.sh wait end ;;
