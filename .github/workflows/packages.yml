@@ -76,14 +76,15 @@ jobs:
             --volume "$PWD:/source:ro" --volume "$RUNNER_TEMP/out/$ARCH:/out" \
             arch-today bash /source/dev/release/build.sh
           cd "$RUNNER_TEMP/out"
+          # There also if all of it is published already: then the artifact is missing only once its days are over.
+          touch "built-$ARCH"
           find . -name '*.pkg.tar.zst' -exec sha256sum {} + | tee -a "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: packages-${{ matrix.arch }}
           path: ${{ runner.temp }}/out
-          # None, if all of it is published already.
-          if-no-files-found: warn
+          if-no-files-found: error
           compression-level: 0
           # Long enough to try the publishing again.
           retention-days: 5

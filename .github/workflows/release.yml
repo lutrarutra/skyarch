@@ -174,9 +174,8 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: packages-${{ matrix.arch }}
+          name: packages-${{ matrix.arch }}
           path: target/packages
-          merge-multiple: true
 
       - run: cargo build --release --locked -p skyarch-release
 
@@ -192,15 +191,23 @@ jobs:
           # the secret says besides, with spaces between: it needn't be there.
           SKYARCH_NEVER: /home/${{ github.repository_owner }} ${{ github.repository_owner }}@ ${{ secrets.SKYARCH_NEVER }}
           NEW_LIST: ${{ inputs.new_list && '--new-list' || '' }}
-        run: dev/release/in-arch.sh publish target/packages ${NEW_LIST:+"$NEW_LIST"}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          if [[ -d target/packages/$ARCH ]]; then
+            dev/release/in-arch.sh publish target/packages ${NEW_LIST:+"$NEW_LIST"}
+          else
+            echo "All of it is published already."
+          fi
 
   # Only GitHub's own: a tag and an entry, by which everybody finds the source of what is published. The packages are out
   # by now, and a failure here changes nothing of that. "Re-run failed jobs" does this again and nothing else.
   entry:
     name: Entry under Releases
     needs: [check, tested, publish]
-    # One of the two may have had nothing to do.
-    if: ${{ !cancelled() && !failure() }}
+    # One of the two may have had nothing to do. One that was cancelled, or whose time was up, is no failure to GitHub.
+    if: >-
+      ${{ !cancelled() && !failure() && !contains(needs.*.result, 'cancelled') &&
+      (needs.tested.result == 'success' || needs.publish.result == 'success') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     # Two at once could both make it.

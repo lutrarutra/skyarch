@@ -21,6 +21,11 @@ on:
 permissions:
   contents: read
 
+# With `pipefail`, which GitHub leaves out if no shell is named: else a program that fails before a `| tee` passes.
+defaults:
+  run:
+    shell: bash
+
 concurrency: daily
 
 jobs:
@@ -45,8 +50,8 @@ jobs:
         env:
           # By the clock there are no inputs.
           COMPUTERS: ${{ inputs.computers || '["aarch64", "x86_64"]' }}
-          # Packages that were just built are tried with what the mirrors have, and nothing comes of it.
-          COPIED: ${{ !inputs.build && vars.ARCH_COPY || '' }}
+          # Packages that were just built are tried with what the mirrors have, and nothing comes of it. So is another branch.
+          COPIED: ${{ github.ref == 'refs/heads/main' && !inputs.build && vars.ARCH_COPY || '' }}
         run: |
           jq -rn --argjson all "$COMPUTERS" --arg copied "$COPIED" '
             ($copied | split(" ")) as $copied

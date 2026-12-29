@@ -247,3 +247,27 @@ impl Drop for Temporary {
         let _ = fs::remove_dir_all(&self.0);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// GitHub's own shell takes a line for good if its last program is, such as `skyarch-release … | tee`. With a shell that
+    /// is named, `pipefail` is on.
+    #[test]
+    fn workflows_see_a_failure_before_a_pipe() {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../.github/workflows");
+        let mut piped = 0;
+        for file in fs::read_dir(folder).unwrap() {
+            let file = file.unwrap().path();
+            let workflow = fs::read_to_string(&file).unwrap();
+            let is_piped = |line: &str| line.contains("in-arch.sh") && line.contains(" | ");
+            if workflow.lines().any(is_piped) {
+                piped += 1;
+                let named = "\ndefaults:\n  run:\n    shell: bash\n";
+                assert!(workflow.contains(named), "{}", file.display());
+            }
+        }
+        assert!(piped > 0);
+    }
+}
