@@ -25,6 +25,8 @@ SECRET = 'a "secret"\\with/odd+signs'
 ROOT = os.path.realpath(sys.argv[1])
 LOCK = threading.Lock()
 PARTS = {}
+# The sums that files were put there with, by their names.
+SUMS = {}
 
 
 def mac(key, text):
@@ -88,6 +90,8 @@ class Asked(BaseHTTPRequestHandler):
         query = dict(urllib.parse.parse_qsl(address.query, keep_blank_values=True))
         if "uploads" in query or "uploadId" in query:
             return self.in_parts(file, query, body)
+        if self.command == "HEAD":
+            return self.give(file, SUMS.get(file))
         if self.command == "GET":
             return self.give(file) if key else self.list(urllib.parse.parse_qs(address.query, keep_blank_values=True))
         if self.command == "DELETE":
@@ -103,6 +107,7 @@ class Asked(BaseHTTPRequestHandler):
             os.makedirs(os.path.dirname(file), exist_ok=True)
             with open(file, "wb") as to:
                 to.write(body)
+            SUMS[file] = self.headers.get("x-amz-meta-sha256")
         self.answer(200)
 
     do_GET = do_HEAD = do_PUT = do_POST = do_DELETE = handle_any
@@ -112,6 +117,7 @@ class Asked(BaseHTTPRequestHandler):
         if "uploads" in query:
             upload = f"{len(PARTS)}/+="
             PARTS[upload] = {}
+            SUMS[file] = self.headers.get("x-amz-meta-sha256")
             return self.answer(200, f"<InitiateMultipartUploadResult><UploadId>{upload}</UploadId></InitiateMultipartUploadResult>".encode())
         parts = PARTS.get(query["uploadId"])
         if parts is None:
@@ -149,14 +155,16 @@ class Asked(BaseHTTPRequestHandler):
             print(max(left - 1, 0), file=count)
         return left == 0
 
-    def give(self, file):
+    def give(self, file, said_sum=None):
         if not os.path.isfile(file):
-            return self.answer(404, b"no such file")
+            return self.answer(404, b"" if self.command == "HEAD" else b"no such file")
         with open(file, "rb") as content:
             body = content.read()
         if self.command == "HEAD":
             self.send_response(200)
             self.send_header("Content-Length", str(len(body)))
+            if said_sum:
+                self.send_header("x-amz-meta-sha256", said_sum)
             return self.end_headers()
         part = re.fullmatch(r"bytes=(\d+)-(\d*)", self.headers.get("Range", ""))
         if part:

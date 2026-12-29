@@ -122,6 +122,37 @@ impl Keyring {
     }
 }
 
+/// Whom Arch trusts, as pacman's own folder of keys has it (dev/release/upstream-keys.sh makes one).
+#[derive(Debug)]
+pub struct Upstream(PathBuf);
+
+impl Upstream {
+    pub fn open() -> Result<Self> {
+        let folder = PathBuf::from(setting("SKYARCH_UPSTREAM_KEYS")?);
+        if folder.join("trustdb.gpg").is_file() {
+            Ok(Self(folder))
+        } else {
+            Err(format!(
+                "{} has no keys: dev/release/upstream-keys.sh makes them",
+                folder.display()
+            ))
+        }
+    }
+
+    /// Whether pacman would take this signature for `file`.
+    pub fn check(&self, file: &Path, signature: &Path) -> Result<bool> {
+        let mut gpg = tool("gpg");
+        gpg.args(["--batch", "--no-tty", "--no-auto-check-trustdb"])
+            .args(["--no-auto-key-retrieve", "--homedir"])
+            .arg(&self.0)
+            .args(["--status-fd", "1", "--verify"])
+            .arg(signature)
+            .arg(file);
+        let said = output_with(&mut gpg, b"")?;
+        Ok(trusted(&String::from_utf8_lossy(&said.stdout)))
+    }
+}
+
 impl Signer {
     /// The key from the environment.
     pub fn open() -> Result<Self> {
@@ -170,6 +201,24 @@ fn good(status: &str, main: &str) -> bool {
     let one = status.matches("[GNUPG:] NEWSIG").count() == 1;
     let fine = said("GOODSIG").is_some() || said("EXPKEYSIG").is_some();
     ours && one && fine && said("BADSIG").is_none() && said("REVKEYSIG").is_none()
+}
+
+/// Whether gpg found one signature, and that good and of somebody who is trusted. As for pacman, a key that has ended since
+/// then does no harm, and one that was revoked does.
+fn trusted(status: &str) -> bool {
+    let said = |what: &str| {
+        let mut lines = status
+            .lines()
+            .filter_map(|line| line.strip_prefix("[GNUPG:] "));
+        lines.any(|line| line.split(' ').next() == Some(what))
+    };
+    status.matches("[GNUPG:] NEWSIG").count() == 1
+        && (said("GOODSIG") || said("EXPKEYSIG"))
+        && said("VALIDSIG")
+        && (said("TRUST_FULLY") || said("TRUST_ULTIMATE"))
+        && !said("BADSIG")
+        && !said("ERRSIG")
+        && !said("REVKEYSIG")
 }
 
 /// The records of keys in gpg's list, each with its fingerprint.
@@ -233,6 +282,24 @@ mod tests {
         assert!(!good("", ""));
         // A second one beside it isn't looked at, so it isn't taken.
         assert!(!good(&status("GOODSIG", "AB").repeat(2), "AB"));
+    }
+
+    #[test]
+    fn arch_is_trusted_as_pacman_does_it() {
+        let status = |first: &str, trust: &str| {
+            format!(
+                "[GNUPG:] NEWSIG\n[GNUPG:] {first} 12 Somebody\n[GNUPG:] VALIDSIG 34 2026-12-25\n[GNUPG:] {trust} 0 pgp\n"
+            )
+        };
+        assert!(trusted(&status("GOODSIG", "TRUST_FULLY")));
+        assert!(trusted(&status("EXPKEYSIG", "TRUST_FULLY")));
+        // Of a key that nobody vouches for, or of too few.
+        assert!(!trusted(&status("GOODSIG", "TRUST_UNDEFINED")));
+        assert!(!trusted(&status("GOODSIG", "TRUST_MARGINAL")));
+        assert!(!trusted(&status("REVKEYSIG", "TRUST_FULLY")));
+        assert!(!trusted(&status("BADSIG", "TRUST_FULLY")));
+        assert!(!trusted(&status("GOODSIG", "TRUST_FULLY").repeat(2)));
+        assert!(!trusted(""));
     }
 
     #[test]

@@ -23,6 +23,7 @@ Many of these were written while skyarch was being built. Each says its date or 
 | [updates.md](updates.md) | how updates work |
 | [installing.md](installing.md) | packages, the live image and the installer |
 | [release.md](release.md) | how packages and the images to install from are signed and published |
+| [arch-copy.md](arch-copy.md) | a copy of Arch that only goes forward to what skyarch was tried with |
 | [mac-image.md](mac-image.md) | the finished system for Macs: how it is made, checked and tried |
 | [platform-tuning.md](platform-tuning.md) | settings for local models |
 | [benchmark.md](benchmark.md) | how the agent is measured |

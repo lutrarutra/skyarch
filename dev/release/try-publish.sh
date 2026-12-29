@@ -1,11 +1,12 @@
 #!/bin/bash
 # Tries a release from end to end, with keys and packages made up for it, against a stand-in for Cloudflare R2 on this
 # computer: publishing, what is refused, what pacman makes of it, a broken-off upload, going back, tidying up, and
-# the renewal of the key; and the images that skyarch is installed from (try-images.sh). Nothing leaves the computer, and nothing of it is changed: pacman gets a root folder of its own.
+# the renewal of the key; the copy of Arch (try-arch-copy.sh); and the images that skyarch is installed from
+# (try-images.sh). Nothing leaves the computer, and nothing of it is changed: pacman gets root folders of its own.
 #
 #   dev/release/try-publish.sh [skyarch-release]    the program; without it, it is built first
 #
-# It needs Arch (pacman, fakeroot), python, script and unshare, and the network for Asahi's installer. About a minute.
+# It needs Arch (pacman, fakeroot), python, script and unshare, and the network for Asahi's installer. About four minutes.
 # OLD_BASH: a bash 3.2, as macOS has it, to try the Mac's script with that as well.
 set -euo pipefail
 
@@ -278,6 +279,11 @@ import json, sys
 [hold] = json.load(sys.stdin)["holds"]
 assert hold["versions"] == {"mesa": "1:27.1-1", "lua": "5.5.1-1"} and hold["why"] == "A \"reason\"."' || fail "its content"
 works "is taken away again" "$program" wait end
+
+# --------------------------------------------------------------------------------------------- the copy of Arch
+
+# shellcheck source=dev/release/try-arch-copy.sh
+source "$root/dev/release/try-arch-copy.sh"
 
 # -------------------------------------------------------------------------------- what skyarch is installed from
 

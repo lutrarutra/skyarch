@@ -22,24 +22,52 @@ use crate::{
     tool,
 };
 
-/// The files of a list: the packages, and which files they have (`pacman -F`), each with its signature.
-const FILES: [&str; 4] = [
-    "skyarch.db",
-    "skyarch.db.sig",
-    "skyarch.files",
-    "skyarch.files.sig",
-];
+/// Where a list is that computers get, and where every one is kept that there was.
+#[derive(Debug, Clone)]
+pub struct Place {
+    /// pacman's name for it.
+    pub name: &'static str,
+    /// The folder with the list and its packages.
+    pub here: String,
+    /// The folder with one for each time.
+    pub saved: String,
+}
+
+impl Place {
+    /// skyarch's own packages, by themselves.
+    pub fn own(arch: &str) -> Self {
+        Self {
+            name: "skyarch",
+            here: arch.to_owned(),
+            saved: format!("lists/{arch}"),
+        }
+    }
+
+    /// The files of a list: the packages, and which files they have (`pacman -F`), each with its signature.
+    pub fn files(&self) -> [String; 4] {
+        [".db", ".db.sig", ".files", ".files.sig"].map(|end| format!("{}{end}", self.name))
+    }
+
+    /// The list among them.
+    pub fn db(&self) -> String {
+        format!("{}.db", self.name)
+    }
+}
+
+/// How a time is written in the names of folders.
+pub const TIME: &str = "%Y%m%dT%H%M%SZ";
 
 /// How long a package stays after no list has it any more: a computer may have an older list until it looks again.
 const KEEP: &str = "28 days ago";
 
 /// What one kind of computer gets.
-struct Release<'a> {
+pub struct Release<'a> {
     arch: &'a str,
+    place: Place,
     /// A folder to work in.
-    work: PathBuf,
+    pub work: PathBuf,
     /// The packages that aren't out yet, with where they are.
-    new: Vec<(Package, PathBuf)>,
+    pub new: Vec<(Package, PathBuf)>,
     /// Whether there is a list.
     listed: bool,
 }
@@ -93,8 +121,8 @@ pub fn publish(from: &Path, new_list: bool) -> Result {
         fetch_packages(&store, &keyring, release)?;
     }
     for release in &releases {
-        put_list(&store, release.arch, &release.work.join("list"))?;
-        see_list(&store, &keyring, release.arch, &release.work)?;
+        put_list(&store, &release.place, &release.work.join("list"))?;
+        see_list(&store, &keyring, &release.place, &release.work)?;
         println!("{}: published", release.arch);
     }
     for release in &releases {
@@ -110,7 +138,7 @@ pub fn publish(from: &Path, new_list: bool) -> Result {
 }
 
 /// Reads the packages and compares them with the present list.
-fn look<'a>(
+pub fn look<'a>(
     store: &Store,
     keyring: &Keyring,
     arch: &'a str,
@@ -119,7 +147,8 @@ fn look<'a>(
     new_list: bool,
     never: Option<&str>,
 ) -> Result<Release<'a>> {
-    let old = present(store, keyring, arch, &work)?;
+    let place = Place::own(arch);
+    let old = present(store, keyring, &place, &work)?;
     if old.is_none() && !new_list {
         return Err(format!(
             "{arch}: there is no list yet. If this is its first release, say so (--new-list); if not, the address or \
@@ -169,6 +198,7 @@ fn look<'a>(
     }
     Ok(Release {
         arch,
+        place,
         work,
         new,
         listed,
@@ -176,31 +206,32 @@ fn look<'a>(
 }
 
 /// The present list, into `work`/list, by its signature. One whose upload was broken off is made whole first.
-fn present(
+pub fn present(
     store: &Store,
     keyring: &Keyring,
-    arch: &str,
+    place: &Place,
     work: &Path,
 ) -> Result<Option<BTreeMap<String, Package>>> {
     let folder = work.join("list");
     make_folder(&folder)?;
-    if !fetch_list(store, arch, &folder)? {
+    let here = &place.here;
+    if !fetch_list(store, place, here, &folder)? {
         // Broken off in the very first one, there may be some of the four.
-        let there = store.all(&format!("{arch}/skyarch."))?;
+        let there = store.all(&format!("{here}/{}.", place.name))?;
         if there.is_empty() {
             return Ok(None);
         }
     }
-    if check_list(keyring, &folder).is_err() {
-        let whole = half_way(store, keyring, arch, &folder, &work.join("saved"))?
-            .ok_or_else(|| format!("{arch}: the list isn't signed by us"))?;
-        println!("{arch}: the last upload was broken off, and is finished now");
-        swap(store, arch, &whole)?;
-        for name in FILES {
-            fs::copy(whole.join(name), folder.join(name)).map_err(|e| at(&folder, e))?;
+    if check_list(keyring, place, &folder).is_err() {
+        let whole = half_way(store, keyring, place, &folder, &work.join("saved"))?
+            .ok_or_else(|| format!("{here}: the list isn't signed by us"))?;
+        println!("{here}: the last upload was broken off, and is finished now");
+        swap(store, place, &whole)?;
+        for name in place.files() {
+            fs::copy(whole.join(&name), folder.join(&name)).map_err(|e| at(&folder, e))?;
         }
     }
-    list::read(&folder.join("skyarch.db")).map(Some)
+    list::read(&folder.join(place.db())).map(Some)
 }
 
 /// The list that was on its way when an upload was broken off, if that is what the present one, in `folder`, looks like:
@@ -209,42 +240,45 @@ fn present(
 fn half_way(
     store: &Store,
     keyring: &Keyring,
-    arch: &str,
+    place: &Place,
     folder: &Path,
     work: &Path,
 ) -> Result<Option<PathBuf>> {
     let mut saved = Vec::new();
-    for time in saved_lists(&store.all(&format!("lists/{arch}/"))?) {
-        let to = work.join(&time);
+    let times = saved_lists(place, &store.all(&format!("{}/", place.saved))?);
+    // Whatever is changed is made whole first, so there is only the newest and the one before; two more do no harm.
+    for time in &times[times.len().saturating_sub(4)..] {
+        let to = work.join(time);
         make_folder(&to)?;
         // One that is broken off itself never got further.
-        if fetch_list(store, &format!("lists/{arch}/{time}"), &to)? {
+        if fetch_list(store, place, &format!("{}/{time}", place.saved), &to)? {
             saved.push(to);
         }
     }
     let Some(newest) = saved.last() else {
         return Ok(None);
     };
-    let there = FILES.iter().filter(|name| folder.join(name).is_file());
-    let there: Vec<(&str, Vec<u8>)> = there
-        .map(|name| Ok((*name, read(&folder.join(name))?)))
+    let there = place.files().into_iter();
+    let there: Vec<(String, Vec<u8>)> = there
+        .filter(|name| folder.join(name).is_file())
+        .map(|name| read(&folder.join(&name)).map(|content| (name, content)))
         .collect::<Result<_>>()?;
-    let is_in = |list: &Path, (name, content): &(&str, Vec<u8>)| {
+    let is_in = |list: &Path, (name, content): &(String, Vec<u8>)| {
         read(&list.join(name)).is_ok_and(|saved| saved == *content)
     };
     let ours = there
         .iter()
         .all(|file| saved.iter().any(|list| is_in(list, file)));
     let on_its_way = there.iter().any(|file| is_in(newest, file));
-    let whole = ours && on_its_way && check_list(keyring, newest).is_ok();
+    let whole = ours && on_its_way && check_list(keyring, place, newest).is_ok();
     Ok(whole.then(|| newest.clone()))
 }
 
 /// Fetches the four files of a list from the folder `from` of the store; false if one of them isn't there.
-fn fetch_list(store: &Store, from: &str, to: &Path) -> Result<bool> {
+pub fn fetch_list(store: &Store, place: &Place, from: &str, to: &Path) -> Result<bool> {
     let mut all = true;
-    for name in FILES {
-        let file = to.join(name);
+    for name in place.files() {
+        let file = to.join(&name);
         if !store.get(&format!("{from}/{name}"), &file)? {
             all = false;
             // The answer that there is none.
@@ -254,9 +288,9 @@ fn fetch_list(store: &Store, from: &str, to: &Path) -> Result<bool> {
     Ok(all)
 }
 
-fn check_list(keyring: &Keyring, folder: &Path) -> Result {
-    for name in ["skyarch.db", "skyarch.files"] {
-        let file = folder.join(name);
+pub fn check_list(keyring: &Keyring, place: &Place, folder: &Path) -> Result {
+    for end in ["db", "files"] {
+        let file = folder.join(format!("{}.{end}", place.name));
         keyring.check(&file, &signature_of(&file))?;
     }
     Ok(())
@@ -290,7 +324,7 @@ fn upload(store: &Store, keyring: &Keyring, signer: &Signer, release: &Release) 
 }
 
 /// Adds the new packages to the list in `work`/list, and signs it.
-fn make_list(keyring: &Keyring, signer: &Signer, release: &Release) -> Result {
+pub fn make_list(keyring: &Keyring, signer: &Signer, release: &Release) -> Result {
     let folder = release.work.join("list");
     // repo-add goes by such names.
     let list = folder.join("skyarch.db.tar.zst");
@@ -318,7 +352,7 @@ fn make_list(keyring: &Keyring, signer: &Signer, release: &Release) -> Result {
         let _ = fs::remove_file(signature_of(&to));
         signer.sign(&to, &signature_of(&to))?;
     }
-    check_list(keyring, &folder)?;
+    check_list(keyring, &release.place, &folder)?;
 
     let mut wanted = before;
     wanted.extend(
@@ -365,19 +399,19 @@ fn fetch_packages(store: &Store, keyring: &Keyring, release: &Release) -> Result
 }
 
 /// Saves the list in `folder` under the present time, and makes it the one that computers get.
-fn put_list(store: &Store, arch: &str, folder: &Path) -> Result {
+pub fn put_list(store: &Store, place: &Place, folder: &Path) -> Result {
     // Never two in one place, should one follow another within the second.
-    while !save(store, arch, folder)? {
+    while !save(store, place, folder)? {
         sleep(Duration::from_secs(1));
     }
-    swap(store, arch, folder)
+    swap(store, place, folder)
 }
 
 /// Saves a list whole; false if there is one of this very time.
-fn save(store: &Store, arch: &str, folder: &Path) -> Result<bool> {
-    let now = time("now", "%Y%m%dT%H%M%SZ")?;
-    for name in FILES {
-        let key = format!("lists/{arch}/{now}/{name}");
+fn save(store: &Store, place: &Place, folder: &Path) -> Result<bool> {
+    let now = time("now", TIME)?;
+    for name in place.files() {
+        let key = format!("{}/{now}/{name}", place.saved);
         if !store.put(&key, &folder.join(name), PACKAGE, true)? {
             return Ok(false);
         }
@@ -386,8 +420,10 @@ fn save(store: &Store, arch: &str, folder: &Path) -> Result<bool> {
 }
 
 /// The one step that computers see. All four at the same moment: pacman takes no list whose signature is another's.
-fn swap(store: &Store, arch: &str, folder: &Path) -> Result {
-    let paths = FILES.map(|name| (format!("{arch}/{name}"), folder.join(name)));
+fn swap(store: &Store, place: &Place, folder: &Path) -> Result {
+    let paths = place
+        .files()
+        .map(|name| (format!("{}/{name}", place.here), folder.join(&name)));
     let files: Vec<(String, &Path)> = paths
         .iter()
         .map(|(key, path)| (key.clone(), path.as_path()))
@@ -396,26 +432,27 @@ fn swap(store: &Store, arch: &str, folder: &Path) -> Result {
 }
 
 /// Whether everybody gets the list that was put there.
-fn see_list(store: &Store, keyring: &Keyring, arch: &str, work: &Path) -> Result {
+pub fn see_list(store: &Store, keyring: &Keyring, place: &Place, work: &Path) -> Result {
     let folder = work.join("public");
     make_folder(&folder)?;
     let mut tries = 0;
     loop {
         let mut same = true;
-        for name in FILES {
-            let to = folder.join(name);
-            same &= store.get_public(&format!("{arch}/{name}"), &to)?
-                && read(&to)? == read(&work.join("list").join(name))?;
+        for name in place.files() {
+            let to = folder.join(&name);
+            same &= store.get_public(&format!("{}/{name}", place.here), &to)?
+                && read(&to)? == read(&work.join("list").join(&name))?;
         }
         if same {
-            return check_list(keyring, &folder);
+            return check_list(keyring, place, &folder);
         }
         tries += 1;
         if tries == 10 {
             return Err(format!(
-                "{}/{arch} still gives another list than the new one: does something on the way keep it, such as a \
+                "{}/{} still gives another list than the new one: does something on the way keep it, such as a \
                  cache rule?",
-                store.public()
+                store.public(),
+                place.here
             ));
         }
         sleep(Duration::from_secs(3));
@@ -427,12 +464,13 @@ fn tidy(store: &Store, arch: &str, work: &Path) -> Result {
     let there = store.all(&format!("{arch}/"))?;
     let lists = store.all(&format!("lists/{arch}/"))?;
     let before = time(KEEP, "%Y-%m-%dT%H:%M:%S")?;
-    let (kept, mut old) = split(&saved_lists(&lists), &time(KEEP, "%Y%m%dT%H%M%SZ")?);
+    let place = Place::own(arch);
+    let (kept, mut old) = split(&saved_lists(&place, &lists), &time(KEEP, TIME)?);
     // From here on they are prefixes of names.
     old.iter_mut()
         .for_each(|time| *time = format!("lists/{arch}/{time}/"));
 
-    let mut named: BTreeSet<String> = FILES.map(str::to_owned).into();
+    let mut named: BTreeSet<String> = place.files().into();
     let mut name_all = |list: &Path| {
         list::read(list).map(|list| {
             for package in list.into_values() {
@@ -463,16 +501,17 @@ fn tidy(store: &Store, arch: &str, work: &Path) -> Result {
 }
 
 /// The times of the saved lists, the oldest first.
-fn saved_lists(objects: &[Object]) -> Vec<String> {
-    let times: BTreeSet<&str> = objects
-        .iter()
-        .filter_map(|object| object.key.split('/').nth(2))
-        .collect();
-    times.into_iter().map(str::to_owned).collect()
+pub fn saved_lists(place: &Place, objects: &[Object]) -> Vec<String> {
+    let time = |object: &Object| {
+        let rest = object.key.strip_prefix(&place.saved)?.strip_prefix('/')?;
+        Some(rest.split_once('/')?.0.to_owned())
+    };
+    let times: BTreeSet<String> = objects.iter().filter_map(time).collect();
+    times.into_iter().collect()
 }
 
 /// Which lists were the present one since `before`, and which weren't: each was until the next one came.
-fn split(times: &[String], before: &str) -> (Vec<String>, Vec<String>) {
+pub fn split(times: &[String], before: &str) -> (Vec<String>, Vec<String>) {
     let over = times
         .iter()
         .skip(1)
@@ -488,7 +527,7 @@ pub fn lists(arch: &str) -> Result {
     let store = Store::open()?;
     let work = Temporary::new()?;
     let file = work.0.join("list");
-    for time in saved_lists(&store.all(&format!("lists/{arch}/"))?) {
+    for time in saved_lists(&Place::own(arch), &store.all(&format!("lists/{arch}/"))?) {
         if store.get(&format!("lists/{arch}/{time}/skyarch.db"), &file)? {
             let all: Vec<String> = list::read(&file)?
                 .into_values()
@@ -507,22 +546,24 @@ pub fn back(arch: &str, to: &str) -> Result {
     let keyring = Keyring::open()?;
     let work = Temporary::new()?;
     let folder = work.0.join("list");
+    let place = Place::own(arch);
     make_folder(&folder)?;
-    if !list::plain(to) || !fetch_list(&store, &format!("lists/{arch}/{to}"), &folder)? {
+    if !list::plain(to) || !fetch_list(&store, &place, &format!("{}/{to}", place.saved), &folder)? {
         return Err(format!(
             "there was no list at {to}: `lists {arch}` says which there are"
         ));
     }
-    check_list(&keyring, &folder)?;
+    check_list(&keyring, &place, &folder)?;
     let release = Release {
         arch,
+        place: place.clone(),
         work: work.0.clone(),
         new: Vec::new(),
         listed: true,
     };
     fetch_packages(&store, &keyring, &release)?;
-    put_list(&store, arch, &folder)?;
-    see_list(&store, &keyring, arch, &work.0)?;
+    put_list(&store, &place, &folder)?;
+    see_list(&store, &keyring, &place, &work.0)?;
     println!("{arch}: the list is that of {to} again");
     Ok(())
 }
@@ -612,9 +653,11 @@ mod tests {
             object("lists/x86_64/20261225T100000Z/skyarch.db.sig"),
         ];
         assert_eq!(
-            saved_lists(&objects),
+            saved_lists(&Place::own("x86_64"), &objects),
             ["20261225T100000Z", "20261226T100000Z"]
         );
+        // Those of another kind of computer, or of another list, aren't among them.
+        assert!(saved_lists(&Place::own("aarch64"), &objects).is_empty());
     }
 
     #[test]

@@ -18,6 +18,14 @@ pub const PACKAGE: &str = "public, max-age=31536000, immutable";
 /// A large file goes there in parts of this size: R2 takes up to 5 GiB at once, and ten thousand parts. A part that
 /// breaks off is sent again, and not all of it.
 const PART: u64 = 64 << 20;
+/// What is larger goes there in parts, where the caller leaves it to the store.
+const LARGE: u64 = 512 << 20;
+
+/// A file's sum, kept beside it: a list of the store's says only names.
+const SUM: &str = "x-amz-meta-sha256";
+/// How many files are asked about at once, and by how many connections.
+const HEADS: usize = 200;
+const CONNECTIONS: usize = 8;
 
 /// What to ask of curl: lines of its settings.
 type Ask = Vec<(&'static str, String)>;
@@ -74,6 +82,66 @@ impl Store {
         found(ask, key)
     }
 
+    /// The sums that these files were put there with, by `put_package`: None for one that isn't there, and an empty one
+    /// for one that says none.
+    pub fn sums(&self, keys: &[String]) -> Result<Vec<Option<String>>> {
+        self.heads(keys, |key| self.ask(key))
+    }
+
+    /// Which of these files everybody can get, by the address as pacman asks for it.
+    pub fn arrive(&self, keys: &[String]) -> Result<Vec<bool>> {
+        let ask = |key: &str| Ok(vec![("url", format!("{}/{key}", self.public))]);
+        Ok(self.heads(keys, ask)?.iter().map(Option::is_some).collect())
+    }
+
+    fn heads(
+        &self,
+        keys: &[String],
+        ask: impl Fn(&str) -> Result<Ask>,
+    ) -> Result<Vec<Option<String>>> {
+        let mut found = Vec::new();
+        for keys in keys.chunks(HEADS) {
+            let mut settings = format!("parallel\nparallel-max = {CONNECTIONS}\n");
+            for (n, key) in keys.iter().enumerate() {
+                if n > 0 {
+                    settings += "next\n";
+                }
+                settings += "silent\nshow-error\nhead\nconnect-timeout = 30\nmax-time = 120\nretry = 4\n\
+                             retry-all-errors\noutput = \"/dev/null\"\n";
+                // They come in any order.
+                writeln!(
+                    settings,
+                    "write-out = \"{n} %{{http_code}} %header{{{SUM}}}\\n\""
+                )
+                .expect("a String");
+                for (name, value) in ask(key)? {
+                    settings += &line(name, &value)?;
+                }
+            }
+            let said = run(&settings)?;
+            let mut these = vec![None; keys.len()];
+            let mut answers = 0;
+            for line in said.lines() {
+                let mut words = line.split(' ');
+                let n: Option<usize> = words.next().and_then(|n| n.parse().ok());
+                let (Some(n), Some(code)) = (n.filter(|n| *n < keys.len()), words.next()) else {
+                    continue;
+                };
+                answers += 1;
+                these[n] = match code {
+                    "200" => Some(words.next().unwrap_or_default().to_owned()),
+                    "404" => None,
+                    _ => return Err(format!("{} can't be asked for: {code}", keys[n])),
+                };
+            }
+            if answers != keys.len() {
+                return Err("the store left some questions without an answer".into());
+            }
+            found.extend(these);
+        }
+        Ok(found)
+    }
+
     /// The same as everybody gets it.
     pub fn get_public(&self, key: &str, to: &Path) -> Result<bool> {
         let address = format!("{}/{key}", self.public);
@@ -82,7 +150,17 @@ impl Store {
 
     /// Fetches a file from somewhere else.
     pub fn fetch(address: &str, to: &Path) -> Result<bool> {
-        let ask = vec![("url", address.to_owned()), ("output", text(to)?)];
+        let ask = vec![
+            ("url", address.to_owned()),
+            ("output", text(to)?),
+            // Of files of several GB: as long as something arrives.
+            ("max-time", "7200".into()),
+            ("speed-limit", "10000".into()),
+            ("speed-time", "60".into()),
+            // Where what GitHub has under Releases is.
+            ("location", String::new()),
+            ("proto-redir", "=https".into()),
+        ];
         found(ask, address)
     }
 
@@ -117,7 +195,36 @@ impl Store {
 
     /// Puts a file there. With `only_new` it stays as it is if there is one of that name, and this says false.
     pub fn put(&self, key: &str, from: &Path, cache: &str, only_new: bool) -> Result<bool> {
-        let mut ask = self.ask_to_put(key, from, cache)?;
+        self.put_known(key, from, cache, only_new, &sha256(from)?, false)
+    }
+
+    /// Puts a package there whose sum is known, and has the store keep that beside it. False if there is one of that name.
+    pub fn put_package(&self, key: &str, from: &Path, sum: &str) -> Result<bool> {
+        let size = from.metadata().map_err(|e| at(from, e))?.len();
+        if size <= LARGE {
+            return self.put_known(key, from, PACKAGE, true, sum, true);
+        }
+        // R2 can't be told then to take only a new one.
+        if self.sums(&[key.to_owned()])?[0].is_some() {
+            return Ok(false);
+        }
+        self.put_in_parts(key, from, PACKAGE, Some(sum))
+            .map(|()| true)
+    }
+
+    fn put_known(
+        &self,
+        key: &str,
+        from: &Path,
+        cache: &str,
+        only_new: bool,
+        sum: &str,
+        keep_sum: bool,
+    ) -> Result<bool> {
+        let mut ask = self.ask_to_put(key, from, cache, sum)?;
+        if keep_sum {
+            ask.push(("header", format!("{SUM}: {sum}")));
+        }
         if only_new {
             ask.push(("header", "If-None-Match: *".into()));
         }
@@ -130,10 +237,17 @@ impl Store {
 
     /// Puts a file of any size there, in parts. It is there when all have arrived, and not before.
     pub fn put_large(&self, key: &str, from: &Path, cache: &str) -> Result {
+        self.put_in_parts(key, from, cache, None)
+    }
+
+    fn put_in_parts(&self, key: &str, from: &Path, cache: &str, sum: Option<&str>) -> Result {
         let mut ask = self.ask(&format!("{key}?uploads="))?;
         ask.push(("request", "POST".into()));
         ask.push(("header", format!("Cache-Control: {cache}")));
         ask.push(("header", "Content-Type: application/octet-stream".into()));
+        if let Some(sum) = sum {
+            ask.push(("header", format!("{SUM}: {sum}")));
+        }
         let (code, said) = curl(&[ask])?;
         let upload = between(&said, "<UploadId>", "</UploadId>")
             .filter(|_| code == "200")
@@ -203,7 +317,7 @@ impl Store {
     pub fn put_together(&self, files: &[(String, &Path)], cache: &str) -> Result {
         let asks: Result<Vec<_>> = files
             .iter()
-            .map(|(key, from)| self.ask_to_put(key, from, cache))
+            .map(|(key, from)| self.ask_to_put(key, from, cache, &sha256(from)?))
             .collect();
         let (last, others) = curl(&asks?)?;
         let taken = |code: &str| code.is_empty() || code == "200";
@@ -217,13 +331,13 @@ impl Store {
         ))
     }
 
-    fn ask_to_put(&self, key: &str, from: &Path, cache: &str) -> Result<Ask> {
+    fn ask_to_put(&self, key: &str, from: &Path, cache: &str, sum: &str) -> Result<Ask> {
         let mut ask = self.ask(key)?;
         ask.push(("upload-file", text(from)?));
         ask.push(("header", format!("Cache-Control: {cache}")));
         ask.push(("header", "Content-Type: application/octet-stream".into()));
         // It is part of what is signed, and the store compares it with what arrives.
-        ask.push(("header", format!("x-amz-content-sha256: {}", sha256(from)?)));
+        ask.push(("header", format!("x-amz-content-sha256: {sum}")));
         Ok(ask)
     }
 
@@ -260,9 +374,12 @@ impl Store {
     }
 
     fn ask(&self, key: &str) -> Result<Ask> {
-        let address = match key.strip_prefix('?') {
-            Some(_) => format!("{}{key}", self.address),
-            None => format!("{}/{key}", self.address),
+        let (path, query) = key.split_at(key.find('?').unwrap_or(key.len()));
+        // Arch has versions such as 1:2.0+r3. What is signed is the escaped name, on both sides.
+        let path: Vec<String> = path.split('/').map(escaped).collect();
+        let address = match path.join("/") {
+            path if path.is_empty() => format!("{}{query}", self.address),
+            path => format!("{}/{path}{query}", self.address),
         };
         Ok(vec![
             ("url", address),
@@ -299,6 +416,13 @@ fn curl(asks: &[Ask]) -> Result<(String, String)> {
             settings += &line(name, value)?;
         }
     }
+    let said = run(&settings)?;
+    let (text, code) = said.rsplit_once('\n').unwrap_or(("", &said));
+    Ok((code.to_owned(), text.to_owned()))
+}
+
+/// Starts curl with these settings; what it prints.
+fn run(settings: &str) -> Result<String> {
     // -q: whoever starts this may have settings of their own.
     let output = output_with(
         tool("curl").args(["-q", "--config", "-"]),
@@ -308,9 +432,7 @@ fn curl(asks: &[Ask]) -> Result<(String, String)> {
         let why = String::from_utf8_lossy(&output.stderr);
         return Err(format!("curl: {}", why.trim()));
     }
-    let said = String::from_utf8_lossy(&output.stdout);
-    let (text, code) = said.rsplit_once('\n').unwrap_or(("", &said));
-    Ok((code.to_owned(), text.to_owned()))
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
 /// A line of curl's settings.
@@ -320,6 +442,10 @@ fn line(name: &str, value: &str) -> Result<String> {
         return Err(format!(
             "the value for curl's {name} has a line break in it"
         ));
+    }
+    if value.is_empty() {
+        // One that is only switched on.
+        return Ok(format!("{name}\n"));
     }
     let value = value.replace('\\', "\\\\").replace('"', "\\\"");
     Ok(format!("{name} = \"{value}\"\n"))

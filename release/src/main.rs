@@ -10,8 +10,10 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Output, Stdio};
 
+mod arch;
 mod image;
 mod list;
+mod merge;
 mod publish;
 mod sign;
 mod store;
@@ -37,6 +39,20 @@ Usage: skyarch-release <task>
   image show                    what the website shows
   image back COMPUTER           take the newest off, so that the one before is it again. COMPUTER: mac or pc
 
+  The copy of Arch that computers get their system from (docs/arch-copy.md); WORK is a folder on a disk:
+  arch fetch ARCH WORK [MINUTES]
+                                bring what is new in Arch into the copy, where no list names it yet, and leave Arch's
+                                list in WORK. Ends with 75 if the time was up before all was there: start it again
+  arch base ARCH WORK LIST      leave Arch's list in WORK as the list LIST has it: tested, or a candidate's time
+  arch candidate ARCH WORK [FOLDER]
+                                make a list to be tried of what is in WORK and of skyarch's packages: those that
+                                computers have, or those just built, in FOLDER/ARCH
+  arch promote ARCH TIME        make that candidate the tested list
+  arch lists ARCH               the tested lists that there were, by their times
+  arch back ARCH TIME           make the one of that time the present one again, and hold it
+  arch hold ARCH WHY            take no new day's list
+  arch go-on ARCH               take them again
+
 Environment:
   R2_ACCOUNT_ID, R2_BUCKET      where to upload
   R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY
@@ -46,7 +62,15 @@ Environment:
   SKYARCH_KEYRING               the folder with skyarch.gpg and skyarch-trusted
                                 (default: packaging/arch/skyarch-keyring)
   SKYARCH_NEVER                 words that must not be in any package, with spaces between them, such as a home folder
-  R2_ENDPOINT                   another S3 server, for trying this";
+  SKYARCH_UPSTREAM_KEYS         pacman's folder of the keys that Arch's packages are signed with
+                                (dev/release/upstream-keys.sh)
+  SKYARCH_WORK                  a folder on a disk, for what is large (default: that of temporary files)
+  R2_ENDPOINT                   another S3 server, for trying this
+  SKYARCH_UPSTREAM, SKYARCH_PATIENCE
+                                another Arch and how many seconds to wait for it, for trying this";
+
+/// What `arch fetch` ends with if there is more to do.
+const TIME_IS_UP: u8 = 75;
 
 type Result<T = ()> = std::result::Result<T, String>;
 
@@ -72,6 +96,21 @@ fn main() -> ExitCode {
         ["image", "try", file, folder] => image::try_out(Path::new(file), Path::new(folder)),
         ["image", "show"] => image::show(),
         ["image", "back", computer] => image::back(computer),
+        ["arch", "fetch", arch, work, minutes @ ..] if minutes.len() < 2 => {
+            match arch::fetch(arch, Path::new(work), minutes.first().copied()) {
+                Ok(false) => return ExitCode::from(TIME_IS_UP),
+                done => done.map(|_| ()),
+            }
+        }
+        ["arch", "base", arch, work, list] => arch::base(arch, Path::new(work), list),
+        ["arch", "candidate", arch, work, packages @ ..] if packages.len() < 2 => {
+            arch::candidate(arch, Path::new(work), packages.first().map(Path::new))
+        }
+        ["arch", "promote", arch, time] => arch::promote(arch, time),
+        ["arch", "lists", arch] => arch::lists(arch),
+        ["arch", "back", arch, time] => arch::back(arch, time),
+        ["arch", "hold", arch, why] => arch::hold(arch, why),
+        ["arch", "go-on", arch] => arch::go_on(arch),
         _ => Err(USAGE.into()),
     };
     match result {
@@ -186,6 +225,20 @@ impl Temporary {
         // gpg's agent has its socket in it, whose path may be 107 characters long.
         said(tool("mktemp").args(["--directory", "--tmpdir", "skyarch.XXXXXX"]))
             .map(|path| Self(path.into()))
+    }
+
+    /// One for what is large: the usual ones may be in memory.
+    fn large() -> Result<Self> {
+        let Ok(work) = setting("SKYARCH_WORK") else {
+            return Self::new();
+        };
+        said(
+            tool("mktemp")
+                .arg("--directory")
+                .arg(format!("--tmpdir={work}"))
+                .arg("copy.XXXXXX"),
+        )
+        .map(|path| Self(path.into()))
     }
 }
 

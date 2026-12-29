@@ -79,6 +79,13 @@ pub fn plain(name: &str) -> bool {
     !name.is_empty() && !name.starts_with('.') && name.chars().all(fine)
 }
 
+/// Whether a file of Arch's can have this name: it has versions such as `1:2.0+r3-1` too. It is never a way out of a
+/// folder, nor taken for an option.
+pub fn arch_s(name: &str) -> bool {
+    let fine = |c: char| c.is_ascii_alphanumeric() || "-_.:+~@".contains(c);
+    !name.starts_with(['.', '-', '@']) && !name.is_empty() && name.chars().all(fine)
+}
+
 /// The packages in a list, by their names.
 pub fn read(list: &Path) -> Result<BTreeMap<String, Package>> {
     let all = printed(tool("bsdtar").arg("-xOf").arg(list).arg("*/desc"))?;
@@ -109,7 +116,7 @@ fn parse(all: &str) -> Option<BTreeMap<String, Package>> {
         }
     }
     let whole = |p: &Package| {
-        plain(&p.file) && !p.name.is_empty() && !p.version.is_empty() && p.sha256.len() == 64
+        arch_s(&p.file) && !p.name.is_empty() && !p.version.is_empty() && p.sha256.len() == 64
     };
     let whole = packages.iter().all(whole);
     whole.then(|| packages.into_iter().map(|p| (p.name.clone(), p)).collect())
@@ -137,7 +144,7 @@ pub fn is_new(old: Option<&Package>, new: &Package) -> Result<bool> {
 }
 
 /// Compares versions as pacman does.
-fn compare(a: &str, b: &str) -> Result<Ordering> {
+pub fn compare(a: &str, b: &str) -> Result<Ordering> {
     let said = said(tool("vercmp").args([a, b]))?;
     let difference: i32 = said.parse().map_err(|_| format!("vercmp says {said:?}"))?;
     Ok(difference.cmp(&0))
@@ -165,6 +172,8 @@ mod tests {
         assert_eq!(parse("<html>"), None);
         assert_eq!(parse(&one("a", "")), None);
         assert_eq!(parse(&one("../a", &sum)), None);
+        assert_eq!(parse(&one("-a", &sum)), None);
+        assert!(parse(&one("libstdc++-1:2", &sum)).is_some());
     }
 
     /// Each recipe's packages, for the computers it is for.
