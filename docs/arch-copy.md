@@ -119,10 +119,11 @@ In this order. Until step 4 no computer notices anything, and each step can be u
    and may take several hours; it goes on by itself in up to three parts, and can be started again. It begins with packages that have `+` or `:` in their names, and stops at once if the
    storage gives those out differently.
 3. **The variable** `ARCH_COPY` (*Settings*, *Secrets and variables*, *Actions*, *Variables*): `aarch64 x86_64`, or one of them. Then start *Daily* by hand, on `main`, for the same computers (only `aarch64` is chosen at first) and without *build*. If it passes, there is the first tested list. If it fails because of a
-   library, start *Release* with *the newest, which hasn't passed*.
+   library, start *Release* with *the newest, which hasn't passed*. Until there is a tested list, the images for PCs and Macs can't be made.
 4. **The last commit on `main`**, and a release for both. It brings computers the new `skyarch.conf`. A release refuses if there is no copy for one of its computers. Who has changed that file by hand gets a `.pacnew`.
 
-To turn it off: take the commit of step 4 back and release that; when computers have it, empty the variable, and delete `arch/` in the bucket.
+To turn it off: take the commit of step 4 back and release that; some days later empty the variable. Leave `arch/` in the bucket for months: a computer
+that hasn't been updated since asks for the tested list first, and where that is gone pacman refuses every update, also the one that brings the other `skyarch.conf`.
 
 **The signing key is used each day then**, as the list is signed each day, by a job that has read Arch's lists before. That is why fetching has no signing key, and why the
 environment `release` can't ask a person each time.
