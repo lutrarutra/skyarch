@@ -66,10 +66,13 @@ How it is made, and what has to be set up for it: [release.md](release.md). What
    have a package. They are:
 
    ```ini
-   [skyarch]
+   [tested]
    SigLevel = Required
-   Server = https://r2.skyarch.ai/$arch
+   Server = https://r2.skyarch.ai/arch/$arch
    ```
+
+   That list has all of Arch's packages too, and Arch's own lists aren't beside it ([arch-copy.md](arch-copy.md)). For Arch straight from its mirrors
+   the file has another line, which reads `/usr/share/skyarch/pacman/plain.conf`.
 
    `Required` without `TrustAll` asks for a signature of the packages and of the list by a key that the keyring trusts. A source without
    signatures would be named on the page as one that isn't checked.
