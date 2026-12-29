@@ -16,8 +16,22 @@ use std::path::{Path, PathBuf};
 pub const PACMAN_CONF: &str = "/etc/pacman.conf";
 /// The list that has all of Arch, as skyarch was tried with it.
 pub const TESTED: &str = "tested";
-/// What that list has the packages of: Arch's repositories, and on Macs Arch Linux ARM's and Asahi's.
-const IN_TESTED: [&str; 6] = ["core", "extra", "multilib", "alarm", "aur", "asahi-alarm"];
+/// What stands in for it where Arch comes straight from the mirrors: Arch's repositories, those with what isn't out yet too,
+/// and on Macs Arch Linux ARM's and Asahi's. On a PC `aur` is a name that people give repositories of their own.
+/// config/pacman/only-tested has the same.
+fn archs_own(arch: &str) -> &'static [&'static str] {
+    match arch {
+        "aarch64" => &["core", "extra", "alarm", "aur", "asahi-alarm"],
+        _ => &[
+            "core",
+            "extra",
+            "multilib",
+            "core-testing",
+            "extra-testing",
+            "multilib-testing",
+        ],
+    }
+}
 /// How deep files may include others, as in pacman.
 const MAX_DEPTH: usize = 10;
 /// pacman's own default.
@@ -259,7 +273,9 @@ impl Reading {
             return Err(format!("{name:?} can't be a repository's name"));
         }
         // skyarch.conf may name Arch's too, for plain Arch, above those of the person's own pacman.conf.
-        if self.repos.iter().any(|repo| repo.name == name) && !IN_TESTED.contains(&name) {
+        if self.repos.iter().any(|repo| repo.name == name)
+            && !archs_own(std::env::consts::ARCH).contains(&name)
+        {
             return Err(format!("the repository {name} is there twice"));
         }
         self.repos.push(RepoRead {
@@ -395,7 +411,8 @@ impl Reading {
             return Err("no repositories are set up".into());
         }
         if repos.iter().any(|repo| repo.name == TESTED) {
-            repos.retain(|repo| !IN_TESTED.contains(&repo.name.as_str()));
+            let own = archs_own(arch.as_deref().unwrap_or(std::env::consts::ARCH));
+            repos.retain(|repo| !own.contains(&repo.name.as_str()));
         }
         Ok(Config {
             db_path: db_path.into(),
@@ -595,21 +612,16 @@ mod tests {
             let config = read(conf).unwrap();
             config.repos.into_iter().map(|repo| repo.name).collect()
         };
-        let conf = format!(
-            "{ARCH}\n[asahi-alarm]\n[alarm]\n[aur]\n[multilib]\n[own]\nServer = file:///srv/own\n"
-        );
-        let all = [
-            "core",
-            "extra",
-            "asahi-alarm",
-            "alarm",
-            "aur",
-            "multilib",
-            "own",
-        ];
-        assert_eq!(names(&conf), all);
+        let more = "[alarm]\n[asahi-alarm]\n[aur]\n[multilib]\n[extra-testing]\n";
+        let conf = format!("{ARCH}\n{more}[own]\nServer = file:///srv/own\n");
+        assert_eq!(names(&conf).len(), 8);
         let copy = "[tested]\nServer = https://r2.example/arch/$arch\n[core]";
-        assert_eq!(names(&conf.replace("[core]", copy)), ["tested", "own"]);
+        let conf = conf.replace("[core]", copy);
+        let pc = conf.replace("Architecture = auto", "Architecture = x86_64");
+        // Whoever has one called aur on a PC has made it.
+        assert_eq!(names(&pc), ["tested", "alarm", "asahi-alarm", "aur", "own"]);
+        let mac = conf.replace("Architecture = auto", "Architecture = aarch64");
+        assert_eq!(names(&mac), ["tested", "multilib", "extra-testing", "own"]);
         // Also if that one has no server: then nothing is installed, and nothing untried either.
         assert_eq!(names(&format!("{ARCH}\n[tested]\n")), ["tested"]);
     }
@@ -639,7 +651,7 @@ mod tests {
             let sections: Vec<&str> = sections.collect();
             assert_eq!(sections[0], "skyarch");
             assert_eq!(sections[1..], *of_arch);
-            assert!(of_arch.iter().all(|name| IN_TESTED.contains(name)));
+            assert!(of_arch.iter().all(|name| archs_own(arch).contains(name)));
         }
     }
 

@@ -66,7 +66,8 @@ check() {
   if [[ $(getconf PAGESIZE) != 16384 ]] || ! pacman -Qq linux-asahi >/dev/null 2>&1; then
     stop "the kernel $(uname -r) isn't Asahi's, which has pages of 16 KB: start asahi-alarm's"
   fi
-  pacman-conf --repo-list | grep -qx asahi-alarm || stop "/etc/pacman.conf has no [asahi-alarm]: is this asahi-alarm?"
+  # The tested list has Asahi's packages too (docs/arch-copy.md).
+  grep -qxE 'asahi-alarm|tested' <<<"$(pacman-conf --repo-list)" || stop "/etc/pacman.conf has no [asahi-alarm]: is this asahi-alarm?"
   pacman-conf SigLevel | grep -qx PackageRequired || stop "/etc/pacman.conf doesn't ask for signed packages"
 
   # The microphones need it, and it was chosen when the system was installed.

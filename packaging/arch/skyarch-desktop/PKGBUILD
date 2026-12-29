@@ -98,6 +98,8 @@ package_skyarch-config() {
 
   # Where skyarch's own packages come from, once there is a public repository.
   install -Dm644 pacman/skyarch.conf "$pkgdir/etc/pacman.d/skyarch.conf"
+  # Leaves out Arch's own lists beside the tested one, where a person wants that: skyarch-config.install names it.
+  install -Dm755 pacman/only-tested "$pkgdir/usr/lib/skyarch/only-tested"
   install -Dm644 ../LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }
 

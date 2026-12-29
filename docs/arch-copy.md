@@ -45,15 +45,19 @@ pacman keeps the changed file with later updates, and puts the new one beside it
 Their `/etc/pacman.conf` names Arch's repositories itself, below ours. It is a file of the person's, who may have changed it, so no package changes it, and nothing is refused because of it.
 
 - **Settings, the agent and all else of skyarch** go through `skyarch-pkgd`. Once there is `[tested]` it passes Arch's own repositories over, whatever the file says.
-- **`pacman` in a terminal** still takes from them what the tested list doesn't have. Each update of `skyarch-config` says so there, with the line that puts a `#` before them and keeps the file of before:
+- **`pacman` in a terminal** still takes from them what the tested list doesn't have. Each update of `skyarch-config` says so there, with what puts a `#` before them:
 
   ```sh
-  sudo sed -i.before-skyarch -E '/^\[(core|extra|multilib|asahi-alarm|alarm|aur)\]/,/^$/s/^/#/' /etc/pacman.conf
+  sudo /usr/lib/skyarch/only-tested
   ```
 
-  It goes from each of those names to the next empty line: if something of your own follows without one, put one there first.
-  After going back to plain Arch such a file names Arch twice. pacman complains of it ("already registered") and goes by the first; the same line ends that.
+  It leaves lists of the person's own as they are, also right below Arch's, keeps the file of before as `/etc/pacman.conf.before-skyarch`, and changes nothing if no list with Arch's packages would be left.
+  Arch's `-testing` lists count as Arch's. On a PC a list called `aur` is the person's own; on Macs it is Arch Linux ARM's.
+  After going back to plain Arch such a file names Arch twice. pacman complains of it ("already registered") and goes by the first; the same command ends that.
 - If Arch's `pacman` package brings a `pacman.conf.pacnew`, it names them again: don't take those lines over.
+
+**New installations have Arch in `skyarch.conf` alone.** With one from before step 4 below (an older `skyarch-config`, by `pacman -U` or `-Syuu` after going back to a list from before it) pacman has no Arch at all, and says nothing of it.
+That older `skyarch-config` says so as it is installed, with the line that leads to Arch's mirrors. So don't go back to a tested list from before step 4 once there are images from after it.
 
 New installations have it right from the start: the medium for PCs and the image for Macs leave them out as soon as the `skyarch-config` in them has `[tested]`.
 

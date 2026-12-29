@@ -1,0 +1,44 @@
+#!/bin/bash
+# Leaves out Arch's own lists in /etc/pacman.conf (or the file $1), by a # before their lines, on a computer that has the tested
+# one: beside it pacman would take from them what is brand new, and with it libraries that may not fit skyarch
+# (docs/arch-copy.md). All else stays as it is, also what stands right below them. The file of before is kept beside it.
+#
+# For a person to start, with sudo: no package changes pacman.conf by itself.
+set -euo pipefail
+
+stop() { echo "$* Nothing was changed." >&2; exit 1; }
+
+conf=$(realpath -e "${1:-/etc/pacman.conf}")
+# On a PC "aur" is a name that people give lists of their own.
+case $(uname -m) in
+  aarch64) archs='core|extra|alarm|aur|asahi-alarm' ;;
+  *) archs='core|extra|multilib|core-testing|extra-testing|multilib-testing' ;;
+esac
+
+lists() { pacman-conf --config "$1" --repo-list | sort -u; }
+others() { grep -vxE "$archs|tested|skyarch" || true; }
+
+[[ -w $conf ]] || stop "$conf can only be changed with sudo."
+before=$(lists "$conf") || stop "pacman can't read $conf."
+new=$(mktemp "$conf.XXXXXX")
+trap 'rm -f "$new"' EXIT
+# The line that began the section is kept in mind (h, x). What is read from another file .conf isn't a list of mirrors, and
+# may be a repository, ours too.
+sed -E "/^\s*\[/h; x; /^\s*\[($archs)\]\s*\$/{ x; /^\s*(#|\$|Include\s*=.*\.conf\s*\$)/!s/^/#/; x; }; x" "$conf" >"$new"
+if cmp -s "$conf" "$new"; then
+  echo "$conf names none of Arch's own lists."
+  exit
+fi
+
+after=$(lists "$new") || stop "pacman couldn't read $conf after that."
+[[ $(others <<<"$after") == "$(others <<<"$before")" ]] || stop "Other lists in $conf would be gone too: put the # by hand."
+# From the one list or from Arch's mirrors, if /etc/pacman.d/skyarch.conf says so.
+if ! grep -qx tested <<<"$after"; then
+  grep -qx core <<<"$after" || stop "$conf has no list with Arch's packages but these."
+fi
+
+cp -p --backup=numbered "$conf" "$conf.before-skyarch"
+chown --reference="$conf" "$new"
+chmod --reference="$conf" "$new"
+mv "$new" "$conf"
+echo "pacman takes packages from: ${after//$'\n'/, }. The file of before is $conf.before-skyarch"

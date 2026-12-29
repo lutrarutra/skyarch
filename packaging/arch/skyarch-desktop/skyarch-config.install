@@ -6,15 +6,23 @@ post_install() {
 }
 
 # Computers from before the copy of Arch have Arch's own lists in their pacman.conf too, below ours. That file is theirs, so
-# nothing here changes it. skyarch's updates pass those lists over; pacman in a terminal doesn't.
+# nothing here changes it. skyarch's updates pass those lists over; pacman in a terminal doesn't. And one installed since names
+# them nowhere: with a skyarch.conf from before the copy (this also runs when pacman goes back to an older version) it has none.
 post_upgrade() {
   local lists
   lists=$(pacman-conf --repo-list 2>/dev/null) || return 0
-  if grep -qx tested <<<"$lists" && grep -qxE 'core|extra' <<<"$lists"; then
-    cat <<'END'
+  if grep -qx tested <<<"$lists"; then
+    if grep -qxE 'core|extra|multilib|(core|extra|multilib)-testing|alarm|asahi-alarm' <<<"$lists"; then
+      cat <<'END'
 ==> Arch now comes from a list that skyarch was tried with, but /etc/pacman.conf also names Arch's own lists.
 ==> pacman takes from them what is brand new, and with it libraries that may not fit skyarch. To put a # before them:
-    sudo sed -i.before-skyarch -E '/^\[(core|extra|multilib|asahi-alarm|alarm|aur)\]/,/^$/s/^/#/' /etc/pacman.conf
+    sudo /usr/lib/skyarch/only-tested
+END
+    fi
+  elif ! grep -qx core <<<"$lists"; then
+    cat <<'END'
+==> pacman has no list with Arch's packages now, so nothing of Arch is updated. To take them from Arch's mirrors:
+    echo 'Include = /usr/share/skyarch/pacman/plain.conf' | sudo tee /etc/pacman.d/skyarch.conf
 END
   fi
 }

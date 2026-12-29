@@ -220,14 +220,48 @@ is "and with it what nobody tried" "$(versions before before)" "brandnew 1-1 hyp
 works "one that was installed since" computer since user -Sy hyprland-skyarch tool
 refused "gets it when the tested list has it" "target not found: brandnew" computer since user -S brandnew
 is "and has what was tried" "$(versions since user)" "hyprland-skyarch 8-1 libgraph 1-1 tool 1-1 "
-# The line that skyarch-config says to who has the file of before.
-line=$(sed -n 's|^ *sudo \(sed .*\) /etc/pacman.conf$|\1|p' "$root/packaging/arch/skyarch-desktop/skyarch-config.install")
+# What skyarch-config names to who has the file of before.
+only_tested="$root/config/pacman/only-tested"
+sources() { pacman-conf --config "$box/$1.conf" --repo-list | tr '\n' ' '; }
 cp "$box/before.conf" "$box/put-right.conf"
-eval "$line \"\$box/put-right.conf\""
-is "the line for that puts the file right" "$(pacman-conf --config "$box/put-right.conf" --repo-list | tr '\n' ' ')" "tested "
+works "what is there for that" "$only_tested" "$box/put-right.conf"
+is "puts the file right" "$(sources put-right)" "tested "
 is "and keeps the one of before" "$(cat "$box/put-right.conf.before-skyarch")" "$(<"$box/before.conf")"
+works "a second time" "$only_tested" "$box/put-right.conf"
+is "it does nothing" "$(cat "$box/put-right.conf.before-skyarch")" "$(<"$box/before.conf")"
 works "there" computer put-right put-right -Sy hyprland-skyarch tool
 refused "it is as with a new one" "target not found: brandnew" computer put-right put-right -S brandnew
+# Files that people have changed: lists of their own right below Arch's, some without a line between, and ours at the very end.
+{
+  sed '/^Include.*skyarch/d' "$box/before.conf"
+  printf '[mine]\nServer = file:///mine\n   \n  [multilib]\n\n  Include = %s\n[options]\nColor\n[other]\nServer = file:///other\n[extra-testing]\nServer = file:///x\n' "$box/etc/mirrorlist"
+  grep '^Include.*skyarch' "$box/before.conf"
+} >"$box/changed.conf"
+works "in a file with more" "$only_tested" "$box/changed.conf"
+wanted="mine other tested "
+[[ $arch != aarch64 ]] || wanted="mine multilib other extra-testing tested "
+is "what is the person's own stays" "$(sources changed)" "$wanted"
+grep -qx Color "$box/changed.conf" || fail "and their settings"
+# Where nothing would be left, as skyarch.conf is from before the copy.
+sed '/^Include.*skyarch/d' "$box/before.conf" >"$box/without.conf"
+cp "$box/without.conf" "$box/without"
+refused "without the tested list" "no list with Arch's packages but these" "$only_tested" "$box/without.conf"
+is "a file isn't changed" "$(<"$box/without.conf")" "$(<"$box/without")"
+# What skyarch-config says when it is updated, by the lists that pacman has then.
+told() {
+  (
+    pacman-conf() { printf '%s\n' "${names[@]}"; }
+    # shellcheck source=packaging/arch/skyarch-desktop/skyarch-config.install
+    source "$root/packaging/arch/skyarch-desktop/skyarch-config.install"
+    names=("$@")
+    post_upgrade
+  )
+}
+is "nothing is said where all is right" "$(told tested own)$(told skyarch core extra)" ""
+[[ $(told tested own multilib) == *"sudo /usr/lib/skyarch/only-tested"* ]] || fail "nor of Arch's lists beside the tested one"
+[[ $(told skyarch own) == *"no list with Arch's packages"* ]] || fail "nor that there is no Arch, as after going back to an older skyarch-config"
+grep -q 'install -Dm755 pacman/only-tested "$pkgdir/usr/lib/skyarch/only-tested"' "$root/packaging/arch/skyarch-desktop/PKGBUILD" ||
+  fail "what is named there isn't in the package"
 
 # And back to plain Arch, also when the tested list is gone.
 mv "$copied/tested.db" "$box/away"
