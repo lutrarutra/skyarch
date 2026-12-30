@@ -49,6 +49,8 @@ pub struct Status {
     pub confirm: Option<Confirm>,
     /// Whether they are held right now.
     pub holding: bool,
+    /// The other systems in skyarch's start menu, in [`State::Done`].
+    pub menu: Vec<String>,
     /// The service that says so, as the bus names it; empty when none runs. One that was started
     /// again has another name.
     pub service: String,
@@ -358,6 +360,7 @@ fn status(bus: &Connection, service: &str) -> Option<Status> {
         message: text("Message")?,
         confirm: text("Confirm").and_then(|json| serde_json::from_str(&json).ok()),
         holding: install.get_property("Holding").unwrap_or(false),
+        menu: install.get_property("Menu").unwrap_or_default(),
         service: service.to_owned(),
     })
 }
@@ -537,6 +540,11 @@ mod tests {
         fn message(&self) -> &str {
             "No network"
         }
+
+        #[zbus(property)]
+        fn menu(&self) -> Vec<String> {
+            vec!["Windows".into()]
+        }
     }
 
     /// The service's connection and the window's.
@@ -605,6 +613,7 @@ mod tests {
             (State::Failed, "desktop")
         );
         assert_eq!((status.confirm, status.holding), (None, false));
+        assert_eq!(status.menu, ["Windows"]);
         start(&window, "{}", secrets("hunter2", None).unwrap()).unwrap();
         let (answers, json) = hears.recv().unwrap();
         assert_eq!(json, r#"{"password":"hunter2"}"#);

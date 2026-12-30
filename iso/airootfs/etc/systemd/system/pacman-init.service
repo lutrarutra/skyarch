@@ -1,7 +1,9 @@
 [Unit]
 Description=Make pacman's keyring
 Documentation=man:pacman-key(8)
-# A new master key for every start: one inside the image would be everybody's.
+# A new master key each time: one inside the image would be everybody's. Not at the start of the medium, when the clock
+# may be hours off: skyarch-installd starts this anew for each try, once the clock is right (keyring.rs). For pacman by
+# hand: systemctl restart pacman-init
 RequiresMountsFor=/etc/pacman.d/gnupg
 BindsTo=etc-pacman.d-gnupg.mount
 After=etc-pacman.d-gnupg.mount
@@ -10,8 +12,6 @@ Before=archlinux-keyring-wkd-sync.service
 [Service]
 Type=oneshot
 RemainAfterExit=yes
+ExecStart=/usr/bin/find /etc/pacman.d/gnupg -xdev -mindepth 1 -delete
 ExecStart=/usr/bin/pacman-key --init
 ExecStart=/usr/bin/pacman-key --populate
-
-[Install]
-WantedBy=multi-user.target

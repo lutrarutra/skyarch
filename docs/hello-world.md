@@ -81,7 +81,7 @@ architecture.md, "Foundations for later features"):
   arguments for wl_surface.attach", so GPU-rendered apps such as kitty die on start. VM-only
   workaround: `hl.env("LIBGL_ALWAYS_SOFTWARE", "1")` inside `hl.on("hyprland.start", …)`, so apps
   render in software and send shared-memory buffers. Not at the top level of the config: there
-  Hyprland applies it to itself, finds no GPU renderer and freezes. *To verify*: whether Firefox needs the same, and whether to report it to
+  Hyprland applies it to itself, finds no GPU renderer and freezes. The login screen's greeter gets it from `skyarch-login`. *To verify*: whether Firefox needs the same, and whether to report it to
   Hyprland.
 - No shared clipboard with Windows. VMware's helper (`vmware-user`) is an X11 program, and Hyprland
   only passes the clipboard between XWayland and Wayland apps while an X11 window has keyboard focus

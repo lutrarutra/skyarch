@@ -52,6 +52,8 @@ struct Paths {
     screens: PathBuf,
     boot: PathBuf,
     kernel: PathBuf,
+    /// Who made the computer.
+    vendor: PathBuf,
     /// The longest to the first picture, and without a sign of life after it.
     first: Duration,
     silence: Duration,
@@ -71,6 +73,7 @@ impl Default for Paths {
             screens: "/sys/class/drm".into(),
             boot: "/proc/sys/kernel/random/boot_id".into(),
             kernel: "/proc/cmdline".into(),
+            vendor: "/sys/class/dmi/id/sys_vendor".into(),
             first: Duration::from_secs(10),
             silence: Duration::from_secs(10),
             settled: Duration::from_secs(120),
@@ -96,6 +99,7 @@ impl Paths {
                 "--screens" => paths.screens = value.into(),
                 "--boot" => paths.boot = value.into(),
                 "--kernel" => paths.kernel = value.into(),
+                "--vendor" => paths.vendor = value.into(),
                 "--first-ms" => paths.first = time()?,
                 "--silence-ms" => paths.silence = time()?,
                 "--settled-ms" => paths.settled = time()?,
@@ -300,7 +304,13 @@ impl Both {
             .spawn()
             .map_err(|e| missing(&paths.compositor, e))?;
         drop(listener);
-        let greeter = program(&paths.greeter)
+        let mut greeter = program(&paths.greeter);
+        if fs::read_to_string(&paths.vendor).is_ok_and(|vendor| vendor.trim() == "VMware, Inc.") {
+            // Hyprland refuses the GPU buffers apps make there (docs/hello-world.md) and keeps the GPU itself.
+            // skyarch-hw-vmware tells the session's apps the same, but there is no session yet.
+            greeter.env("LIBGL_ALWAYS_SOFTWARE", "1");
+        }
+        let greeter = greeter
             .arg("--state")
             .arg(&paths.state)
             .env("WAYLAND_DISPLAY", &name)

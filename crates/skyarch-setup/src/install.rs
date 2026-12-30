@@ -126,6 +126,8 @@ pub struct Partition {
     pub label: String,
     /// What it is for, as docs/onboarding.md lists it.
     pub what: String,
+    /// Windows' start program is on it.
+    pub starts_windows: bool,
     pub room: Room,
 }
 
@@ -271,7 +273,8 @@ impl Disk {
     }
 
     fn has_windows(&self) -> bool {
-        (self.partitions.iter()).any(|part| matches!(&*part.what, "windows" | "locked"))
+        (self.partitions.iter())
+            .any(|part| part.starts_windows || matches!(&*part.what, "windows" | "locked"))
     }
 
     /// What is on it, which goes.
@@ -710,6 +713,28 @@ pub fn stage(id: &str) -> usize {
     STAGES.iter().position(|(s, _)| *s == id).unwrap_or(0)
 }
 
+/// What comes after an install beside other systems, of which these are in skyarch's start menu.
+pub fn after(menu: &[String]) -> String {
+    let Some((last, first)) = menu.split_last() else {
+        return "skyarch starts by itself from now on. The installer found no other system on this disk that its start \
+                menu could offer. If there is one on this computer, choose it in the computer's own start menu (often \
+                F12, F11 or Esc)."
+            .into();
+    };
+    let (names, starts) = match first {
+        [] => (format!("skyarch and {last}"), last.as_str()),
+        _ => (
+            format!("skyarch, {} and {last}", first.join(", ")),
+            "another one",
+        ),
+    };
+    format!(
+        "At the start a menu lets you choose between {names}. If {starts} starts without asking, as after a large \
+         Windows update, choose skyarch in the computer's own start menu (often F12, F11 or Esc), or put \
+         \u{201c}Linux Boot Manager\u{201d} first in its settings."
+    )
+}
+
 /// What a line of the installer means, in words for under the stage's name: `archinstall`'s and
 /// pacman's lines, and the service's own. None for one that says nothing to most people; the details
 /// have them all as they are.
@@ -722,6 +747,19 @@ pub fn said(line: &str) -> Option<String> {
             [name] => format!("Installing {name}"),
             _ => format!("Installing {} packages: {}", names.len(), names.join(", ")),
         });
+    }
+    // `Total ( 20/148)  560.9 MiB  7.67 MiB/s 00:11 [####---]  86%`, under the names of the packages.
+    if let Some((count, rest)) = (line.strip_prefix("Total ("))
+        .and_then(|rest| rest.split_once(')'))
+        .filter(|(_, rest)| rest.ends_with('%'))
+    {
+        let (n, all) = count.split_once('/')?;
+        let percent = rest.split_whitespace().next_back()?.trim_end_matches('%');
+        return Some(format!(
+            "Downloading the packages ({} of {}, {percent} %)",
+            n.trim(),
+            all.trim()
+        ));
     }
     if let Some(time) = line.strip_prefix("Nothing new from archinstall for ") {
         return Some(format!("Still at it, with nothing new for {time}"));
@@ -758,6 +796,7 @@ pub fn said(line: &str) -> Option<String> {
             "The clock wasn't set",
             "The clock wasn't set from the network; going on",
         ),
+        ("Making pacman's keyring", "Getting ready to check packages"),
         ("Starting device modifications", "Preparing the disk"),
         ("Starting installation", "Beginning with the base system"),
         ("Setting up swap on zram", "Setting up compressed memory"),
@@ -865,6 +904,7 @@ mod tests {
             fs: fs.into(),
             label: label.into(),
             what: what.into(),
+            starts_windows: false,
             room: Room {
                 size,
                 usable,
@@ -964,7 +1004,14 @@ mod tests {
             all.keeps_windows(&[shared(), other.clone()]),
             "it is on the other"
         );
-        assert!(!all.keeps_windows(&[other]));
+        assert!(!all.keeps_windows(std::slice::from_ref(&other)));
+
+        // Windows' partition is on a disk that can't be read, and it starts from this one.
+        let mut start = shared();
+        start.partitions.truncate(1);
+        assert!(!all.keeps_windows(&[start.clone(), other.clone()]));
+        start.partitions[0].starts_windows = true;
+        assert!(all.keeps_windows(&[start, other]));
     }
 
     #[test]
@@ -1086,6 +1133,20 @@ mod tests {
     }
 
     #[test]
+    fn the_start_menu_is_told_as_it_is() {
+        let after = |menu: &[&str]| after(&menu.iter().map(|&m| m.into()).collect::<Vec<_>>());
+        let windows = after(&["Windows"]);
+        assert!(windows.contains("between skyarch and Windows. If Windows starts"));
+        let two = after(&["Windows", "Fedora"]);
+        assert!(two.contains("between skyarch, Windows and Fedora. If another one starts"));
+        let none = after(&[]);
+        assert!(
+            !none.contains("choose between") && none.contains("F12"),
+            "{none}"
+        );
+    }
+
+    #[test]
     fn the_installers_lines_are_told_in_words() {
         for (line, words) in [
             (
@@ -1116,6 +1177,11 @@ mod tests {
                 "Preparing the disk",
             ),
             (
+                "Total ( 20/148)  560.9 MiB  7.67 MiB/s 00:11 [###################-----]  86%",
+                "Downloading the packages (20 of 148, 86 %)",
+            ),
+            ("Making pacman's keyring", "Getting ready to check packages"),
+            (
                 "Nothing new from archinstall for 3 minutes",
                 "Still at it, with nothing new for 3 minutes",
             ),
@@ -1127,6 +1193,8 @@ mod tests {
             "Traceback (most recent call last):",
             "(3/9) Reloading system manager configuration...",
             "Running /usr/bin/genfstab",
+            "Total Installed Size:  9000.00 MiB",
+            "Total (",
             "(",
         ] {
             assert_eq!(said(raw), None, "{raw}");

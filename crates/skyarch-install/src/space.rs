@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::disks::{self, Disk, MIB, SMALLEST};
 use crate::table::{self, Change, Entry, New, Piece, Table, Unread};
-use crate::{finish, ntfs};
+use crate::{fat, finish, ntfs, others};
 
 /// The partition to start from. The same as on a whole drive.
 pub const BOOT: u64 = 1024 * MIB;
@@ -86,7 +86,13 @@ impl Room {
 pub fn look(disks: &mut [Disk]) {
     for disk in disks.iter_mut().filter(|disk| disk.usable) {
         let table = table::read(&disks::node(&disk.name), disk.sector);
-        look_at(disk, table, |part| ntfs::top_folder(&disks::node(part)));
+        let (drive, sector) = (disks::node(&disk.name), disk.sector);
+        look_at(
+            disk,
+            table,
+            |part| ntfs::top_folder(&disks::node(part)),
+            |entry| fat::has(&drive, entry.start * sector, others::WINDOWS),
+        );
     }
 }
 
@@ -94,6 +100,7 @@ pub fn look_at(
     disk: &mut Disk,
     table: Result<Table, Unread>,
     top_folder: impl Fn(&str) -> std::io::Result<Vec<String>>,
+    starts_windows: impl Fn(&Entry) -> std::io::Result<bool>,
 ) {
     let table = match table {
         Ok(table) if knows(disk, &table) => table,
@@ -150,6 +157,16 @@ pub fn look_at(
                 why: String::new(),
             }
         };
+    }
+    let has_windows = (disk.partitions.iter()).any(|p| matches!(p.what, "windows" | "locked"));
+    for part in disk.partitions.iter_mut().filter(|p| p.what == "start") {
+        let entry = table.entries.iter().find(|e| e.number == part.number);
+        part.starts_windows = entry.is_some_and(|entry| {
+            starts_windows(entry).unwrap_or_else(|e| {
+                eprintln!("skyarch-installd: {}: {e}", part.name);
+                has_windows
+            })
+        });
     }
     let size = free(&table).map_or(0, |stretch| stretch.bytes(&table));
     disk.free = if table.entries.len() - ours.len() + 2 > table.room {
@@ -1017,6 +1034,7 @@ pub mod tests {
                 fs: (*fs).into(),
                 label: String::new(),
                 what: "",
+                starts_windows: false,
                 room: Room::default(),
                 number: entry.number,
                 start: entry.start * drive.sector,
@@ -1027,9 +1045,12 @@ pub mod tests {
 
     fn looked(drive: &Drive, fs: &[&str], top: &[&str]) -> Disk {
         let mut disk = seen(drive, fs);
-        look_at(&mut disk, table::read(&drive.path(), drive.sector), |_| {
-            Ok(top.iter().map(|name| (*name).to_owned()).collect())
-        });
+        look_at(
+            &mut disk,
+            table::read(&drive.path(), drive.sector),
+            |_| Ok(top.iter().map(|name| (*name).to_owned()).collect()),
+            |entry| fat::has(&drive.path(), entry.start * drive.sector, others::WINDOWS),
+        );
         disk
     }
 
@@ -1056,10 +1077,52 @@ pub mod tests {
         let locked = looked(&drive, &["vfat", "", "BitLocker", "ntfs"], &[]);
         assert!(!locked.partitions[2].room.usable && locked.partitions[2].what == "locked");
         let mut unread = seen(&drive, &["vfat", "", "ntfs", "ntfs"]);
-        look_at(&mut unread, table::read(&drive.path(), 512), |_| {
-            Err(std::io::Error::other("made up"))
-        });
+        look_at(
+            &mut unread,
+            table::read(&drive.path(), 512),
+            |_| Err(std::io::Error::other("made up")),
+            |_| Ok(false),
+        );
         assert!(!unread.partitions[2].room.usable);
+    }
+
+    /// The partition Windows starts from is on this drive and Windows on another, or the other way round.
+    #[test]
+    fn windows_starts_from_where_its_start_program_is() {
+        const APART: &str = "\
+            size=1GiB, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B\n\
+            size=40GiB, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7\n";
+        let starts = |disk: &Disk| -> Vec<bool> {
+            (disk.partitions.iter())
+                .map(|part| part.starts_windows)
+                .collect()
+        };
+        let drive = Drive::new("apart", 512, APART, 0);
+        let fs = ["vfat", "ntfs"];
+        let start = drive.table().entries[0].start * 512;
+        let put = |system: &fat::tests::Image| {
+            let bytes = std::fs::read(&system.0).unwrap();
+            // The images have it at 1 MiB.
+            drive
+                .file()
+                .write_all_at(&bytes[MIB as usize..], start)
+                .unwrap();
+        };
+        put(&fat::tests::windows("apart", 5));
+        let games = looked(&drive, &fs, &["$MFT", "Games"]);
+        assert_eq!(starts(&games), [true, false]);
+        assert!(games.free.usable);
+        let json = serde_json::to_value(&games).unwrap();
+        assert_eq!(json["partitions"][0]["starts_windows"], true);
+
+        // Windows here has its start program elsewhere, and there is none to offer.
+        put(&fat::tests::windows("apart-empty", 0));
+        assert_eq!(starts(&looked(&drive, &fs, &["Windows"])), [false, false]);
+
+        // It can't be read: then Windows beside it is the best guess there is.
+        drive.file().write_all_at(&[0; 512], start).unwrap();
+        assert_eq!(starts(&looked(&drive, &fs, &["Windows"])), [true, false]);
+        assert_eq!(starts(&looked(&drive, &fs, &["Games"])), [false, false]);
     }
 
     #[test]
@@ -1087,11 +1150,16 @@ pub mod tests {
         let mut other = drive.table();
         other.entries[3].kind = "7C3457EF-0000-11AA-AA11-00306543ECAC".into();
         let mut disk = seen(&drive, &["vfat", "ext4", "swap", "apfs"]);
-        look_at(&mut disk, Ok(other), |_| Ok(Vec::new()));
+        look_at(&mut disk, Ok(other), |_| Ok(Vec::new()), |_| Ok(false));
         assert_eq!(disk.partitions[3].what, "other");
         let mut disk = seen(&drive, &["vfat", "ext4", "swap", ""]);
         disk.partitions[1].size += 512;
-        look_at(&mut disk, Ok(drive.table()), |_| Ok(Vec::new()));
+        look_at(
+            &mut disk,
+            Ok(drive.table()),
+            |_| Ok(Vec::new()),
+            |_| Ok(false),
+        );
         assert!(!disk.free.usable && disk.free.why.contains("Restart"));
         assert!(disk.partitions.iter().all(|part| !part.room.usable));
     }
@@ -1121,7 +1189,7 @@ pub mod tests {
         let mut table = room.table();
         table.room = 3;
         let mut disk = seen(&room, &["", ""]);
-        look_at(&mut disk, Ok(table), |_| Ok(Vec::new()));
+        look_at(&mut disk, Ok(table), |_| Ok(Vec::new()), |_| Ok(false));
         assert!(disk.free.why.contains("full"));
 
         for (unread, words) in [
@@ -1130,7 +1198,7 @@ pub mod tests {
             (Unread::Damaged(String::new()), "damaged"),
         ] {
             let mut disk = room.disk();
-            look_at(&mut disk, Err(unread), |_| Ok(Vec::new()));
+            look_at(&mut disk, Err(unread), |_| Ok(Vec::new()), |_| Ok(false));
             assert!(
                 !disk.free.usable && disk.free.why.contains(words),
                 "{:?}",

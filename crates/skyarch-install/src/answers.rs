@@ -369,6 +369,7 @@ pub mod tests {
             fs: String::new(),
             label: String::new(),
             what: "",
+            starts_windows: false,
             room: room(usable),
             number: 1,
             start: 0,

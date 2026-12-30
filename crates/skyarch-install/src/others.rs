@@ -12,25 +12,26 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use crate::firmware::{self, Line};
-use crate::space::ESP;
 use crate::table::Entry;
 
 /// A system the firmware can start.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct System {
-    title: String,
+    pub title: String,
     /// The partition's UUID, and the file on it that starts the system.
     uuid: String,
     file: String,
 }
 
-const WINDOWS: &str = "/EFI/Microsoft/Boot/bootmgfw.efi";
+/// Windows' start program, where it always is.
+pub const WINDOWS: &str = "/EFI/Microsoft/Boot/bootmgfw.efi";
 
-/// The systems on these partitions, as the firmware lists them in `variables`.
+/// The systems on these partitions, as the firmware lists them in `variables`, and Windows where its start program
+/// is, listed or not: Windows itself may well be on another drive.
 pub fn systems<'a>(
     variables: &Path,
     neighbours: impl Iterator<Item = &'a Entry>,
-    has_windows: bool,
+    starts_windows: impl Fn(&Entry) -> bool,
 ) -> Vec<System> {
     let neighbours: Vec<&Entry> = neighbours.collect();
     let mut systems: Vec<System> = Vec::new();
@@ -41,9 +42,9 @@ pub fn systems<'a>(
             systems.push(system);
         }
     }
-    // Some firmware forgets what it can start.
-    if has_windows && !systems.iter().any(|system| system.title == "Windows") {
-        let start = neighbours.iter().find(|entry| entry.kind == ESP);
+    // Some firmware forgets what it can start. The hook adds a line of its own then.
+    if !systems.iter().any(|system| system.title == "Windows") {
+        let start = neighbours.iter().find(|entry| starts_windows(entry));
         systems.extend(start.map(|entry| System {
             title: "Windows".into(),
             uuid: entry.uuid.clone(),
@@ -146,6 +147,7 @@ pub fn add(target: &Path, systems: &[System]) -> io::Result<()> {
 mod tests {
     use super::*;
     use crate::firmware::tests::{Variables, stored};
+    use crate::space::ESP;
     use std::path::PathBuf;
     use std::process::{Command, Stdio};
 
@@ -203,17 +205,21 @@ mod tests {
         put("0005", &stored("Cut", 2, r"\EFI\cut.efi")[..60]);
         put("Order", &[7, 0, 0, 0, 0, 0]);
         let parts = [entry('1', ESP), entry('2', ESP)];
-        let found = systems(&dir.0, parts.iter(), true);
+        let found = systems(&dir.0, parts.iter(), |_| true);
         let titles: Vec<&str> = found.iter().map(|s| s.title.as_str()).collect();
         assert_eq!(titles, ["Windows", "Fedora"]);
         assert_eq!(found[0].uuid, "11111111-1111-1111-1111-111111111111");
         assert_eq!(found[1].file, "/EFI/fedora/shimx64.efi");
 
-        // The firmware knows nothing: Windows is where it always is.
-        let forgot = systems(Path::new("/no such folder"), parts.iter(), true);
+        // The firmware knows nothing: Windows is where its start program was found.
+        let nowhere = Path::new("/no such folder");
+        let forgot = systems(nowhere, parts.iter(), |entry| entry.uuid == parts[1].uuid);
         assert_eq!(forgot.len(), 1);
-        assert_eq!(forgot[0].file, WINDOWS);
-        assert!(systems(Path::new("/no such folder"), parts.iter(), false).is_empty());
+        assert_eq!(
+            (&*forgot[0].title, &forgot[0].uuid, &*forgot[0].file),
+            ("Windows", &parts[1].uuid, WINDOWS)
+        );
+        assert!(systems(nowhere, parts.iter(), |_| false).is_empty());
     }
 
     #[test]

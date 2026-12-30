@@ -18,6 +18,7 @@ use crate::medium::Medium;
 use crate::nvidia;
 use crate::others;
 use crate::space::Made;
+use crate::table::Entry;
 
 /// `made` are the partitions beside what else is on the drive; None on a whole one.
 pub fn finish(
@@ -45,19 +46,19 @@ pub fn finish(
         reporter.line(&format!("The way back from NVIDIA's driver: {e}"));
     }
     if let Some(made) = made {
-        let has_windows = disk
-            .partitions
-            .iter()
-            .any(|part| part.what == "windows" || part.what == "locked");
+        let starts_windows = |entry: &Entry| {
+            (disk.partitions.iter()).any(|part| part.number == entry.number && part.starts_windows)
+        };
         let systems = others::systems(
             Path::new(firmware::VARIABLES),
             made.neighbours(),
-            has_windows,
+            starts_windows,
         );
         step(
             "The other systems in the boot menu",
             others::add(target, &systems),
         )?;
+        reporter.progress.get().menu = systems.into_iter().map(|system| system.title).collect();
     }
     step("The keyboard layout", copy_keyboard(Path::new("/"), target))?;
     step("The networks", copy_networks(Path::new("/"), target))?;

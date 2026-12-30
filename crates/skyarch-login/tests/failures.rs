@@ -73,6 +73,7 @@ impl Stage {
             "text",
             "boot",
             "kernel",
+            "vendor",
         ] {
             command.arg(format!("--{flag}")).arg(self.folder.join(flag));
         }
@@ -175,6 +176,30 @@ fn a_login_starts_the_session_and_no_text() {
         assert_eq!(stage.run(), None);
     }
     assert_eq!(stage.count("compositor"), 3);
+}
+
+/// VMware's graphics can't show what the greeter would draw with them, and Hyprland needs them.
+#[test]
+fn only_the_greeter_draws_in_software_and_only_in_vmware() {
+    for (n, (vendor, expected)) in [("VMware, Inc.\n", "1"), ("QEMU\n", ""), ("", "")]
+        .into_iter()
+        .enumerate()
+    {
+        let stage = Stage::new(&format!("vendor-{n}"));
+        stage.write("vendor", vendor);
+        let says =
+            |name: &str| format!("echo \"$LIBGL_ALWAYS_SOFTWARE\" > \"${{0%/*}}/{name}-gl\"");
+        stage.script("compositor", &format!("{}; {LIVES}", says("compositor")));
+        let shows = "sleep 0.1; echo shown; echo session; exec sleep 60";
+        stage.script("greeter", &format!("{}; {shows}", says("greeter")));
+        assert_eq!(stage.run(), None);
+        let said = |name: &str| {
+            let said = fs::read_to_string(stage.folder.join(format!("{name}-gl"))).unwrap();
+            said.trim().to_owned()
+        };
+        assert_eq!(said("greeter"), expected, "{vendor}");
+        assert_eq!(said("compositor"), "", "{vendor}");
+    }
 }
 
 /// Each of them ends with the text login that says why, and not again in this start of the computer.

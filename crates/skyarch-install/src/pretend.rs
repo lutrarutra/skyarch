@@ -2,9 +2,10 @@
 
 use std::time::Duration;
 
+use crate::answers::Answers;
 use crate::disks::{Disk, MIB, Partition};
 use crate::job::{Reporter, Stage, Stopped};
-use crate::space::{self, ESP, FILES, REPAIR, RESERVED, Room};
+use crate::space::{self, ESP, FILES, Place, REPAIR, RESERVED, Room};
 use crate::table::{Entry, Table, Unread};
 
 pub fn disks() -> Vec<Disk> {
@@ -66,7 +67,7 @@ pub fn disks() -> Vec<Disk> {
     for disk in all.iter_mut().filter(|disk| disk.usable) {
         let table = disk.table.take().ok_or(Unread::Missing);
         let labels = disk.partitions.clone();
-        space::look_at(disk, table, |name| {
+        let top_folder = |name: &str| {
             let named = |label: &str| labels.iter().any(|p| p.name == name && p.label == label);
             let folder = if named("Windows") {
                 "Windows"
@@ -74,7 +75,8 @@ pub fn disks() -> Vec<Disk> {
                 "Pictures"
             };
             Ok(vec![folder.into()])
-        });
+        };
+        space::look_at(disk, table, top_folder, |_| Ok(true));
     }
     all
 }
@@ -108,6 +110,7 @@ fn partition(disk: &mut Disk, parts: &[Made], last: Option<Made>) {
             fs: fs.into(),
             label: label.into(),
             what: "",
+            starts_windows: false,
             room: Room::default(),
             number,
             start: start * MIB,
@@ -124,7 +127,12 @@ fn partition(disk: &mut Disk, parts: &[Made], last: Option<Made>) {
 }
 
 /// Goes through the stages in about half a minute.
-pub fn install(disk: &Disk, fail: bool, reporter: &Reporter) -> Result<(), Stopped> {
+pub fn install(
+    answers: &Answers,
+    disk: &Disk,
+    fail: bool,
+    reporter: &Reporter,
+) -> Result<(), Stopped> {
     let stages: [(Stage, u64, &[&str]); 6] = [
         (
             Stage::Checking,
@@ -185,6 +193,9 @@ pub fn install(disk: &Disk, fail: bool, reporter: &Reporter) -> Result<(), Stopp
                 disk.name
             )));
         }
+    }
+    if answers.place != Place::Disk && disk.partitions.iter().any(|part| part.starts_windows) {
+        reporter.progress.get().menu = vec!["Windows".into()];
     }
     Ok(())
 }

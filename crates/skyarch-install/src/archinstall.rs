@@ -322,7 +322,10 @@ pub fn run(
             if let Some(stage) = stage(&line) {
                 reporter.stage(stage);
             }
-            reporter.line(&line);
+            // It says so with the last stage still to come.
+            if !line.contains("You may reboot when ready") {
+                reporter.line(&line);
+            }
             last.push_back(line);
             if last.len() > 40 {
                 last.pop_front();

@@ -1,7 +1,6 @@
 //! One install, from the confirmation to the finished system, and how far it is.
 
 use std::path::PathBuf;
-use std::process::Command;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 use std::{fs, io, thread};
@@ -15,7 +14,8 @@ use crate::medium::Medium;
 use crate::password::{self, Secrets};
 use crate::space::{self, Place};
 use crate::{
-    Backend, archinstall, bus, device, finish, firmware, keys, nvidia, pretend, shown, table,
+    Backend, archinstall, bus, device, finish, firmware, keyring, keys, nvidia, pretend, shown,
+    table,
 };
 
 /// `archinstall`'s own mount point.
@@ -104,6 +104,8 @@ pub struct Status {
     pub confirm: Option<Confirm>,
     /// Whether the keys are down.
     pub holding: bool,
+    /// The other systems in skyarch's start menu, once they are in it.
+    pub menu: Vec<String>,
     /// Cancel was asked for.
     cancelled: bool,
     /// The disk may be written to from now on: too late to cancel.
@@ -281,6 +283,10 @@ impl Reporter {
             Err(Stopped::Unconfirmed(why)) => (State::Ready, why),
             Err(Stopped::Failed(why)) => (State::Failed, why),
         };
+        if state == State::Failed {
+            // For the journal, and for Details, which would be empty where nothing was said before.
+            message.lines().for_each(|line| self.line(line));
+        }
         {
             let mut status = self.progress.get();
             status.state = state;
@@ -321,7 +327,7 @@ pub fn start(
             }
             Backend::Pretend { fail, mut hands } => reporter
                 .confirm(&mut hands, &answers, &disk, warning, by)
-                .and_then(|()| pretend::install(&disk, fail, &reporter)),
+                .and_then(|()| pretend::install(&answers, &disk, fail, &reporter)),
         });
         reporter.end(outcome);
     });
@@ -356,8 +362,8 @@ fn install(
     drop(password);
     let keymap = keymap(&reporter.connection, &answers.keyboard)
         .map_err(|e| format!("The keyboard layout: {e}"))?;
-    wait_for_clock(reporter)?;
-    wait_for_keyring()?;
+    // Until the end: a clock that is set in the middle would make the keyring invalid.
+    let _steady = keyring::ready(keyring::Medium::new(reporter)?)?;
 
     // The service's own folder in /run, readable by root only.
     let run = runtime_directory()?;
@@ -477,45 +483,6 @@ fn keymap(connection: &Connection, keyboard: &Keyboard) -> zbus::Result<String> 
     } else {
         keymap
     })
-}
-
-/// Waits a while for the clock to be set: with a wrong one no package's signature is valid.
-/// Goes on without, since a network may block the time servers and the clock be right anyway.
-fn wait_for_clock(reporter: &Reporter) -> Result<(), Stopped> {
-    let timedated =
-        zbus::blocking::proxy::Builder::<zbus::blocking::Proxy>::new(&reporter.connection)
-            .destination("org.freedesktop.timedate1")
-            .and_then(|b| b.path("/org/freedesktop/timedate1"))
-            .and_then(|b| b.interface("org.freedesktop.timedate1"))
-            // It doesn't announce changes of this property, so it is asked every time.
-            .map(|b| b.cache_properties(zbus::proxy::CacheProperties::No))
-            .and_then(|b| b.build())
-            .map_err(|e| format!("The clock: {e}"))?;
-    for second in 0..45 {
-        if timedated.get_property("NTPSynchronized").unwrap_or(false) {
-            return Ok(());
-        }
-        if second == 0 {
-            reporter.line("Waiting for the clock to be set from the network");
-        }
-        reporter.pause(Duration::from_secs(1))?;
-    }
-    reporter.line("The clock wasn't set from the network; going on");
-    Ok(())
-}
-
-/// The medium makes pacman's keyring when it starts; without it no package can be checked.
-/// `systemctl start` returns once it is made, at once if it was.
-fn wait_for_keyring() -> Result<(), String> {
-    let status = Command::new("systemctl")
-        .args(["start", "pacman-init.service"])
-        .status()
-        .map_err(|e| format!("systemctl: {e}"))?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err("pacman's keyring couldn't be made (pacman-init.service)".into())
-    }
 }
 
 fn in_vmware() -> bool {
