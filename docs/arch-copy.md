@@ -5,7 +5,7 @@ packages that were built for the one before don't fit any more, until we have bu
 be installed anew. Holding back one package doesn't help: the rest of Arch is already built for the new one.
 
 So skyarch keeps a copy of Arch, with a list that only goes forward to an Arch that skyarch was tried with. Usually that is a day old.
-**It is built and tried on one computer with made-up packages, and not turned on yet**: [Turning it on](#turning-it-on).
+**Turned on on 2026-12-30** for Macs and PCs: both lists were filled, tried and tested that day. The steps, and how to turn it off: [Turning it on](#turning-it-on).
 
 ## One list
 
