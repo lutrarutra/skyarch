@@ -30,6 +30,9 @@
 //! - `SetKey(server, url, key)`: for the address `url` that the person was shown (empty for `huggingface`), keeps a server's API key (or the Hugging Face token, for `huggingface`)
 //!   in the keyring; an empty key forgets it. The key passes over the session bus, as it does to the
 //!   Secret Service itself.
+//! - `SetPositions(name, unit)`: how a model is asked for positions on a screenshot: `thousandths`, `pixels`, or empty: as
+//!   skyarch finds. `CheckPositions(name)` has it click known places on made-up screens, which takes a while and costs what
+//!   its service asks for up to 36 requests, and keeps what it finds ([`skyarch_models::positions`]). `Services()` shows both.
 //!
 //! - `Program()` → JSON: how it is with llama.cpp, which runs them ([`crate::llama::State`]). `InstallProgram()`,
 //!   `RemoveProgram()` and `StopProgram()` (gives up either) return at once; `ProgramChanged(json)` tells each change, and
@@ -50,7 +53,9 @@ use serde_json::json;
 use skyarch_models::hf::{self, Hub};
 use skyarch_models::keyring::{HUGGING_FACE, Keyring};
 use skyarch_models::told::{self, Wanted};
-use skyarch_models::{Api, Catalog, Hosted, LOCAL, Offered, Paths, Server, Unlisted};
+use skyarch_models::{
+    Api, Catalog, Coordinates, Hosted, LOCAL, Offered, Paths, Server, Unlisted, positions,
+};
 use zbus::message::Header;
 use zbus::{fdo, interface};
 
@@ -278,7 +283,8 @@ impl Models1 {
         let paths = paths()?;
         off_thread(move || {
             if let Some(id) = name.strip_prefix(&format!("{LOCAL}/")) {
-                return skyarch_models::local::remove(&paths.models, id);
+                skyarch_models::local::remove(&paths.models, id)?;
+                return positions::forget(&paths, &name);
             }
             Catalog::change(&paths, |catalog| match catalog.remove(&name) {
                 true => Ok(()),
@@ -337,6 +343,42 @@ impl Models1 {
         person::asks(&header, connection).await?;
         let started = blocking::unblock(move || crate::model::start_local(&id)).await;
         started.map_err(fdo::Error::Failed)
+    }
+
+    /// The person has the model `name` asked for positions in `unit`; empty: as skyarch finds.
+    async fn set_positions(
+        &self,
+        name: String,
+        unit: String,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] connection: &zbus::Connection,
+    ) -> Result<()> {
+        person::asks(&header, connection).await?;
+        let chosen = match unit.as_str() {
+            "" => None,
+            unit => Some(Coordinates::named(unit).ok_or_else(|| {
+                fdo::Error::InvalidArgs("unit is thousandths, pixels or empty".into())
+            })?),
+        };
+        let paths = paths()?;
+        off_thread(move || positions::choose(&paths, &name, chosen)).await?;
+        refresh(connection);
+        Ok(())
+    }
+
+    /// Finds how the model `name` gives positions, and keeps it.
+    async fn check_positions(
+        &self,
+        name: String,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] connection: &zbus::Connection,
+    ) -> Result<()> {
+        // It may cost something.
+        person::decides(&header, connection).await?;
+        let checked = blocking::unblock(move || crate::model::check_positions(&name)).await;
+        checked.map_err(fdo::Error::Failed)?;
+        refresh(connection);
+        Ok(())
     }
 
     /// How it is with the program that runs the models on this computer, as JSON.

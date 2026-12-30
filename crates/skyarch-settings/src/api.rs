@@ -21,6 +21,7 @@ use skyarch_ui::{self as ui, Field, Row, Size, Toasts, Tone, Variant};
 use crate::pieces::{
     Following, Place, Rows, Switch, away, follow, keep, persons, tried, window_of,
 };
+use crate::positions;
 
 const ICON: &str = "lucide-key-round-symbolic";
 
@@ -273,10 +274,17 @@ impl ApiPage {
                 about => format!("{GONE} · {about}"),
             };
         }
-        let row = Row::new(model.shown(), &about)
-            .with(switch.widget())
-            .root()
-            .clone();
+        let mut row = Row::new(model.shown(), &about);
+        // One that is off isn't in the daemon's list, which keeps it.
+        if on {
+            let this = Rc::downgrade(self);
+            row = row.with(&positions::button(model, false, &self.agents, move || {
+                if let Some(this) = this.upgrade() {
+                    this.read();
+                }
+            }));
+        }
+        let row = row.with(switch.widget()).root().clone();
         // Under the service's name, not its icon.
         if let Some(line) = row.first_child() {
             line.set_margin_start(30);

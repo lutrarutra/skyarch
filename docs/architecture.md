@@ -2801,9 +2801,9 @@ waits, a spoken "yes" is refused, but after a reply it is the chat's next reques
   history. Prompts stay small and fast to prefill.
 - **Prompt order for caching:** system prompt and tool schemas first (stable across turns), then the
   observation, then the user's words last, so the observation can be prefilled while the user speaks.
-- **Model profiles:** a small data file per model family: image size limit, coordinate convention
-  (some families use 0–1000 normalized coordinates, others pixels), prompt quirks. Facts about the
-  model, not code around it.
+- **Model profiles:** what differs between models, such as how they give positions: in thousandths of the image
+  (0–1000) or in its pixels. Asked for the wrong ones, some do as they are asked and others click beside everything.
+  So each request says which, and it is known for each model ("How a model gives positions", below).
 - **Two provider interfaces,** both defined by us: `TurnModel` (send an observation, stream back text
   and actions) and `RealtimeSession` (continuous audio and frames in, actions out). The OpenAI-compatible
   chat API is the first `TurnModel`: `llama-server` by default, or any server that speaks it. Each other provider is one small module speaking that provider's protocol.
@@ -4295,6 +4295,40 @@ The models to choose from (`skyarch models`, crates/skyarch-models):
 reports `Progress` and `Done` signals, and updates `Agent1`'s model list after every change. `Start(id)` has the
 model server load a model, unless a chat works with another; `Rest(id)` has it let go. The first model
 that is added is the one skyarch's own agent uses.
+
+**How a model gives positions** (`skyarch_models::positions`). What holds is the first there is of:
+
+1. what the person chose for it;
+2. what a check of this very copy found;
+3. what our own tests found: the table below, which is `skyarch_model::tested`. A model is known in it by its name, so
+   also in another precision;
+4. pixels, for OpenAI's and Anthropic's models, at their own services and at OpenRouter;
+5. thousandths, which most models with open weights give.
+
+The first two are in the catalog, and go with the model when it is removed. The check asks the model to click known
+places on six screens of made-up programs (dev/positions), in thousandths and in pixels, and counts what it hits: 8
+requests where one way is clear. A model that does well in both is asked once more without a word on which to give, as it
+slips now and then in the one it didn't learn; that makes 36 at the most. If it then mixes the two, or it does too badly to
+tell, it is left to the rest of the list. Asking without a word on it is no shorter way: some models do mix them. The mouse
+button at each model in *API models* and *Local model* opens the choice and the check;
+`skyarch models positions NAME` does the same, as do `SetPositions` and `CheckPositions` on the bus. The agent may do
+neither, since a check costs money at a service.
+
+Of 18 real screens, each model hit so many (asked again, up to 2 more or fewer):
+
+| Model | Precision | Asked in thousandths | Asked in pixels | Used |
+| --- | --- | --- | --- | --- |
+| Gemma 4 26B-A4B | UD-Q4_K_M | 17 | 0 | thousandths |
+| Holo 3.1 9B | Q4_K_M | 18 | 0 | thousandths |
+| Holo4-35B-A3B | Q4_K_M | 18 | 0 | thousandths |
+| Muse Glimmer 1.5 | Q4_K | 18 | 7 | thousandths |
+| Qwen3-VL 4B, 8B | Q8_0 | 18 | 0 | thousandths |
+| Qwen3.5 4B | Q4_K_M | 14 | 0 | thousandths |
+| Qwen3.5 9B | Q4_K_M | 16 | 0 | thousandths |
+| Qwen3.8-27B | UD-Q4_K_M | 18 | 17 | thousandths |
+| Qwen4-35B-A3B | UD-Q4_K_M | 16 | 17 | thousandths |
+| Inkling 2 Mini | UD-Q4_K_M | 11 | 18 | pixels |
+| gpt-6-luna | OpenAI's API | 14 | 18 | pixels |
 
 **In Settings, under Agent**, are three pages (`skyarch-settings agents`, `api`, `local`;
 crates/skyarch-settings). *API models* has the services the person added, once for all agents, with their key

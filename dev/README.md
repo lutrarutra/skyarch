@@ -34,6 +34,12 @@ computer, and `cargo xtask deploy --undo` goes back to the installed packages.
 `box.sh`: a desktop of its own in a window, with its own systemd, bus and home folder and the packages of this source, to try
 own builds in ([docs/own-builds.md](../docs/own-builds.md)). It never touches the session it is started from.
 
+## positions/
+
+`screens.html` has the made-up screens on which a model is checked for how it gives positions, and `make.py CHROMIUM` draws them into
+`crates/skyarch-models/src/positions` and prints where the places to click are, for `positions.rs` there. To test a model for the table in
+`skyarch_model::tested`: `cargo run -p skyarch-models --example positions -- URL MODEL`.
+
 ## drops/
 
 `run.sh FOLDER` drags windows about in a desktop of its own, with the Hyprland in FOLDER, and compares the box that shows where one

@@ -63,7 +63,7 @@ impl ClaudeClient {
             server,
             client,
             runtime,
-            profile: Profile::for_model(model),
+            profile: Profile::in_pixels(model),
             longest: None,
             meter: None,
         })
@@ -78,6 +78,12 @@ impl ClaudeClient {
     /// The same client, never asking for a longer answer than the model gives.
     pub fn with_longest(mut self, tokens: Option<u64>) -> ClaudeClient {
         self.longest = tokens.and_then(|tokens| u32::try_from(tokens).ok());
+        self
+    }
+
+    /// The same client, for a model that gives positions so.
+    pub fn with_coordinates(mut self, coordinates: crate::Coordinates) -> ClaudeClient {
+        self.profile.coordinates = coordinates;
         self
     }
 

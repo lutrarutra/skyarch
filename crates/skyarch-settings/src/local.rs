@@ -25,6 +25,7 @@ use skyarch_ui::{self as ui, DownloadRow, Got, Row, Size, Toasts, Tone, Variant,
 
 use crate::api::{ask_secret, facts, refresh_lists, works_with};
 use crate::pieces::{Following, Place, Rows, away, follow, keep, tried, window_of};
+use crate::positions;
 
 const ICON: &str = "lucide-hard-drive-symbolic";
 /// How often it's looked at what runs, while the page is seen.
@@ -40,6 +41,9 @@ pub struct LocalPage {
     program: Rc<ProgramPart>,
     running: gtk::Box,
     running_row: Row,
+    /// The button that asks how the running one clicks, and of which model it is.
+    running_clicks: gtk::Box,
+    running_model: RefCell<Option<ServiceModel>>,
     memory: gtk::LevelBar,
     memory_words: gtk::Label,
     stop: gtk::Button,
@@ -100,10 +104,12 @@ impl LocalPage {
         stop.set_tooltip_text(Some(
             "It lets go of its memory, and starts again when it's asked",
         ));
+        let running_clicks = gtk::Box::new(Orientation::Horizontal, 0);
         let running_row = Row::new("", "")
             .with_icon(ICON)
             .with(&ui::badge("Running", Tone::Good))
             .with(&stop)
+            .with(&running_clicks)
             .under(&used);
         let list = ui::list();
         list.append(running_row.root());
@@ -154,6 +160,8 @@ impl LocalPage {
             program,
             running,
             running_row,
+            running_clicks,
+            running_model: RefCell::default(),
             memory,
             memory_words,
             stop,
@@ -364,8 +372,19 @@ impl LocalPage {
         });
         let row = Row::new(model.shown(), &about.join(", "))
             .with(&start)
+            .with(&self.clicks_button(model))
             .with(&remove);
         row.root().clone()
+    }
+
+    /// Asks how `model` is told to click.
+    fn clicks_button(self: &Rc<Self>, model: &ServiceModel) -> gtk::Button {
+        let this = Rc::downgrade(self);
+        positions::button(model, true, &self.agents, move || {
+            if let Some(this) = this.upgrade() {
+                this.read();
+            }
+        })
     }
 
     fn remove(self: &Rc<Self>, name: &str) {
@@ -437,7 +456,7 @@ impl LocalPage {
         });
     }
 
-    fn show_running(&self) {
+    fn show_running(self: &Rc<Self>) {
         let loaded = self.loaded.borrow();
         self.running.set_visible(loaded.is_some());
         let Some(loaded) = loaded.as_ref() else {
@@ -448,6 +467,13 @@ impl LocalPage {
         let name = loaded.model.strip_prefix("local/");
         let name = known.map_or(name.unwrap_or(&loaded.model), ServiceModel::shown);
         self.running_row.set_name(name);
+        if *self.running_model.borrow() != known.cloned() {
+            ui::clear(&self.running_clicks);
+            if let Some(model) = known {
+                self.running_clicks.append(&self.clicks_button(model));
+            }
+            *self.running_model.borrow_mut() = known.cloned();
+        }
         let exact = known.and_then(ServiceModel::exact);
         let works = works_with(&service);
         self.running_row.set_detail(&match exact {

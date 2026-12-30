@@ -27,6 +27,7 @@ pub mod logo;
 pub mod network;
 pub mod panel;
 mod pieces;
+mod positions;
 pub mod power;
 mod press;
 pub mod region;

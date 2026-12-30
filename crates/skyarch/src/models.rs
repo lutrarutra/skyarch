@@ -2,11 +2,17 @@
 
 use std::io::{self, BufRead, IsTerminal, Write};
 use std::path::PathBuf;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use clap::{Subcommand, ValueEnum};
 use skyarch_models::hf::{self, Hub};
 use skyarch_models::keyring::{HUGGING_FACE, Keyring};
-use skyarch_models::{Api, Catalog, Hosted, LOCAL, Paths, Server};
+use skyarch_models::positions::{self, By, Found, Positions};
+use skyarch_models::{Api, Catalog, Coordinates, Hosted, LOCAL, Paths, Server};
+
+/// How long the local model server may take to answer once started.
+const LOCAL_START: Duration = Duration::from_secs(15);
 
 #[derive(Debug, Subcommand)]
 pub enum ModelsCommand {
@@ -90,6 +96,20 @@ pub enum ModelsCommand {
         /// server/model, as `skyarch models list` shows it.
         name: String,
     },
+    /// Show or choose how a model gives positions on a screenshot, or check it.
+    ///
+    /// skyarch knows it of the models its makers tested. One that clicks beside everything is most likely asked in the
+    /// wrong way.
+    Positions {
+        /// server/model, as `skyarch models list` shows it.
+        name: String,
+        /// What it is to be asked for; `auto` is as skyarch finds.
+        #[arg(value_enum)]
+        unit: Option<UnitArg>,
+        /// Find it: the model clicks known places on made-up screens, in up to 36 requests, which a service charges for.
+        #[arg(long, conflicts_with = "unit")]
+        check: bool,
+    },
     /// Delete a local model's files, or take a hosted model or a server out of the list.
     Remove {
         /// server/model, or a server's name.
@@ -101,6 +121,13 @@ pub enum ModelsCommand {
 pub enum ApiArg {
     Openai,
     Anthropic,
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub enum UnitArg {
+    Auto,
+    Thousandths,
+    Pixels,
 }
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -315,9 +342,28 @@ pub fn run(command: ModelsCommand, out: &mut impl Write) -> Result<()> {
                 )?;
             }
         }
+        ModelsCommand::Positions { name, unit, check } => {
+            if let Some(unit) = unit {
+                let chosen = match unit {
+                    UnitArg::Auto => None,
+                    UnitArg::Thousandths => Some(Coordinates::Thousandths),
+                    UnitArg::Pixels => Some(Coordinates::Pixels),
+                };
+                positions::choose(&paths, &name, chosen)?;
+            }
+            if check {
+                check_positions(&paths, &name)?;
+            }
+            let catalog = Catalog::load(&paths)?;
+            if !skyarch_models::exists(&paths, &catalog, &name)? {
+                return Err(format!("{name} isn't in the list").into());
+            }
+            writeln!(out, "{}", told(&name, &catalog.positions_of(&name)))?;
+        }
         ModelsCommand::Remove { name } => {
             if let Some(id) = name.strip_prefix(&format!("{LOCAL}/")) {
                 skyarch_models::local::remove(&paths.models, id)?;
+                positions::forget(&paths, &name)?;
                 writeln!(out, "Deleted {name}.")?;
             } else {
                 if !Catalog::change(&paths, |catalog| Ok(catalog.remove(&name)))? {
@@ -336,6 +382,83 @@ fn say_what_it_needs(out: &mut impl Write, server: &Server) -> Result<()> {
         writeln!(out, "Not used yet: {}.", why.told(server))?;
     }
     Ok(())
+}
+
+/// Has the model `name` click known places, and keeps what it hits.
+fn check_positions(paths: &Paths, name: &str) -> Result<()> {
+    let choice =
+        skyarch_models::named(paths, name)?.ok_or_else(|| format!("{name} isn't in the list"))?;
+    if choice.server.id == LOCAL {
+        let until = Instant::now() + LOCAL_START;
+        skyarch_models::start_local_server()?;
+        while skyarch_models::available(&choice.server).is_err() {
+            if Instant::now() > until {
+                return Err("the local model server isn't answering".into());
+            }
+            thread::sleep(Duration::from_millis(200));
+        }
+    }
+    let asked = |coordinates| {
+        let choice = skyarch_models::Choice {
+            coordinates,
+            ..choice.clone()
+        };
+        skyarch_models::connect(&choice, None)
+    };
+    let tty = io::stderr().is_terminal();
+    let checked = positions::check(asked, |requests| {
+        if tty {
+            eprint!(
+                "\r\x1b[KRequest {} of at most {}",
+                requests + 1,
+                positions::REQUESTS
+            );
+        }
+        true
+    });
+    if tty {
+        eprintln!();
+    }
+    Ok(positions::found(paths, name, checked?)?)
+}
+
+/// How the model `name` is asked for positions, and why so.
+fn told(name: &str, positions: &Positions) -> String {
+    let used = positions.used.as_str();
+    let why = match (positions.by, positions.tested) {
+        (By::Person, _) => "you chose it".into(),
+        (By::Check, _) => "a check on this computer found it".into(),
+        (By::Tested, Some("API")) => "skyarch's makers tested it".into(),
+        (By::Tested, Some(precision)) => format!("skyarch's makers tested it, in {precision}"),
+        (By::Tested | By::Service, _) => "all models of its maker do".into(),
+        (By::Guess, _) => "most models do; nobody checked this one".into(),
+    };
+    let mut told = format!("{name} gives positions in {used}: {why}.");
+    if positions.by == By::Person && positions.automatic != positions.used {
+        told += &format!(
+            " By itself skyarch would take {}.",
+            positions.automatic.as_str()
+        );
+    }
+    if let Some((checked, found)) = positions.checked.zip(positions.found) {
+        told += &format!(
+            "\nThe last check: {} of {} places hit in thousandths, {} in pixels{}.",
+            checked.thousandths,
+            checked.of,
+            checked.pixels,
+            match found {
+                Found::Thousandths | Found::Pixels => "",
+                Found::Either => ", so either will do",
+                Found::Unclear => ", which is too few to tell",
+            }
+        );
+        if let Some((thousandths, pixels)) = checked.untold {
+            told += &format!(
+                " Left to itself, it gave thousandths {thousandths} times and pixels {pixels} times."
+            );
+        }
+    }
+    told
 }
 
 /// A client for Hugging Face, with the token from the keyring if one is kept there.

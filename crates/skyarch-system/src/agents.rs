@@ -311,6 +311,88 @@ pub struct ServiceModel {
     pub about: About,
     /// Its service has it no longer in its list.
     pub gone: bool,
+    /// How it is asked for positions on a screenshot.
+    pub positions: Positions,
+}
+
+/// In what a model gives positions on a screenshot.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Unit {
+    #[default]
+    Thousandths,
+    Pixels,
+}
+
+impl Unit {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Unit::Thousandths => "thousandths",
+            Unit::Pixels => "pixels",
+        }
+    }
+}
+
+/// Why a model is asked for positions so.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UnitBy {
+    Person,
+    /// Of this copy, here.
+    Check,
+    /// skyarch's makers tested the model.
+    Tested,
+    /// All models of its service do.
+    Service,
+    /// Most models do, and nobody looked.
+    #[default]
+    Guess,
+}
+
+/// How a model is asked for positions, and what is known of it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Positions {
+    pub used: Unit,
+    pub by: UnitBy,
+    /// What holds when the person chooses nothing.
+    pub automatic: Unit,
+    /// What the last check hit.
+    pub checked: Option<Checked>,
+    /// What came of it.
+    pub found: Option<Found>,
+    /// The precision skyarch's makers tested it in, if they did.
+    pub tested: Option<String>,
+}
+
+impl Positions {
+    /// Whether the person chose it.
+    pub fn is_chosen(&self) -> bool {
+        self.by == UnitBy::Person
+    }
+}
+
+/// What a check comes to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Found {
+    Thousandths,
+    Pixels,
+    /// It does as it is asked.
+    Either,
+    /// It hit too little to tell.
+    Unclear,
+}
+
+/// How many places a model hit, asked in each way, of `of`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+pub struct Checked {
+    pub thousandths: u32,
+    pub pixels: u32,
+    pub of: u32,
+    /// Of one that hit in both ways: what it gave when it wasn't told which, thousandths and pixels.
+    #[serde(default)]
+    pub untold: Option<(u32, u32)>,
 }
 
 /// What a service tells of a model; None: it doesn't say.
@@ -605,6 +687,10 @@ pub trait Agents: Debug + Send + Sync {
     fn add_model(&self, name: &str, window: Option<u64>) -> Result<(), Error>;
     /// Takes it off the list; one on this computer is deleted.
     fn remove_model(&self, name: &str) -> Result<(), Error>;
+    /// Has `server/model` asked for positions so; None: as skyarch finds.
+    fn set_positions(&self, name: &str, unit: Option<Unit>) -> Result<(), Error>;
+    /// Finds it, by some requests to the model, which take a while.
+    fn check_positions(&self, name: &str) -> Result<(), Error>;
 
     // The models on this computer.
     fn search(&self, words: &str) -> Result<Vec<Repository>, Error>;
@@ -918,6 +1004,18 @@ impl Agents for Daemon {
         self.wait(MODELS, "Remove", &(name,))
     }
 
+    fn set_positions(&self, name: &str, unit: Option<Unit>) -> Result<(), Error> {
+        self.wait(
+            MODELS,
+            "SetPositions",
+            &(name, unit.map_or("", Unit::as_str)),
+        )
+    }
+
+    fn check_positions(&self, name: &str) -> Result<(), Error> {
+        self.wait(MODELS, "CheckPositions", &(name,))
+    }
+
     fn search(&self, words: &str) -> Result<Vec<Repository>, Error> {
         let found: Vec<(String, u64, u64, bool)> = self.wait(MODELS, "Search", &(words,))?;
         let found = found
@@ -1087,6 +1185,18 @@ impl MadeUp {
             .filter(|asked| asked.starts_with("install ") || asked.starts_with("download"));
         Ok(u32::try_from(jobs.count()).unwrap_or_default())
     }
+}
+
+/// How the model `name` (`server/model`) is asked for positions.
+fn positions_of<'a>(
+    has: &'a mut Pretended,
+    name: &'a str,
+) -> impl Iterator<Item = &'a mut Positions> {
+    has.services
+        .iter_mut()
+        .flat_map(|service| &mut service.models)
+        .filter(move |model| model.name == name)
+        .map(|model| &mut model.positions)
 }
 
 impl Agents for MadeUp {
@@ -1273,6 +1383,39 @@ impl Agents for MadeUp {
         self.change(format!("remove_model {name}"), |has| {
             for one in &mut has.services {
                 one.models.retain(|model| model.name != name);
+            }
+        })
+    }
+
+    fn set_positions(&self, name: &str, unit: Option<Unit>) -> Result<(), Error> {
+        let what = format!("set_positions {name} {}", unit.map_or("auto", Unit::as_str));
+        self.change(what, |has| {
+            for one in positions_of(has, name) {
+                one.used = unit.unwrap_or(one.automatic);
+                one.by = match unit {
+                    Some(_) => UnitBy::Person,
+                    None if one.checked.is_some() => UnitBy::Check,
+                    None if one.tested.is_some() => UnitBy::Tested,
+                    None => UnitBy::Guess,
+                };
+            }
+        })
+    }
+
+    fn check_positions(&self, name: &str) -> Result<(), Error> {
+        self.change(format!("check_positions {name}"), |has| {
+            for one in positions_of(has, name) {
+                one.checked = Some(Checked {
+                    thousandths: 0,
+                    pixels: 4,
+                    of: 4,
+                    untold: None,
+                });
+                one.found = Some(Found::Pixels);
+                one.automatic = Unit::Pixels;
+                if one.by != UnitBy::Person {
+                    (one.used, one.by) = (Unit::Pixels, UnitBy::Check);
+                }
             }
         })
     }

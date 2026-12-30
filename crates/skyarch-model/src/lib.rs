@@ -10,6 +10,7 @@
 
 mod claude;
 mod list;
+pub mod tested;
 mod usage;
 
 pub use claude::ClaudeClient;
@@ -20,6 +21,7 @@ use std::fmt;
 use std::time::{Duration, Instant};
 
 use base64::Engine;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 /// How much a model thinks before it replies, least first. Which levels a model takes differs
@@ -193,12 +195,31 @@ pub trait TurnModel: fmt::Debug + Send + Sync {
 }
 
 /// How a model gives a position in an image.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Coordinates {
-    /// 0 to 1000 across the image, whatever its size (Qwen3-VL).
+    /// 0 to 1000 across the image, whatever its size: most local models.
+    #[default]
     Thousandths,
-    /// Pixels of the image as sent.
+    /// Pixels of the image as sent: OpenAI's and Anthropic's models, and some local ones.
     Pixels,
+}
+
+impl Coordinates {
+    pub const ALL: [Coordinates; 2] = [Coordinates::Thousandths, Coordinates::Pixels];
+
+    /// As it is written in the model list and on the command line.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Coordinates::Thousandths => "thousandths",
+            Coordinates::Pixels => "pixels",
+        }
+    }
+
+    /// The one written `name`.
+    pub fn named(name: &str) -> Option<Coordinates> {
+        Coordinates::ALL.into_iter().find(|c| c.as_str() == name)
+    }
 }
 
 /// What differs between models.
@@ -211,22 +232,46 @@ pub struct Profile {
 }
 
 impl Profile {
-    /// The profile for a model by name: Qwen3-VL, Qwen3.5, Qwen4 and Muse Glimmer give positions in
-    /// thousandths; others are assumed to give pixels until measured.
+    /// The profile for a model on an ordinary server: as it was tested ([`tested::of`]), else positions in thousandths,
+    /// which most local models give even when they are asked for pixels. The models of OpenAI and Anthropic keep to
+    /// pixels, also at a service that puts the maker before the model's name, as OpenRouter does. What the person chose,
+    /// or a check found, comes before all this (`skyarch_models::positions`).
     pub fn for_model(model: &str) -> Profile {
-        let name = model.to_lowercase();
-        // Measured (docs/reports/model-timing.md, and a dot test on Qwen4 with reasoning off;
-        // Qwen3.5 and Muse Glimmer 1.5 by asking for both on skyarch's own screens). Names vary by
-        // who made the file: `Qwen3-VL-8B-Instruct`, `Qwen3VL-8B-Instruct-Q8_0.gguf`.
-        let thousandths = ["qwen3-vl", "qwen3vl", "qwen3.5", "qwen4", "muse-glimmer"];
-        let coordinates = if thousandths.iter().any(|family| name.contains(family)) {
-            Coordinates::Thousandths
-        } else {
-            Coordinates::Pixels
-        };
+        if let Some(known) = tested::of(model) {
+            return Profile {
+                model: model.to_owned(),
+                coordinates: known.coordinates,
+            };
+        }
+        let maker = model.split_once('/').map(|(maker, _)| maker);
+        if matches!(maker, Some("openai" | "anthropic")) {
+            return Profile::in_pixels(model);
+        }
         Profile {
             model: model.to_owned(),
-            coordinates,
+            coordinates: Coordinates::Thousandths,
+        }
+    }
+
+    /// The profile for a model that gives positions in pixels of the image as sent: those at OpenAI's and Anthropic's own
+    /// APIs. Asked for thousandths, gpt-6-luna mixes the two.
+    pub fn in_pixels(model: &str) -> Profile {
+        Profile {
+            model: model.to_owned(),
+            coordinates: Coordinates::Pixels,
+        }
+    }
+
+    /// What the model is told of positions in an image of this size.
+    pub fn told(&self, width: u32, height: u32) -> String {
+        match self.coordinates {
+            Coordinates::Thousandths => "Positions are x and y in thousandths of the screenshot's \
+                width and height: 0,0 is the top left corner, 1000,1000 the bottom right."
+                .to_owned(),
+            Coordinates::Pixels => format!(
+                "Positions are x and y in pixels of the screenshot, which is {width}x{height}: 0,0 is \
+                 the top left corner."
+            ),
         }
     }
 
@@ -418,10 +463,19 @@ impl ChatClient {
         self
     }
 
-    /// The same client, putting a request's limits as `style` wants.
+    /// The same client, putting a request's limits as `style` wants. OpenAI's own models give positions in pixels.
     pub fn with_style(mut self, style: Style) -> ChatClient {
         self.style = style;
+        if style == Style::OpenAi {
+            self.profile.coordinates = Coordinates::Pixels;
+        }
         self.url = style.address(&self.server, self.bare, "chat/completions");
+        self
+    }
+
+    /// The same client, for a model that gives positions so. After [`ChatClient::with_style`], which has a word on it.
+    pub fn with_coordinates(mut self, coordinates: Coordinates) -> ChatClient {
+        self.profile.coordinates = coordinates;
         self
     }
 
@@ -866,27 +920,39 @@ mod tests {
 
     #[test]
     fn profiles_map_coordinates_to_fractions() {
-        let qwen = Profile::for_model("ggml-org/Qwen3-VL-2B-Instruct-GGUF");
-        assert_eq!(qwen.coordinates, Coordinates::Thousandths);
-        for name in [
-            r"G:\models\qwen3-vl-8b\Qwen3VL-8B-Instruct-Q8_0.gguf",
-            "Qwen3.5-4B-Q4_K_M.gguf",
-            "Qwen4-35B-A3B",
-            "Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf",
-        ] {
-            assert_eq!(
-                Profile::for_model(name).coordinates,
-                Coordinates::Thousandths,
-                "{name}"
-            );
+        let local = Profile::for_model("some-model");
+        assert_eq!(local.coordinates, Coordinates::Thousandths);
+        assert_eq!(local.fraction(500.0, 1280), 0.5);
+        assert_eq!(local.fraction(2000.0, 1280), 1.0);
+        assert_eq!(local.coordinate_limit(1280), 1000);
+        let hosted = Profile::in_pixels("gpt-6-luna");
+        assert_eq!(hosted.coordinates, Coordinates::Pixels);
+        assert_eq!(hosted.fraction(639.5, 1280), 0.5);
+        assert_eq!(hosted.coordinate_limit(1280), 1279);
+    }
+
+    #[test]
+    fn positions_are_in_thousandths_but_for_the_models_of_openai_and_anthropic() {
+        let at = |url: &str, model: &str| ChatClient::new(url, model);
+        let given = |client: ChatClient| client.profile().coordinates;
+        let local = "http://127.0.0.1:8181";
+        // Whatever the file is called, and whoever serves it.
+        for model in ["Qwen3VL-8B-Instruct-Q8_0.gguf", "my-own-tune", "qwen/qwen4"] {
+            assert_eq!(given(at(local, model)), Coordinates::Thousandths, "{model}");
         }
-        assert_eq!(qwen.fraction(500.0, 1280), 0.5);
-        assert_eq!(qwen.fraction(2000.0, 1280), 1.0);
-        assert_eq!(qwen.coordinate_limit(1280), 1000);
-        let other = Profile::for_model("some-model");
-        assert_eq!(other.coordinates, Coordinates::Pixels);
-        assert_eq!(other.fraction(639.5, 1280), 0.5);
-        assert_eq!(other.coordinate_limit(1280), 1279);
+        let gemini = at("https://gemini.example.com/v1beta/openai", "g").with_style(Style::Gemini);
+        assert_eq!(given(gemini), Coordinates::Thousandths);
+        let openai = at("https://api.openai.com", "gpt-6-luna").with_style(Style::OpenAi);
+        assert_eq!(given(openai), Coordinates::Pixels);
+        for model in ["openai/gpt-6-luna", "anthropic/claude-sonnet-5-5"] {
+            let elsewhere = at("https://openrouter.ai/api", model);
+            assert_eq!(given(elsewhere), Coordinates::Pixels, "{model}");
+        }
+        // Tested, or told.
+        let tested = at(local, "Inkling-2-Mini-UD-Q4_K_M");
+        assert_eq!(given(tested), Coordinates::Pixels);
+        let told = at(local, "my-own-tune").with_coordinates(Coordinates::Pixels);
+        assert_eq!(given(told), Coordinates::Pixels);
     }
 
     #[test]
