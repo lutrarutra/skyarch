@@ -135,7 +135,7 @@ CONF
     printf '[options]\nArchitecture = aarch64\nSigLevel = Required DatabaseOptional\nParallelDownloads = 5\nDisableSandbox\n'
     if [[ ${ARCH_LIST:-} ]]; then
       # skyarch's, Asahi's and Arch Linux ARM's in one.
-      the_copy
+      the_copy || stop "the packages beside the list can't be had"
     else
       printf '[skyarch]\nSigLevel = Required\nServer = %s/$arch\n' "$PUBLISHED"
       printf '[asahi-alarm]\nServer = %s\n' "$ASAHI_PACKAGES"

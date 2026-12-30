@@ -84,7 +84,7 @@ class Asked(BaseHTTPRequestHandler):
         if not (file + "/").startswith(ROOT + "/"):
             return self.answer(400)
         if place == "public" and self.command in ("GET", "HEAD"):
-            return self.give(file)
+            return self.give(file) if self.command == "HEAD" or os.path.isfile(file) else self.no_such_page()
         if place != "bucket" or not self.signed(body):
             return self.answer(403)
         query = dict(urllib.parse.parse_qsl(address.query, keep_blank_values=True))
@@ -155,6 +155,17 @@ class Asked(BaseHTTPRequestHandler):
             print(max(left - 1, 0), file=count)
         return left == 0
 
+    def no_such_page(self):
+        """R2's answer at a public address: a page of 27,150 bytes, which doesn't say how long it is. pacman keeps what it got
+        of it when a package is smaller than that, and asks the next server for the rest."""
+        self.send_response(404)
+        self.send_header("Content-Type", "text/html")
+        self.send_header("Transfer-Encoding", "chunked")
+        self.end_headers()
+        page = b"<!DOCTYPE html>".ljust(27150)
+        for part in (page[:4096], page[4096:], b""):
+            self.wfile.write(b"%x\r\n%s\r\n" % (len(part), part))
+
     def give(self, file, said_sum=None):
         if not os.path.isfile(file):
             return self.answer(404, b"" if self.command == "HEAD" else b"no such file")
@@ -169,6 +180,8 @@ class Asked(BaseHTTPRequestHandler):
         part = re.fullmatch(r"bytes=(\d+)-(\d*)", self.headers.get("Range", ""))
         if part:
             first, last = int(part[1]), int(part[2] or len(body) - 1)
+            if first >= len(body):
+                return self.answer(416, Content_Range=f"bytes */{len(body)}")
             said = f"bytes {first}-{min(last, len(body) - 1)}/{len(body)}"
             return self.answer(206, body[first:last + 1], Content_Range=said)
         self.answer(200, body)

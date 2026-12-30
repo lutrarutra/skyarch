@@ -84,7 +84,8 @@ If it fails, nothing changes for anybody, and GitHub sends a mail. Look at the l
 - **the tested one, which computers have:** the usual one. Computers get a new skyarch and the Arch they have.
 - **the newest, which hasn't passed:** Hyprland and whatever else needs it is built for the new library. Then the new packages and the new Arch are tried together, and go out in one list.
 
-The new packages lie beside their candidate until then. If the trial fails, they are never published and take up no version. If the tested list has changed since the candidate was made,
+The new packages lie beside their candidate until then, and its `about` names them. The containers that try it fetch those first (`the_copy` in `dev/release/container.sh`), and pacman the others from the folder of
+all lists. It never asks there for one that isn't in it yet: it can't cope with that answer for small packages, and Cloudflare would remember it for some minutes. If the trial fails, they are never published and take up no version. If the tested list has changed since the candidate was made,
 it isn't taken (*is another one now*): run the release again.
 
 After that the packages are published in skyarch's own list too, for who has plain Arch. That is some minutes later, and there it is as it always was: Arch's mirrors

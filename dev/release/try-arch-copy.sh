@@ -181,7 +181,10 @@ grep -q ": 0 of $of packages" "$box/said" || fail "nothing to fetch"
 
 to_try
 refused "computers don't see it" "" user -Sy
+: >"$store.log"
 works "skyarch works with it" try_out "$id"
+# Its packages aren't with Arch's yet, and are smaller than the page that says so.
+is "and none of its packages is asked for where it isn't yet" "$(grep -c "GET public arch/$arch/.*skyarch" "$store.log")" 0
 works "it becomes the tested list" copy promote "$arch" "$id"
 works "that again changes nothing" copy promote "$arch" "$id"
 works "a computer takes it" user -Sy

@@ -690,7 +690,7 @@ pub fn candidate(arch: &str, work: &Path, packages: Option<&Path>) -> Result {
         return Err(format!("{arch}: another list was made than it should be"));
     }
 
-    bring_ours(&store, &keyring, arch, &ours_files, &new, &to, &own)?;
+    let beside = bring_ours(&store, &keyring, arch, &ours_files, &new, &to, &own)?;
     for name in place.files() {
         if !store.put(&format!("{to}/{name}"), &list.join(&name), PACKAGE, true)? {
             return Err(format!("{to} is there already"));
@@ -699,7 +699,12 @@ pub fn candidate(arch: &str, work: &Path, packages: Option<&Path>) -> Result {
     let kind = if packages.is_some() { "release" } else { "day" };
     let about = list.join("about");
     let base = base.as_deref().unwrap_or("none");
-    write(&about, format!("base {base}\nkind {kind}\n").as_bytes())?;
+    // Who tries it needs to know what isn't with all the others (dev/release/container.sh).
+    let beside: String = beside.iter().map(|f| format!("beside {f}\n")).collect();
+    write(
+        &about,
+        format!("base {base}\nkind {kind}\n{beside}").as_bytes(),
+    )?;
     store.put(&format!("{to}/about"), &about, PACKAGE, true)?;
     if packages.is_none() {
         write(&about, format!("{id}\n").as_bytes())?;
@@ -764,7 +769,8 @@ fn bring_ours(
     new: &New,
     to: &str,
     work: &Path,
-) -> Result {
+) -> Result<Vec<String>> {
+    let mut beside = Vec::new();
     let keys: Vec<String> = ours
         .iter()
         .map(|package| format!("{}/{}", tested(arch).here, package.file))
@@ -794,8 +800,9 @@ fn bring_ours(
         };
         check_ours(keyring, package, &file, &signature)?;
         put(store, to, package, &file, &signature)?;
+        beside.push(package.file.clone());
     }
-    Ok(())
+    Ok(beside)
 }
 
 fn check_ours(keyring: &Keyring, package: &Package, file: &Path, signature: &Path) -> Result {
